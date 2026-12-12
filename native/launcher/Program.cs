@@ -1,0 +1,332 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace PhantomToast.Native
+{
+    internal static class Program
+    {
+        private const string Project = "PUKEY_GODDESS_SHOT_TRICK";
+        private const string Release = "1.0.9";
+        private const string ExecutableName = Project + "-Win64-Shipping.exe";
+        private const string Binary = Project + @"\Binaries\Win64";
+        private const string Toc = Project + @"\Content\Paks\" + Project + "-Windows.utoc";
+        private const string ExpectedLoader = "251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45";
+        private sealed class GameBuild
+        {
+            public readonly string Id, ExecutableHash, ContentHash;
+            public readonly int SaveCompanyRva;
+
+            public GameBuild(string id, string executableHash, string contentHash, int saveCompanyRva)
+            {
+                Id = id;
+                ExecutableHash = executableHash;
+                ContentHash = contentHash;
+                SaveCompanyRva = saveCompanyRva;
+            }
+        }
+
+        private static readonly GameBuild[] SupportedBuilds = {
+            new GameBuild("27229662", "498b3bd52c0a5b8131d474858ada084de1a419ed41862414fde3948dd8784297",
+                "ecc47f9fe5d81e2d5b95e552f92fb07d4d1ca243726c0d4091ec2b641f91cb25", 0x7936418),
+            new GameBuild("27263398", "aae6cb98ba6a8cc109ca9708174995a997b34c9e2d7ad2c29d2068f2975ae1b7",
+                "00c693216ea657fa7c85bc3e63359ff469732ec37c39747533037f641e71d212", 0x793C598)
+        };
+        private static readonly string Package = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+        private static readonly string Home = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhantomToastNative", "Versions", Release);
+
+        private sealed class ProfileVersionException : InvalidOperationException
+        {
+            public ProfileVersionException(string message) : base(message) { }
+        }
+
+        [STAThread]
+        private static int Main(string[] args)
+        {
+            var prepareOnly = args.Contains("--prepare-only");
+            var profile = Path.GetFullPath(Value(args, "--profile") ?? Home);
+            try
+            {
+                Directory.CreateDirectory(profile);
+                var game = Value(args, "--game") ?? DiscoverGame(profile);
+                if (game == null) return 2;
+                game = Path.GetFullPath(game);
+                if (Inside(game, profile)) throw new InvalidOperationException("Mod运行目录必须在原版游戏目录之外。");
+                var build = VerifyGame(game);
+                var cache = Prepare(game, profile, build);
+                File.WriteAllText(Path.Combine(profile, "GameRoot.txt"), game, new UTF8Encoding(false));
+                if (!prepareOnly) Launch(cache, profile, args, build);
+                File.Delete(Path.Combine(profile, "LauncherError.txt"));
+                return 0;
+            }
+            catch (Exception error)
+            {
+                if (error is ProfileVersionException) Console.Error.WriteLine(error.Message);
+                else if (Directory.Exists(profile))
+                    File.WriteAllText(Path.Combine(profile, "LauncherError.txt"), error.ToString());
+                if (!prepareOnly) MessageBox.Show(error.Message, "原版联机 Mod", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return 1;
+            }
+        }
+
+        private static string Value(string[] args, string option)
+        {
+            var at = Array.IndexOf(args, option);
+            return at >= 0 && args.Length > at + 1 ? args[at + 1] : null;
+        }
+
+        private static bool Inside(string parent, string candidate)
+        {
+            var root = Path.GetFullPath(parent).TrimEnd('\\') + "\\";
+            var path = Path.GetFullPath(candidate).TrimEnd('\\') + "\\";
+            return path.StartsWith(root, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void ClaimProfile(string profile)
+        {
+            var marker = Path.Combine(profile, "ReleaseVersion.txt");
+            if (File.Exists(marker))
+            {
+                var installed = File.ReadAllText(marker).Trim();
+                if (installed == Release) return;
+                throw new ProfileVersionException("此运行目录属于 " + installed + "，请为 " + Release + " 选择独立目录。");
+            }
+            if (Directory.EnumerateDirectories(profile, "Game-*").Any() ||
+                File.Exists(Path.Combine(profile, "ModSavePath.txt")))
+                throw new ProfileVersionException("此目录已有旧版运行数据。请为 " + Release + " 选择独立目录。");
+            File.WriteAllText(marker, Release + Environment.NewLine, Encoding.ASCII);
+        }
+
+        private static bool IsGame(string path)
+        {
+            return !string.IsNullOrEmpty(path) && File.Exists(Path.Combine(path, Binary, ExecutableName))
+                && File.Exists(Path.Combine(path, Toc));
+        }
+
+        private static string DiscoverGame(string profile)
+        {
+            var saved = Path.Combine(profile, "GameRoot.txt");
+            if (File.Exists(saved))
+            {
+                var value = File.ReadAllText(saved).Trim();
+                if (IsGame(value)) return value;
+            }
+            for (var folder = new DirectoryInfo(Package); folder != null; folder = folder.Parent)
+                if (IsGame(folder.FullName)) return folder.FullName;
+
+            using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam"))
+            {
+                var steam = key == null ? null : key.GetValue("SteamPath") as string;
+                if (!string.IsNullOrEmpty(steam))
+                    foreach (var library in SteamLibraries(steam))
+                    {
+                        var game = Path.Combine(library, "steamapps", "common", Project);
+                        if (IsGame(game)) return game;
+                    }
+            }
+            using (var select = new FolderBrowserDialog())
+            {
+                select.ShowNewFolderButton = false;
+                select.Description = "请选择 Steam 中《酒鬼女神的酒诡》的安装目录";
+                return select.ShowDialog() == DialogResult.OK ? select.SelectedPath : null;
+            }
+        }
+
+        private static IEnumerable<string> SteamLibraries(string root)
+        {
+            yield return root;
+            var vdf = Path.Combine(root, "steamapps", "libraryfolders.vdf");
+            if (!File.Exists(vdf)) yield break;
+            foreach (Match match in Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"\r\n]+)\""))
+                yield return match.Groups[1].Value.Replace(@"\\", @"\");
+        }
+
+        private static string Hash(string path)
+        {
+            using (var file = File.OpenRead(path))
+            using (var sha = SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "").ToLowerInvariant();
+        }
+
+        private static GameBuild VerifyGame(string root)
+        {
+            if (!IsGame(root)) throw new InvalidOperationException("没有找到游戏本体。请选择 Steam 的游戏安装目录。");
+            var executableHash = Hash(Path.Combine(root, Binary, ExecutableName));
+            var contentHash = Hash(Path.Combine(root, Toc));
+            foreach (var build in SupportedBuilds)
+                if (build.ExecutableHash == executableHash && build.ContentHash == contentHash) return build;
+            throw new InvalidOperationException("所选安装的程序或资源版本不一致。当前支持 Steam Build " +
+                string.Join("、", SupportedBuilds.Select(build => build.Id)) + "。");
+        }
+
+        private static string Prepare(string source, string profile, GameBuild build)
+        {
+            var payload = Path.Combine(Package, "UE4SS_v4.0.0.zip");
+            if (!File.Exists(payload) || Hash(payload) != ExpectedLoader)
+                throw new InvalidOperationException("加载器文件缺失或校验失败。请完整解压发布包。");
+            var marker = Path.Combine(profile, "Game-" + build.Id + ".ready");
+            var runtime = Path.Combine(profile, "Game-" + build.Id);
+            var exe = Path.Combine(runtime, Binary, ExecutableName);
+            using (var guard = new FileStream(Path.Combine(profile, "prepare.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+            {
+                ClaimProfile(profile);
+                if (!File.Exists(marker) || !File.Exists(exe))
+                {
+                    Directory.CreateDirectory(runtime);
+                    CopyTree(Path.Combine(source, "Engine"), Path.Combine(runtime, "Engine"), true);
+                    CopyTree(Path.Combine(source, Project), Path.Combine(runtime, Project), true);
+                }
+                if (VerifyGame(runtime) != build) throw new InvalidOperationException("联机副本与所选游戏版本不一致。");
+                File.WriteAllText(marker, build.ExecutableHash);
+                var bin = Path.Combine(runtime, Binary);
+                using (var archive = ZipFile.OpenRead(payload))
+                    foreach (var entry in archive.Entries)
+                    {
+                        var name = entry.FullName.Replace('/', '\\');
+                        if (name != "dwmapi.dll" && !name.StartsWith("ue4ss\\", StringComparison.OrdinalIgnoreCase)) continue;
+                        var target = Path.GetFullPath(Path.Combine(bin, name));
+                        if (!Inside(bin, target) || string.IsNullOrEmpty(entry.Name)) continue;
+                        Directory.CreateDirectory(Path.GetDirectoryName(target));
+                        entry.ExtractToFile(target, true);
+                    }
+                var mods = Path.Combine(bin, @"ue4ss\Mods");
+                CopyTree(Path.Combine(Package, @"Mods\PhantomToastNative"),
+                         Path.Combine(mods, "PhantomToastNative"), false);
+                var bundledPortraits = Path.Combine(Package, @"Mods\PhantomToastNative\Scripts\portraits");
+                var profilePortraits = Path.Combine(profile, "Portraits");
+                if (Directory.Exists(bundledPortraits))
+                {
+                    Directory.CreateDirectory(profilePortraits);
+                    foreach (var file in Directory.EnumerateFiles(bundledPortraits, "*.png"))
+                    {
+                        var target = Path.Combine(profilePortraits, Path.GetFileName(file));
+                        if (!File.Exists(target)) File.Copy(file, target);
+                    }
+                }
+                var list = Path.Combine(mods, "mods.txt");
+                var defaults = File.Exists(list) ? File.ReadAllLines(list) : new string[0];
+                var disabled = defaults.Select(line => Regex.Replace(line, @"^([^;#][^:]*):\s*1(\s*;.*)?\s*$", "$1 : 0$2"));
+                File.WriteAllLines(list, disabled.Concat(new[] { "PhantomToastNative : 1" }));
+                File.WriteAllText(Path.Combine(bin, "steam_appid.txt"), "4150720\n", Encoding.ASCII);
+            }
+            return exe;
+        }
+
+        private static void CopyTree(string from, string to, bool skipAddOns)
+        {
+            Directory.CreateDirectory(to);
+            foreach (var file in Directory.EnumerateFiles(from))
+            {
+                var name = Path.GetFileName(file);
+                if (skipAddOns && (name.Equals("dwmapi.dll", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("steam_appid.txt", StringComparison.OrdinalIgnoreCase))) continue;
+                File.Copy(file, Path.Combine(to, name), true);
+            }
+            foreach (var folder in Directory.EnumerateDirectories(from))
+            {
+                var item = new DirectoryInfo(folder);
+                if ((item.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                if (skipAddOns && new[] { "Saved", "ue4ss", "Mods" }
+                    .Any(name => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) continue;
+                CopyTree(folder, Path.Combine(to, item.Name), skipAddOns);
+            }
+        }
+
+        private static void Launch(string exe, string profile, string[] args, GameBuild build)
+        {
+            var localTest = args.Contains("--local-test");
+            if (localTest && Value(args, "--profile") == null)
+                throw new InvalidOperationException("本机双窗口测试需要为每个窗口指定独立目录。");
+            foreach (var running in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(ExecutableName)))
+            {
+                using (running)
+                {
+                    if (!localTest || string.Equals(ProcessImagePath(running.Id), exe, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("这个联机运行目录已有游戏窗口。");
+                }
+            }
+            if (Process.GetProcessesByName("steam").Length == 0)
+                throw new InvalidOperationException("请先打开 Steam，再使用专用联机启动器。");
+            var saves = Path.Combine(profile, "ModUserData");
+            Directory.CreateDirectory(saves);
+            var settings = Path.Combine(profile, "Room.ini");
+            if (!File.Exists(settings))
+            {
+                var bytes = new byte[12];
+                using (var generator = RandomNumberGenerator.Create()) generator.GetBytes(bytes);
+                var invitation = BitConverter.ToString(bytes).Replace("-", "");
+                File.WriteAllText(settings, "address=127.0.0.1\r\nbind=0.0.0.0\r\nport=41737\r\nkey=" + invitation + "\r\n",
+                    new UTF8Encoding(false));
+            }
+            var report = Path.Combine(profile, "NativeMod.log");
+            var company = SaveIsolation.CompanyForProfile(profile);
+            var gameSave = SaveIsolation.SaveDirectory(company, Project);
+            File.WriteAllText(Path.Combine(profile, "ModSavePath.txt"), gameSave, new UTF8Encoding(false));
+            var window = args.Contains("--windowed") || localTest ? " -windowed -ResX=1152 -ResY=648" : "";
+            int x, y;
+            if (localTest && int.TryParse(Value(args, "--win-x"), out x) && int.TryParse(Value(args, "--win-y"), out y))
+                window += " -WinX=" + x + " -WinY=" + y;
+            var launch = new ProcessStartInfo(exe, "-userdir=\"" + saves + "\"" + window)
+            {
+                WorkingDirectory = Path.GetDirectoryName(exe),
+                UseShellExecute = false
+            };
+            launch.EnvironmentVariables["PHANTOM_NATIVE_PROFILE"] = profile;
+            launch.EnvironmentVariables["PHANTOM_NATIVE_RELEASE"] = Release;
+            launch.EnvironmentVariables["PHANTOM_NATIVE_MOD_LOG"] = report;
+            launch.EnvironmentVariables["PHANTOM_NATIVE_SAVE_PATH"] = gameSave;
+            launch.EnvironmentVariables["PHANTOM_NATIVE_NET_DLL"] =
+                Path.Combine(launch.WorkingDirectory, @"ue4ss\Mods\PhantomToastNative\Scripts\phantomnet.dll");
+            var testRole = localTest ? Value(args, "--test-role") : null;
+            if (testRole == "host" || testRole == "guest")
+            {
+                launch.EnvironmentVariables["PHANTOM_NATIVE_TEST_ROLE"] = testRole;
+                var testMode = Value(args, "--test-mode");
+                launch.EnvironmentVariables["PHANTOM_NATIVE_TEST_MODE"] =
+                    testMode == "party" || testMode == "fast" ? testMode : "duel";
+                int expectedSeats;
+                if (testRole == "host" && int.TryParse(Value(args, "--test-start-seats"), out expectedSeats) &&
+                    expectedSeats >= 2 && expectedSeats <= 4)
+                    launch.EnvironmentVariables["PHANTOM_NATIVE_TEST_START_SEATS"] = expectedSeats.ToString();
+            }
+            var pid = SaveIsolation.Start(launch, company, build.SaveCompanyRva);
+            File.WriteAllText(Path.Combine(profile, "LastLaunch.txt"),
+                "PID=" + pid + Environment.NewLine + "Executable=" + exe + Environment.NewLine,
+                new UTF8Encoding(false));
+        }
+
+        private static string ProcessImagePath(int id)
+        {
+            const uint queryLimitedInformation = 0x1000;
+            var handle = OpenProcess(queryLimitedInformation, false, id);
+            if (handle == IntPtr.Zero) return null;
+            try
+            {
+                var capacity = 32768;
+                var path = new StringBuilder(capacity);
+                return QueryFullProcessImageName(handle, 0, path, ref capacity) ? path.ToString() : null;
+            }
+            finally { CloseHandle(handle); }
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint access, bool inheritHandle, int id);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int size);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr handle);
+    }
+}

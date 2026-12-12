@@ -1,0 +1,472 @@
+local dll, protocol, rules = ...
+local rooms = assert(loadfile(protocol))()
+local secret = "B0AB1234CCDD2233"
+local specialNames = { '吧台 "甲" \\ 🍷', "酒客,二", "杯手:三", "Fourth Seat" }
+
+local function roster(size)
+    local names = {}
+    for id = 1, size do names[id] = ('{"id":%d,"portrait":"fam"}'):format(id) end
+    return "[" .. table.concat(names, ",") .. "]"
+end
+
+local function playThrough(mode, size)
+    local host = assert(rooms.create(dll))
+    local clients = { host }
+    if size == 4 then host.persona = function() return specialNames[1] end end
+    local config = { address = "127.0.0.1", bind = "127.0.0.1", port = 0, key = secret }
+    assert(rooms.start(host, "host", config, mode, "b01"))
+    config = { address = config.address, bind = config.bind, port = host.port, key = secret }
+    assert(rooms.role(host) == (mode == "duel" and "fam" or "patron"))
+    for index = 2, size do
+        local guest = assert(rooms.create(dll))
+        if size == 4 then guest.persona = function() return specialNames[index] end end
+        assert(rooms.start(guest, "join", config, nil, "a08"))
+        clients[#clients + 1] = guest
+    end
+
+    local function pump(predicate)
+        for _ = 1, 35000 do
+            for _, client in ipairs(clients) do rooms.step(client) end
+            if predicate() then return end
+        end
+        error("Connection did not reach the expected state for " .. mode)
+    end
+
+    pump(function() return rooms.playerCount(host) == size and clients[size].gameMode == mode end)
+    assert(rooms.setPortrait(clients[size], "b12"))
+    pump(function() return host.portraits[clients[size].seat] == "b12" end)
+    assert(not rooms.setPortrait(clients[size], "b99"))
+    assert(not rooms.setPortrait(clients[size], "a07"))
+    assert(not rooms.setPortrait(clients[size], "b01"))
+    if mode == "duel" then
+        local rejected = assert(rooms.create(dll))
+        assert(rooms.start(rejected, "join", config))
+        clients[#clients + 1] = rejected
+        pump(function() return rejected.mode == "idle" end)
+        assert(rooms.playerCount(host) == size)
+        clients[#clients] = nil
+    end
+    assert(rooms.beginMatch(host, rules, {}))
+
+    local function synced()
+        for _, client in ipairs(clients) do
+            if not client.view or client.view.version ~= host.view.version then return false end
+        end
+        return true
+    end
+    local function clientAt(seat)
+        for _, client in ipairs(clients) do
+            if client.seat == seat then return client end
+        end
+        error("No client for seat " .. tostring(seat))
+    end
+    local function act(client, kind, subject)
+        local previous = host.view.version
+        assert(rooms.play(client, kind, subject))
+        pump(function() return (host.view.version > previous and synced()) or client.matchError ~= nil end)
+        assert(not client.matchError, client.matchError)
+    end
+
+    pump(synced)
+    for _, client in ipairs(clients) do
+        assert(client.view.settings.speed == (mode == "fast" and "fast" or "normal"))
+        for _, player in ipairs(client.view.players) do
+            if mode == "fast" then assert(player.lives == 1) end
+            assert(player.portrait == host.portraits[player.id], "Portrait roster out of sync")
+            if size == 4 then
+                assert(player.name == clientAt(player.id).persona(), "Steam persona out of sync")
+            end
+        end
+    end
+    assert(not rooms.setPortrait(host, "a05"))
+    if mode == "duel" then
+        assert(host.view.active == 2 and host.view.hostId == 1 and host.view.phase == "act")
+        assert(#host.view.cups == 3 and #host.view.offer == 3)
+        for _, drink in ipairs(host.view.offer) do assert(drink.id == nil and drink.name and drink.abv) end
+        for _, cup in ipairs(host.view.cups) do assert(not cup.visible) end
+        assert(host.view.players[2].id == 1 and host.view.players[2].role == "femme")
+        assert(#host.view["local"].cards == 0 and #clients[2].view["local"].cards == 2)
+        assert(not rooms.play(host, "select", 1))
+        assert(not rooms.play(clients[2], "lock-in"))
+    end
+
+    for roundStep = 1, 1800 do
+        local view = host.view
+        if view.phase == "ended" then
+            assert(view.round > 0 and view.winner)
+            assert(view.summary.winner.id == view.winner and view.summary.leaders.drinks.count > 0)
+            for _, client in ipairs(clients) do
+                local summary = assert(client.view.summary)
+                assert(summary.winner.id == view.winner and summary.winner.name == view.summary.winner.name)
+                for stat, leaders in pairs(view.summary.leaders) do
+                    local synced = summary.leaders[stat]
+                    assert(synced.count == leaders.count and #synced.players == #leaders.players)
+                    for index, player in ipairs(leaders.players) do
+                        assert(synced.players[index].id == player.id and synced.players[index].name == player.name)
+                    end
+                end
+            end
+            print(("%s %d seats: %d synced actions, %d rounds, seat %d won"):format(
+                mode, size, roundStep - 1, view.round, view.winner))
+            rooms.returnToLobby(host)
+            pump(function()
+                for _, client in ipairs(clients) do if client.view then return false end end
+                return true
+            end)
+            assert(rooms.playerCount(host) == size)
+            for _, client in ipairs(clients) do rooms.leave(client) end
+            return
+        elseif view.phase == "dice" then
+            for _, seat in ipairs(view.dice.candidates) do
+                if view.dice.results[tostring(seat)] == nil then
+                    local client = clientAt(seat)
+                    assert(not client.view["local"].soulOptions)
+                    act(client, "roll")
+                    local rolled = host.view.lastRolls[tostring(seat)]
+                    assert(rolled.point >= 1 and rolled.point <= 6 and rolled.revision == host.view.version)
+                    break
+                end
+            end
+        elseif view.phase == "souls" then
+            for seat = 1, size do
+                local client = clientAt(seat)
+                assert(#client.view["local"].soulOptions == 3)
+                act(client, "choose-soul", seat == 1 and 1 or 0)
+            end
+            assert(#host.view.activeSouls == 1 and host.view.players[1].soulKey and not host.view.players[2].soulKey)
+        elseif view.phase == "direction" then
+            act(clientAt(view.active), "direction", 1)
+        elseif view.phase == "act" then
+            local client = clientAt(view.active)
+            local personal = client.view["local"]
+            if personal.overflow then act(client, "discard-cards", (1 << personal.discardNeed) - 1)
+            else
+                local mask, chosen = 0, 0
+                for _, cup in ipairs(view.cups) do
+                    if not cup.selectedBy and not cup.broken then
+                        mask = mask | (1 << (cup.id - 1))
+                        chosen = chosen + 1
+                        if chosen == personal.need - personal.selected then break end
+                    end
+                end
+                assert(mask > 0, "No usable glass")
+                act(client, "confirm-cups", mask)
+            end
+        elseif view.phase == "result" then
+            act(host, "continue")
+        else error("Unexpected match phase " .. view.phase) end
+    end
+    error("No winner before the test limit for " .. mode)
+end
+
+playThrough("duel", 2)
+playThrough("party", 2)
+playThrough("party", 3)
+playThrough("party", 4)
+playThrough("fast", 4)
+
+local net = assert(package.loadlib(dll, "luaopen_phantomnet"))()
+local file = assert(io.open(rules, "rb"))
+local bundle = file:read("*a")
+file:close()
+
+local function verifyVotes()
+    local source = bundle:gsub("nextTrick = 0;", "nextTrick = 0; showTrick({ kind: 'check', player: 1 });", 1)
+    local session = assert(net.rules(source))
+    local base = assert(session:call("start", "party", roster(4), 34, 1, 1))
+    local function vote(seat)
+        assert(session:call("act", seat, base, "skip-trick", 1, 0))
+        return assert(session:decode(assert(session:call("view", 1)))).trickQueue[1]
+    end
+    assert(#vote(1).votes == 1 and #vote(1).votes == 1)
+    assert(not vote(2).skipped and not vote(3).skipped)
+    local unanimous = vote(4)
+    assert(unanimous.skipped and #unanimous.votes == 4)
+    print("Trick skip requires all four distinct players, even with concurrent vote revisions.")
+end
+
+verifyVotes()
+
+local function verifyPartyTax()
+    local source, substitutions = bundle:gsub("nativeMatch = match;", [[
+      match.beginRound(players.map((seat) => seat.id));
+      match.rules = ['tax'];
+      match.limitedCard = null;
+      const player = match.player(players[0].id);
+      player.hand = [match.card('check')];
+      player.intox = 13;
+      nativeMatch = match;
+    ]], 1)
+    assert(substitutions == 1)
+    local session = assert(net.rules(source))
+    assert(session:call("start", "party", roster(2), 34, 1, 1))
+    local function view(seat)
+        return assert(session:decode(assert(session:call("view", seat))))
+    end
+    local initial = view(1)
+    local hand = initial["local"].cards
+    assert(hand[1].level == 1 and hand[1].details:find("醉酒值 +3", 1, true))
+    assert(session:call("act", 1, initial.version, "play", hand[1].uid, 1))
+    assert(view(2).players[1].intox == 16 and view(2).cups[1].visible == nil)
+    local inspected = assert(view(1).cups[1].visible)
+    assert(type(inspected.name) == "string" and inspected.name ~= "" and type(inspected.abv) == "number")
+    assert(view(1).trickQueue[1].cups[1] == 1 and view(2).trickQueue[1].cups == nil)
+    assert(view(1).trickQueue[1].level == 1 and view(1).rules[1].description:find("Lv.MAX +1", 1, true))
+    print("Party trick tax broadcasts the intoxication increase while cup inspection stays private.")
+end
+
+verifyPartyTax()
+
+local function verifyMeterStatuses()
+    local source = bundle:gsub("nativeMatch = match;", [[
+      match.order = players.map(seat => seat.id);
+      match.chooseRules = () => ['last'];
+      match.beginRound();
+      match.anchor = 2;
+      const first = match.player(1);
+      first.status = [{ amount: -2, turns: 1, name: '恶魔之肝' }];
+      first.overkill = 2;
+      match.player(2).turn.forbidden = true;
+      match.player(2).turn.need = 2;
+      for (const cup of match.cups) cup.abv = 0;
+      nativeMatch = match;
+    ]], 1)
+    local session = assert(net.rules(source))
+    assert(session:call("start", "party", roster(2), 34, 1, 1))
+    local function view()
+        return assert(session:decode(assert(session:call("view", 1))))
+    end
+    local function effects(player)
+        local list = {}
+        for _, badge in ipairs(player.meterStatuses or {}) do list[badge.key] = badge.detail end
+        return list
+    end
+    local first, second = table.unpack(view().players)
+    assert(effects(first).liver:find("-2", 1, true) and effects(first).overkill)
+    assert(effects(second).protect and effects(second).blocked and effects(second).cups)
+    assert(not effects(first).protect and not effects(second).liver)
+    assert(session:call("act", 1, view().version, "confirm-cups", 1, 0))
+    assert(session:call("act", 2, view().version, "confirm-cups", 6, 0))
+    local result = view()
+    assert(result.phase == "result")
+    assert(not effects(result.players[1]).liver and effects(result.players[1]).overkill)
+    assert(not result.players[2].meterStatuses)
+    assert(session:call("act", 1, result.version, "continue", 0, 0))
+    assert(view().order[1] == 2 and view().order[2] == 1)
+    print("Meter statuses reflect the targeted rule, actual card restrictions, expiry, and persistent penalties.")
+end
+
+verifyMeterStatuses()
+
+local function verifyBlackoutBeforePenalty()
+    local source = bundle:gsub("nativeMatch = match;", [[
+      match.order = [1, 2, 3, 4];
+      match.chooseRules = () => [];
+      match.beginRound();
+      match.player(1).intox = 33;
+      for (const cup of match.cups) cup.abv = 1;
+      nativeMatch = match;
+    ]], 1)
+    local session = assert(net.rules(source))
+    assert(session:call("start", "party", roster(4), 34, 1, 1))
+    local function view(seat)
+        return assert(session:decode(assert(session:call("view", seat))))
+    end
+    local function action(seat, kind, subject)
+        assert(session:call("act", seat, view(seat).version, kind, subject, 0))
+    end
+    for seat = 1, 4 do action(seat, "confirm-cups", 1 << (seat - 1)) end
+    local result = view(1)
+    for seat = 1, 4 do
+        local client = view(seat)
+        assert(client.last.entries[1].status == "醉倒" and client.last.entries[2].status == "")
+        assert(client.performanceVersion == result.performanceVersion and not client.resultRevealed)
+    end
+    for seat = 1, 3 do action(seat, "performance-ready", result.performanceVersion) end
+    action(4, "result-ready", result.resultVersion)
+    assert(not view(4).resultRevealed and view(4).kind == "normal")
+    action(4, "performance-ready", result.performanceVersion)
+    for seat = 1, 4 do
+        assert(view(seat).resultRevealed and view(seat).kind == "normal")
+        action(seat, "result-ready", result.resultVersion)
+    end
+    assert(view(1).phase == "act" and view(1).kind == "penalty" and view(1).active == 1)
+    print("All four seats finish the shared performance before advancing to the penalty turn.")
+end
+
+verifyBlackoutBeforePenalty()
+
+local function verifyLastHammer()
+    local source = bundle:gsub("nativeMatch = match;", [[
+      match.order = [1, 2];
+      match.beginRound();
+      match.rules = [];
+      match.limitedCard = null;
+      const second = match.player(2);
+      second.intox = 6;
+      second.hand = [match.card('hammer')];
+      nativeMatch = match;
+    ]], 1)
+    local session = assert(net.rules(source))
+    assert(session:call("start", "party", roster(2), 34, 1, 1))
+    local function view(seat)
+        return assert(session:decode(assert(session:call("view", seat))))
+    end
+    assert(session:call("act", 1, view(1).version, "confirm-cups", 1, 0))
+    local second = view(2)
+    assert(session:call("act", 2, second.version, "play", second["local"].cards[1].uid, 2))
+    for seat = 1, 2 do
+        local result = view(seat)
+        local cue = result.trickQueue[1]
+        assert(result.phase == "result" and cue.kind == "hammer" and cue.cups[1] == 2)
+        assert(result.cups[2].broken and result.last.entries[2].animationCups == 0)
+        assert(result.performanceVersion and not result.resultRevealed)
+    end
+    local result = view(1)
+    assert(session:call("act", 1, result.version, "performance-ready", result.performanceVersion, 0))
+    assert(not view(1).resultRevealed)
+    assert(session:call("act", 2, result.version, "result-ready", result.resultVersion, 0))
+    assert(not view(2).resultRevealed)
+    assert(session:call("act", 2, result.version, "performance-ready", result.performanceVersion, 0))
+    assert(view(1).resultRevealed and view(2).resultRevealed and view(1).phase == "result")
+    print("The last player's hammer keeps its cup effect and waits for both clients before revealing settlement.")
+end
+
+verifyLastHammer()
+
+local function verifyPlayedCards()
+    local source = bundle:gsub("nativeMatch = match;", [[
+      match.order = players.map((seat) => seat.id);
+      match.beginRound();
+      match.rules = [];
+      match.limitedCard = null;
+      for (const player of match.players) {
+        player.hand = ['check', 'cool', 'check', 'check', 'check'].map((id) => match.card(id));
+        player.intox = 13;
+      }
+      nativeMatch = match;
+    ]], 1)
+    local session = assert(net.rules(source))
+    assert(session:call("start", "party", roster(4), 94, 1, 1))
+    local function view(seat)
+        return assert(session:decode(assert(session:call("view", seat))))
+    end
+    for seat = 1, 3 do
+        for _ = 1, 5 do
+            local current = view(seat)
+            assert(session:call("act", seat, current.version, "play", current["local"].cards[1].uid, seat))
+        end
+        assert(session:call("act", seat, view(seat).version, "confirm-cups", 1 << (seat - 1), 0))
+    end
+    local observer = view(4)
+    assert(#observer.trickQueue == 12 and not observer.players[4].played)
+    for seat = 1, 3 do
+        local cards = observer.players[seat].played
+        assert(#cards == 5 and cards[1].name == "查验" and cards[2].name == "冷静" and cards[3].name == "查验")
+    end
+    assert(session:call("act", 4, observer.version, "confirm-cups", 8, 0))
+    assert(session:call("act", 1, view(1).version, "continue", 0, 0))
+    assert(not view(4).players[1].played, "Played cards should reset for the next round")
+    print("Played cards retain order and repeat copies after the animation queue rotates.")
+end
+
+verifyPlayedCards()
+
+local function verifyDepartures()
+    local host = assert(rooms.create(dll))
+    local config = { address = "127.0.0.1", bind = "127.0.0.1", port = 0, key = secret }
+    assert(rooms.start(host, "host", config, "party"))
+    config.port = host.port
+    local clients = { host }
+    local function pump(check)
+        for _ = 1, 35000 do
+            for _, client in ipairs(clients) do rooms.step(client) end
+            if check() then return end
+        end
+        error("Timed out waiting for four-seat departure test")
+    end
+    for seat = 2, 4 do
+        local client = assert(rooms.create(dll))
+        clients[seat] = client
+        assert(rooms.start(client, "join", config))
+        pump(function() return client.seat == seat end)
+    end
+    assert(rooms.beginMatch(host, rules, { cap = 94 }))
+    local function synced()
+        for _, client in ipairs(clients) do
+            if client.mode ~= "idle" and (not client.view or client.view.version ~= host.view.version) then return false end
+        end
+        return true
+    end
+    local function act(seat, kind, subject)
+        local before = host.view.version
+        local client = clients[seat]
+        assert(rooms.play(client, kind, subject))
+        pump(function() return client.matchError or (host.view.version > before and synced()) end)
+        assert(not client.matchError, client.matchError)
+    end
+    pump(synced)
+    while host.view.phase == "dice" do
+        for _, seat in ipairs(host.view.dice.candidates) do
+            if not host.view.dice.results[tostring(seat)] then
+                assert(not clients[seat].view["local"].soulOptions)
+                act(seat, "roll")
+                break
+            end
+        end
+    end
+    assert(host.view.phase == "souls")
+    for seat = 1, #clients do act(seat, "choose-soul", 0) end
+    assert(host.view.phase == "direction")
+    act(host.view.active, "direction", 1)
+    local quitter = host.view.active == 1 and host.view.order[2] or host.view.active
+    local function chooseCup()
+        for _, cup in ipairs(host.view.cups) do
+            if not cup.selectedBy and not cup.broken then act(host.view.active, "confirm-cups", 1 << (cup.id - 1)); return end
+        end
+        error("No usable cup")
+    end
+    if host.view.active ~= quitter then chooseCup() end
+    assert(host.view.active == quitter)
+    rooms.leave(clients[quitter])
+    pump(function() return rooms.playerCount(host) == 3 and synced() end)
+    assert(host.view.active ~= quitter and #host.view.players == 4 and #host.view.cups == 7)
+    assert(host.view.players[quitter].departed)
+    while host.view.phase == "act" do chooseCup() end
+    local token = host.view.resultVersion
+    assert(token and #host.view.last.entries == 3)
+    assert(not host.resultDeadline, "The result timeout waits for the host's presentation")
+    local guests = {}
+    for seat = 2, 4 do if seat ~= quitter then guests[#guests + 1] = seat end end
+    local ready = host.view.performanceVersion
+    assert(rooms.play(host, "performance-ready", ready))
+    assert(rooms.play(clients[guests[1]], "performance-ready", ready))
+    for _ = 1, 200 do rooms.step(host) end
+    assert(not host.view.resultRevealed)
+    act(guests[2], "performance-ready", ready)
+    assert(host.view.resultRevealed)
+    assert(rooms.play(host, "result-ready", token))
+    assert(host.resultDeadline)
+    assert(rooms.play(clients[guests[1]], "result-ready", token))
+    for _ = 1, 200 do rooms.step(host) end
+    assert(host.view.phase == "result", "Wait for every current participant")
+    act(guests[2], "result-ready", token)
+    assert(host.view.round == 2 and #host.view.players == 3 and #host.view.cups == 5)
+    while host.view.phase == "act" do chooseCup() end
+    token = host.view.resultVersion
+    ready = host.view.performanceVersion
+    for _, seat in ipairs({ 1, guests[1], guests[2] }) do assert(rooms.play(clients[seat], "performance-ready", ready)) end
+    pump(function() return host.view.resultRevealed and synced() end)
+    assert(rooms.play(host, "result-ready", token))
+    assert(rooms.play(clients[guests[1]], "result-ready", token))
+    rooms.leave(clients[guests[2]])
+    pump(function() return host.view.round == 3 and synced() end)
+    assert(#host.view.players == 2 and #host.view.cups == 3)
+    rooms.leave(host)
+    local guest = clients[guests[1]]
+    pump(function() return guest.mode == "idle" end)
+    assert(not guest.view and guest.status:find("房间已解散", 1, true))
+    print("Four-seat room: active guest skip, automatic result, 4 → 3 → 2 tables, host disband.")
+end
+
+verifyDepartures()

@@ -1,0 +1,84 @@
+{
+  "level": 20,
+  "partyCap": { "default": 34, "min": 34, "max": 94 },
+  "lives": 3,
+  "handLimit": 7,
+  "startingHand": 2,
+  "kissUnlockIntox": 43,
+  "overkillMargin": 10,
+  "lifeCapBonus": 3,
+  "overkillCapPenalty": { "first": 3, "step": 10 },
+  "capFloor": 1,
+  "diceSides": 6,
+  "sinSoulWeightMultiplier": 2,
+  "sinSouls": {
+    "lucifabsinthe": "傲慢之魂Ⅴ",
+    "belphemead": "怠惰之魂Ⅴ",
+    "asmoretto": "色欲之魂Ⅴ",
+    "satavodka": "愤怒之魂Ⅴ",
+    "mammotreau": "贪婪之魂Ⅴ",
+    "leviavit": "嫉妒之魂Ⅴ",
+    "beelzebourbon": "暴食之魂Ⅴ"
+  },
+  "glasses": { "2": 3, "3": 5, "4": 7 },
+  "cardUnlocks": {
+    "check": 4, "double": 4, "cool": 4, "bless": 4, "bell": 4,
+    "hammer": 4, "doping": 4, "heaven": 4, "kiss": 4, "reset": 4
+  },
+  "duelStages": {
+    "1": [6, 12, 18],
+    "2": [36, 42, 48],
+    "3": [66, 72, 78],
+    "4": [108, 138, 168]
+  },
+  "partyRulePool": ["double", "triple", "water", "spirit", "asta", "chaos", "sudden", "fog", "armageddon", "limit", "decree", "last", "hangover", "favor", "tax"],
+  "cards": {
+    "check":  { "name": "查验", "symbol": "◉", "gate": [1, 13, 25, 37], "values": [0, 30, 60, 90], "target": "glass", "description": "私下查看一杯酒的类型和实际度数，高等级可能额外查验一杯。" },
+    "double": { "name": "双杯双饮", "symbol": "Ⅱ", "gate": [2, 14, 26, 38], "values": [0, 10, 25, 50], "target": "none", "description": "立即进入双杯选酒。高等级有机会将醉意增量减半。" },
+    "cool":   { "name": "冷静", "symbol": "❄", "gate": [2, 14, 26, 38], "values": [[8, 3], [8, 2], [8, 1], [10, 1]], "target": "none", "description": "降低当前醉酒值，同时降低上限。" },
+    "bless":  { "name": "恶魔的祝福", "symbol": "✦", "gate": [10, 22, 34, 46], "values": [2, 3, 4, 5], "target": "glass", "description": "将指定余杯的度数乘以卡牌倍率。" },
+    "bell":   { "name": "错乱之钟", "symbol": "♧", "gate": [10, 22, 34, 46], "values": [50, 30, 10, 0], "target": "none", "description": "分别判定尚未行动的其他玩家。命中禁牌并多选一杯，每次命中累加。" },
+    "hammer": { "name": "碎杯破局", "symbol": "⚒", "gate": [2, 14, 26, 38], "values": [0, 50, 1, 2], "target": "glass", "description": "砸掉余杯并免喝。多人模式封锁下一位出牌，自罚时禁用。" },
+    "doping": { "name": "兴奋剂", "symbol": "✚", "gate": [1, 13, 25, 37], "values": [1, 2, 3, 4], "target": "none", "description": "本轮每喝一杯，下轮获得一个减醉状态。" },
+    "heaven": { "name": "天堂地狱", "symbol": "◐", "gate": [2, 14, 26, 38], "values": [100, 50, 25, 10], "target": "glass", "description": "抛币将指定余杯变为水或地狱生命之水。" },
+    "kiss":   { "name": "呕吐之吻", "symbol": "♥", "gate": [-4, -3, -2, -1], "values": [0, 1, 2, 3], "target": "player", "description": "转移自己本轮的整份饮酒醉意。下次抽牌后只保留指定数量的查验。" },
+    "reset":  { "name": "重置一饮", "symbol": "⟳", "gate": [2, 14, 26, 38], "values": [0, 25, 50, 100], "target": "none", "description": "将手牌随机换成其他酒诡。高等级有机会额外获得查验。" }
+  },
+  "drinks": {
+    "hellmouth": { "name": "地狱味美思", "abv": 1, "weight": 33 },
+    "hellquila": { "name": "地狱龙舌兰", "abv": 5, "weight": 33 },
+    "water": { "name": "水", "abv": -3, "weight": 0 },
+    "spirit": { "name": "地狱生命之水", "abv": 9, "weight": 0 },
+    "lucifabsinthe": { "name": "路西法苦艾酒", "abv": 1, "weight": 4, "card": "heaven" },
+    "belphemead": { "name": "贝尔芬格蜂蜜酒", "abv": 1, "weight": 5, "card": "bell" },
+    "asmoretto": { "name": "阿斯莫德杏仁酒", "abv": 1, "weight": 5, "card": "kiss" },
+    "satavodka": { "name": "撒旦伏特加", "abv": 5, "weight": 5, "card": "hammer" },
+    "mammotreau": { "name": "玛门君度", "abv": 5, "weight": 5, "card": "bless" },
+    "leviavit": { "name": "利维坦阿夸维特", "abv": 5, "weight": 5, "card": "reset" },
+    "beelzebourbon": { "name": "别西卜波本", "abv": 5, "weight": 5, "card": "doping" },
+    "asta": { "name": "阿斯塔龙舌兰", "abv": 0, "weight": 0 }
+  },
+  "femmeRules": {
+    "double": { "name": "双倍", "description": "本轮酒的度数翻倍。", "stages": [1, 2], "cost": 100 },
+    "triple": { "name": "三倍", "description": "本轮酒的度数变为三倍。", "stages": [3, 4], "cost": 100 },
+    "water": { "name": "酒后水", "description": "本轮至少出现一杯水。", "stages": [1, 2], "cost": 50 },
+    "spirit": { "name": "地狱生命之水", "description": "本轮至少出现一杯地狱生命之水。", "stages": [1], "cost": 100 },
+    "asta": { "name": "阿斯塔龙舌兰", "description": "规则指定的席位醉酒值减半，并新增一杯与减半值同度数的酒。", "stages": [3, 4], "cost": 200 },
+    "chaos": { "name": "混沌诡计", "description": "将受影响玩家的手牌随机替换。", "stages": [1, 2, 3, 4], "cost": 100 },
+    "sudden": { "name": "殊死一搏", "description": "只提供度数至少为5的酒。", "stages": [2, 3, 4], "cost": 100 },
+    "fog": { "name": "脑雾", "description": "使用酒诡需要的醉酒值额外提高20。", "stages": [2, 3, 4], "cost": 200 },
+    "armageddon": { "name": "末日决战", "description": "桌上只出现水和地狱生命之水。", "stages": [3, 4], "cost": 200 },
+    "limit": { "name": "限制", "description": "本轮只允许使用一种随机酒诡。", "stages": [3, 4], "cost": 200 },
+    "decree": { "name": "恶魔谕令", "description": "规则指定席位的酒会反向改变醉酒值。", "stages": [3, 4], "cost": 200 },
+    "last": { "name": "终杯宣告", "description": "规则指定席位本轮只会因超醉而醉倒，否则退回上限下6点。", "stages": [3, 4], "cost": 300 },
+    "hangover": { "name": "宿醉", "description": "受影响玩家失去一张随机手牌，两轮内每杯醉意增加1。", "stages": [4], "cost": 200 },
+    "favor": { "name": "梵的祝福", "description": "饮酒总度数未超过规则指定席位的对手，上限降低10。", "stages": [4], "cost": 300 },
+    "tax": {
+      "name": "诡计税",
+      "description": "原玩家每使用一张酒诡消耗100金币。",
+      "partyIntoxByRank": [4, 3, 2, 1],
+      "stages": [2, 3, 4],
+      "cost": 200
+    }
+  }
+}

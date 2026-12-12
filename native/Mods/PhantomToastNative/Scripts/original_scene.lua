@@ -1,0 +1,1399 @@
+local original = {}
+local seatLayout = require("seat_layout")
+local worldTable = require("world_table")
+local worldMeter = require("world_meter")
+local worldPortraits = require("world_portraits")
+local meterState = require("meter_state")
+local barMap = "/Game/Bacchus/Maps/Sandbox/MainGame/LV_Sandbox_MainGame"
+local titleMap = "/Game/Bacchus/Maps/Boot"
+local farModePath = "/Script/Bacchus.EBCS_MainGameCameraMode"
+local cameraFunction = "/Script/Bacchus.BCS_MainGameSubsystem:GetCameraMode"
+local idlePath = "/Game/Bacchus/Art/Character/Fam/Animation/PF_FAM_STANDBY_A_TYPEC_02/PF_FAM_STANDBY_A_TYPEC_02_"
+local guideClass = "/Game/Bacchus/Art/UI/MainGame/SelectGlass/WB_MainGame_SelectGlassGuide.WB_MainGame_SelectGlassGuide_C"
+local choiceClass = "/Game/Bacchus/Art/UI/Choice/WB_ChoiseSimpleButton.WB_ChoiseSimpleButton_C"
+local cardClass = "/Game/Bacchus/Art/UI/MainGame/BeforeStart/WB_MainGame_SkillCard.WB_MainGame_SkillCard_C"
+local rewardClass = "/Game/Bacchus/Art/UI/MainGame/DrawCard/WB_MainGame_SkillCard_Draw.WB_MainGame_SkillCard_Draw_C"
+local rewardPanelClass = "/Game/Bacchus/Art/UI/MainGame/DrawCard/WB_MainGame_DrawCard.WB_MainGame_DrawCard_C"
+local duelButtonClass = "/Game/Bacchus/Art/UI/Choice/WB_ChoiseHandItem_Right.WB_ChoiseHandItem_Right_C"
+local beforeStartClass = "/Game/Bacchus/Art/UI/MainGame/BeforeStart/WB_MainGame_BeforeStart_V2.WB_MainGame_BeforeStart_V2_C"
+local singleScoreClass = "/Game/Bacchus/Art/UI/MainGame/Board/WB_MainGame_Board_Score.WB_MainGame_Board_Score_C"
+local glassLabelClass = "/Game/Bacchus/Gameplay/Prop/Glass/WB_GlassLabel.WB_GlassLabel_C"
+local tableMatPath = "/Game/Bacchus/Art/Enviroment/Prop/Mesh/SM_TableMat.SM_TableMat"
+local barTablePath = "/Game/Bacchus/Art/Enviroment/Prop/Mesh/SM_Table01.SM_Table01"
+local ruleDialogClass = "/Game/Bacchus/Art/UI/MainGame/FamRule/WB_MainGame_FamTrickHelpDialog.WB_MainGame_FamTrickHelpDialog_C"
+local currentRuleClass = "/Game/Bacchus/Art/UI/MainGame/FamRule/WB_MainGame_CurrentFamRule.WB_MainGame_CurrentFamRule_C"
+local resultRowClass = "/Game/Bacchus/Art/UI/GameOver/WB_GameOver_StatusUp.WB_GameOver_StatusUp_C"
+local resultOkClass = "/Game/Bacchus/Art/UI/GameOver/WB_LevelUpOk.WB_LevelUpOk_C"
+local playerAnimationClass = "/Game/Bacchus/Art/UI/PlayerAnimation/WB_PlayerAnimation.WB_PlayerAnimation_C"
+local drunkEffectClass = "/Game/Bacchus/Gameplay/MainGame/Other/BP_DrunkEffectPostProcess.BP_DrunkEffectPostProcess_C"
+local blackoutColor = { R = 0, G = 0, B = 0, A = 1 }
+local battleIdle = "/Game/Bacchus/Movie/Fam/STANDBY_A_TYPEA_20261014/T_FAM_STANDBY_A_TYPEA_01/T_FAM_STANDBY_A_TYPEA_01"
+local famMovies = {
+    cheer = "T_FAM_CHEERS_A_TYPEA",
+    drink = "T_FAM_DRINK_A_TYPEA_01",
+    strong = "T_FAM_DRINK_A_TYPEA_02",
+    overkill = "T_FAM_PUKE_A_06"
+}
+local famPuke = "/Game/Bacchus/Art/Character/Fam/Animation/PF_FAM_PUKE_A_02/PF_FAM_PUKE_A_02_"
+local seatMedia = {
+    far = { path = "/Game/Bacchus/Art/UI/Boot/", name = "Boot_Fam" },
+    left = { path = "/Game/Bacchus/Art/UI/Comic/", name = "Comic_Movie" },
+    right = { path = "/Game/Bacchus/Movie/Event/", name = "EventScript" }
+}
+local playerClips = {
+    snap = { texture = "T2DArray_Choise_Yes", frames = 24, sound = "ClickRightHand2" },
+    cheer = { texture = "T2DArray_Player_Cheer", frames = 24, sound = "CheersReaction", scale = 0.85, anchor = 1 },
+    drink = { texture = "T2DArray_Player_Drink", frames = 35, sound = "Drinking", scale = 0.85, anchor = 1 }
+}
+local trickMovieClass = "/Game/Bacchus/Art/UI/MainGame/RunSkill/WB_MainGame_RunSkill.WB_MainGame_RunSkill_C"
+local trickMedia = {
+    check = "LIGHTER_A_", double = "TWOHAND_A", cool = "ICEPICK_A", bless = "PRAY_A", bell = "BELL_A",
+    hammer = "HAMMER_A_", doping = "DOPING_A", heaven = "COINTOSS_A_01", kiss = "PUKEYKISS_A", reset = "RESETSHOT_A"
+}
+local glassEffectSounds = { check = "Trick_Check_Ignite", bless = "Trick_DemonBlessing_Effect",
+    hammer = "Trick_Breakthrough_Shatter", heaven = "Cointoss_Decided" }
+local soloPrompts = {
+    "WB_MainGame_BeforeStart_C", "WB_MainGame_BeforeStart_V2_C",
+    "WB_Choise_C", "WB_ChoiseSimple_C", "WB_ChoiseHandItem_Right_C",
+    "WB_Coin_C", "WB_MainGame_RountTurnCount_C", "WB_MainGame_CurrentFamRule_C", "WB_GameMenu_OpenButton_C",
+    "WB_MainGame_DrinkDeckBonus_C"
+}
+local soloActors = { "BP_Board_C", "BP_DrinkBoard_C", "BP_Drink_C", "BP_Glass_C" }
+
+local function belongsToWorld(object, world, valid)
+    if not valid(object) or object:GetFullName():find("Default__", 1, true) then return false end
+    local ownerWorld = object:GetWorld()
+    if valid(ownerWorld) and ownerWorld:GetAddress() == world:GetAddress() then return true end
+    -- Some original props are owned by a streamed sublevel.
+    return object:GetFullName():find(barMap, 1, true) ~= nil
+end
+
+local function inWorld(className, world, valid)
+    for _, actor in ipairs(FindAllOf(className) or {}) do
+        if belongsToWorld(actor, world, valid) then return actor end
+    end
+end
+
+local function readAsset(path, valid)
+    local name = path:match("([^/]+)$")
+    local objectPath = path .. "." .. name
+    local asset = StaticFindObject(objectPath)
+    if not valid(asset) then
+        LoadAsset(objectPath)
+        asset = StaticFindObject(objectPath)
+    end
+    if not valid(asset) then error("Original asset unavailable: " .. path) end
+    return asset
+end
+
+local function loadObject(path, valid)
+    local asset = StaticFindObject(path)
+    if valid(asset) then return asset end
+    -- In cooked games the generated class is the asset we need, not the editor Blueprint.
+    for _, candidate in ipairs({ path, path:match("^(.*)%.[^.]+$") }) do
+        local loaded = LoadAsset(candidate)
+        if valid(loaded) and loaded:IsClass() then return loaded end
+        asset = StaticFindObject(path)
+        if valid(asset) then return asset end
+    end
+    error("Original widget class unavailable: " .. path)
+end
+
+function original.playerWorld(anchor, valid)
+    local controller
+    if valid(anchor) then
+        local ok, owner = pcall(function() return anchor:GetOwningPlayer() end)
+        if ok and valid(owner) then controller = owner end
+    end
+    if not controller then
+        local statics = StaticFindObject("/Script/Engine.Default__GameplayStatics")
+        for _, viewport in ipairs(FindAllOf("GameViewportClient") or {}) do
+            if valid(statics) and valid(viewport) and not viewport:GetFullName():find("Default__", 1, true) then
+                local world = viewport:GetWorld()
+                if valid(world) then
+                    local candidate = statics:GetPlayerController(world, 0)
+                    if valid(candidate) then return candidate, world end
+                end
+            end
+        end
+        for _, kind in ipairs({ "BP_PlayerController_MainGame_C", "BP_PlayerController_Boot_C", "PlayerController" }) do
+            for _, candidate in ipairs(FindAllOf(kind) or {}) do
+                if valid(candidate) and not candidate:GetFullName():find("Default__", 1, true) and
+                    valid(candidate:GetWorld()) then
+                    controller = candidate
+                    break
+                end
+            end
+            if controller then break end
+        end
+    end
+    if controller then return controller, controller:GetWorld() end
+    if valid(anchor) then return nil, anchor:GetWorld() end
+end
+
+function original.isBar(world, valid)
+    return valid(world) and world:GetFullName():find("LV_Sandbox_MainGame", 1, true) ~= nil
+end
+
+function original.isTitle(world, valid)
+    return valid(world) and world:GetFullName():find(titleMap .. ".", 1, true) ~= nil
+end
+
+function original.travel(controller, toBar, valid)
+    local statics = StaticFindObject("/Script/Engine.Default__GameplayStatics")
+    if not valid(statics) or not valid(controller) then return nil, "Original level travel unavailable" end
+    local ok, reason = pcall(function()
+        statics:OpenLevel(controller, FName(toBar and barMap or titleMap), true, "")
+    end)
+    if not ok then return nil, tostring(reason) end
+    return true
+end
+
+local function createWidget(controller, widgetClass, valid)
+    local library = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+    if not valid(library) or not valid(controller) then error("Original widget has no owning controller") end
+    return library:Create(controller, widgetClass, controller)
+end
+
+function original.choiceTemplate(controller, valid)
+    local widgetClass = loadObject(choiceClass, valid)
+    local widget = createWidget(controller, widgetClass, valid)
+    if not valid(widget) or not valid(widget.NavButton) or not valid(widget.NavText) then
+        error("Original button component unavailable: " .. widgetClass:GetFullName())
+    end
+    return widget
+end
+
+function original.createCardMaterial(context, valid, use)
+    local library = StaticFindObject("/Script/Engine.Default__KismetMaterialLibrary")
+    if not valid(library) then return nil end
+    local material = readAsset("/Game/Bacchus/Art/Prop/Skill/Material/" ..
+        (use and "M_SkillCardUse" or "M_SkillCard"), valid)
+    return library:CreateDynamicMaterialInstance(context, material, FName("None"), 0)
+end
+
+function original.createCardVisual(controller, valid)
+    local widget = createWidget(controller, loadObject(cardClass, valid), valid)
+    local image = valid(widget) and widget.Image
+    if not valid(image) or not valid(widget.Focus) or not valid(widget.UnFocus) or not valid(widget.Start) then
+        error("Original card animation bindings unavailable")
+    end
+    -- The game widget contributes the original Image tracks. The multiplayer hit box handles input.
+    for _, name in ipairs({ "NavButton", "DiscardShade", "DiscardCheck" }) do
+        local child = widget[name]
+        if valid(child) then child:SetVisibility(1) end
+    end
+    image.Slot:SetHorizontalAlignment(0)
+    image.Slot:SetVerticalAlignment(0)
+    image.Slot:SetPadding({ Left = 0, Top = 0, Right = 0, Bottom = 0 })
+    return { widget = widget, image = image, discardShade = widget.DiscardShade, discardCheck = widget.DiscardCheck,
+        clips = { focused = widget.Focus, idle = widget.UnFocus, draw = widget.Start } }
+end
+
+function original.createRewardVisual(controller, valid)
+    local widget = createWidget(controller, loadObject(rewardClass, valid), valid)
+    if not valid(widget) or not valid(widget.Image) or not valid(widget.Draw) or not valid(widget.ChangeToCard) then
+        error("Original draw-card animation bindings unavailable")
+    end
+    return { widget = widget, image = widget.Image, draw = widget.Draw, change = widget.ChangeToCard }
+end
+
+function original.createRewardPanel(controller, valid)
+    local widget = createWidget(controller, loadObject(rewardPanelClass, valid), valid)
+    if not valid(widget) or not valid(widget.HorizontalBox_Card) or not valid(widget.FadeIn) or not valid(widget.FadeOut) then
+        error("Original draw-card panel unavailable")
+    end
+    if valid(widget.DiscardCoin) then widget.DiscardCoin:SetVisibility(1) end
+    local frame = widget.WB_Common_Frame
+    return { widget = widget, row = widget.HorizontalBox_Card, fadeIn = widget.FadeIn, fadeOut = widget.FadeOut,
+        frame = valid(frame) and frame or nil }
+end
+
+function original.duelHandLayout(controller, valid)
+    local template = createWidget(controller, loadObject(beforeStartClass, valid), valid)
+    local slot = template.WB_ChoiseHandItem_Right.Slot
+    local a, o, p = slot:GetAnchors(), slot:GetOffsets(), slot:GetAlignment()
+    return {
+        anchors = { Minimum = { X = a.Minimum.X, Y = a.Minimum.Y }, Maximum = { X = a.Maximum.X, Y = a.Maximum.Y } },
+        offsets = { Left = o.Left, Top = o.Top, Right = o.Right, Bottom = o.Bottom },
+        alignment = { X = p.X, Y = p.Y },
+        autoSize = slot:GetAutoSize()
+    }
+end
+
+function original.glassLabel(controller, valid)
+    local template = createWidget(controller, loadObject(glassLabelClass, valid), valid)
+    if not valid(template) or not valid(template.LabelText) then error("Original glass label unavailable") end
+    template:SetLabel(FText("?"))
+    return template
+end
+
+function original.createDuelHand(controller, valid, canvas, layout, zOrder, animation)
+    local widget = createWidget(controller, loadObject(duelButtonClass, valid), valid)
+    if not valid(widget) then return nil end
+    for _, name in ipairs({ "NavButton", "Root_Hand_text_Right", "TextBox_Right", "Obi_Right_1W", "Obi_Right_2W" }) do
+        local child = widget[name]
+        if valid(child) then child:SetVisibility(1) end
+    end
+    if animation then
+        local hand = widget.Hand_R
+        if not valid(hand) then return nil end
+        hand.Texture2DArray = animation.texture
+        hand.MaxFrame = animation.frames
+        hand.Loop = false
+        hand.AutoStart = true
+        hand["Auto Remove When Finished"] = false
+        hand.UseChromaKey = true
+    end
+    local slot = canvas:AddChildToCanvas(widget)
+    slot:SetAnchors(layout.anchors)
+    slot:SetOffsets(layout.offsets)
+    slot:SetAlignment(layout.alignment)
+    slot:SetAutoSize(layout.autoSize)
+    slot:SetZOrder(zOrder)
+    widget:SetVisibility(animation and 3 or 2)
+    return widget
+end
+
+function original.ruleVisual(controller, valid)
+    local widget = createWidget(controller, loadObject(ruleDialogClass, valid), valid)
+    local suggest = valid(widget) and widget.SuggestFamRule
+    local dialogue = valid(suggest) and suggest.Dialogue
+    if not valid(dialogue) then error("Original rule dialogue unavailable") end
+    local accept = widget.OkButton
+    if not valid(accept) or not valid(accept.NavButton) then error("Original rule button unavailable") end
+    local ok, closeBounds = pcall(function()
+        local slot = accept.Slot
+        local anchors, align, pos = slot:GetAnchors().Minimum, slot:GetAlignment(), slot:GetPosition()
+        local size = { X = 380, Y = 56 }
+        return { x = 1920 * anchors.X + pos.X - size.X * align.X, y = 1080 * anchors.Y + pos.Y - size.Y * align.Y,
+            width = size.X, height = size.Y }
+    end)
+    return {
+        widget = widget,
+        buttonStyle = accept.NavButton.WidgetStyle,
+        buttonFont = accept.NavText.Font,
+        closeBounds = ok and closeBounds or nil,
+        reveal = function(rules)
+            local first, second = rules[1], rules[2]
+            local title = second and first.name .. "　" .. second.name or first.name
+            local description = second and first.name .. "　" .. first.description or first.description
+            local extra = second and second.name .. "　" .. second.description or ""
+            widget:SetVisibility(4)
+            accept:SetVisibility(2)
+            suggest:SetVisibility(3)
+            dialogue:SetVisibility(3)
+            dialogue["Change Manual"](dialogue, true, second ~= nil, FText("梵诡"), FText(title),
+                FText(description), FText(extra))
+            for _, field in ipairs({ "Text_Type", "Text_Heading", "00_Text_Main", "00_Text_NeedValue_00", "00_Text_NeedValue_01" }) do
+                local text = dialogue[field]
+                if valid(text) then text:SetJustification(1) end
+            end
+            dialogue["Request In"](dialogue)
+        end
+    }
+end
+
+local function widgetParts(controller, valid, widgetClass)
+    local template = createWidget(controller, loadObject(widgetClass, valid), valid)
+    if not valid(template) then error("Original widget unavailable: " .. widgetClass) end
+    local tree = template.WidgetTree
+    local named = {}
+    local function visit(widget)
+        if not valid(widget) then return end
+        local name = widget:GetFullName():match("[^.: ]+$")
+        if name then named[name] = widget end
+        if widget:IsA("/Script/UMG.PanelWidget") then
+            for index = 0, widget:GetChildrenCount() - 1 do visit(widget:GetChildAt(index)) end
+        end
+    end
+    if valid(tree) then visit(tree.RootWidget) end
+    return template, valid(tree) and tree.RootWidget or nil, named
+end
+
+local function detachParts(template, named, valid, fields)
+    local parts = {}
+    for index, field in ipairs(fields) do
+        local part = template[field]
+        if not valid(part) then part = named[field] end
+        if not valid(part) then error("Missing original widget field: " .. field) end
+        part:RemoveFromParent()
+        part:SetRenderOpacity(1)
+        parts[index] = part
+    end
+    return table.unpack(parts)
+end
+
+function original.currentRules(controller, valid)
+    local template, _, named = widgetParts(controller, valid, currentRuleClass)
+    named.TextBlock_Round = named.TextBlock_Round or named.TextBlock_Round_1
+    local title, firstBar, firstName, secondBar, secondName = detachParts(template, named, valid,
+        { "TextBlock_Round", "ImageBar", "TextBlock_SkillName", "ImageBar2", "TextBlock_SkillName2" })
+    local guide = named.WB_Guide_Button or template.WB_Guide_Button
+    local open = valid(guide) and guide.OpenButton
+    return title, firstBar, firstName, secondBar, secondName, valid(open) and open.WidgetStyle or nil
+end
+
+function original.scoreVisual(controller, valid)
+    local template, layout, named = widgetParts(controller, valid, singleScoreClass)
+    local function findName(name)
+        local part = template[name]
+        return valid(part) and part or named[name]
+    end
+    local current = findName("TextBlock_Score")
+    local limit = findName("TextBlock_MAX")
+    local heading = findName("TextBlock_Name")
+    if not valid(layout) or not valid(current) or not valid(limit) or not valid(heading) then
+        error("Original score layout unavailable")
+    end
+    layout:SetRenderOpacity(1)
+    layout:SetVisibility(3)
+    for _, part in ipairs({ current, limit, heading }) do part:SetVisibility(3) end
+    return { layout = layout, current = current, limit = limit, heading = heading }
+end
+
+function original.resultRow(controller, valid)
+    local template, _, named = widgetParts(controller, valid, resultRowClass)
+    return detachParts(template, named, valid, { "Text_Category", "Text_Old" })
+end
+
+function original.resultButton(controller, valid)
+    local template = createWidget(controller, loadObject(resultOkClass, valid), valid)
+    local accept = valid(template) and template.OkButton
+    if not valid(accept) or not valid(accept.NavButton) or not valid(accept.NavText) then
+        error("Original game-over button unavailable")
+    end
+    return { style = accept.NavButton.WidgetStyle, font = accept.NavText.Font, color = accept.NavText.ColorAndOpacity }
+end
+
+local function playSound(controller, name, valid)
+    local sound = readAsset("/Game/Bacchus/Audio/SE/" .. name, valid)
+    local statics = StaticFindObject("/Script/Engine.Default__GameplayStatics")
+    statics:PlaySound2D(controller, sound, 1, 1, 0, nil, nil, true)
+end
+
+function original.rewardSound(controller, name, valid)
+    local audio = StaticFindObject("/Script/Bacchus.Default__BCS_AudioLibrary")
+    if valid(audio) then audio:PlaySE(controller, readAsset("/Game/Bacchus/Audio/SE/" .. name, valid), 1)
+    else playSound(controller, name, valid) end
+end
+
+local function playBoardSound(scene, name, index)
+    local audio = StaticFindObject("/Script/Bacchus.Default__BCS_AudioLibrary")
+    local sound = readAsset("/Game/Bacchus/Audio/SE/" .. name, scene.valid)
+    if scene.valid(audio) then
+        local ok = pcall(function()
+            local context = scene.valid(scene.drunkBoard.source) and scene.drunkBoard.source or scene.drunkBoard.actor
+            local playing = audio:PlaySE(context, sound, 1)
+            if index then
+                if not scene.valid(playing) then error("Original board cue returned no audio component") end
+                playing:SetIntParameter(FName("Index"), index)
+            end
+        end)
+        if ok then
+            if not scene.boardAudioNative then
+                scene.boardAudioNative = true
+                scene.log("Shared board sounds use the original Bacchus PlaySE route")
+            end
+            return
+        end
+    end
+    local statics = StaticFindObject("/Script/Engine.Default__GameplayStatics")
+    if index then
+        local playing = statics:SpawnSound2D(scene.controller, sound, 1, 1, 0, nil, false, true)
+        if scene.valid(playing) then playing:SetIntParameter(FName("Index"), index) end
+    else statics:PlaySound2D(scene.controller, sound, 1, 1, 0, nil, nil, true) end
+end
+
+function original.cupEffectSound(controller, kind, valid)
+    local name = glassEffectSounds[kind]
+    if name then pcall(playSound, controller, name, valid) end
+end
+
+function original.startDrunkPlayback(scene, view, now)
+    local drunk, selfDrunk = false, nil
+    for _, entry in ipairs(view.last.entries) do
+        if entry.status ~= "" then
+            drunk = true
+            if entry.id == view.selfId then selfDrunk = entry; break end
+        end
+    end
+    if not drunk then return end
+    scene.drunkPlayback = { since = now, stage = "lead-in" }
+    if not selfDrunk then return "有玩家醉倒了" end
+
+    local ok, reason = pcall(function()
+        local class = loadObject(drunkEffectClass, scene.valid)
+        local actor = scene.world:SpawnActor(class, { X = 0, Y = 0, Z = 0 }, { Pitch = 0, Yaw = 0, Roll = 0 })
+        if not scene.valid(actor) then error("Original drunk post-process actor unavailable") end
+        scene.drunkPlayback.actor = actor
+        actor:ChobiSetDrunkEnabled(true)
+        actor:ChobiSetDrunkLevel(4)
+    end)
+    if ok then scene.log("Original drunk post-process started")
+    else scene.log("Original drunk post-process unavailable: " .. tostring(reason)) end
+    return selfDrunk.overkill and "你超醉了" or "你醉倒了"
+end
+
+local function stopDrunkEffect(scene, playback)
+    if scene.valid(playback.actor) then
+        pcall(function() playback.actor:K2_DestroyActor() end)
+    end
+    playback.actor = nil
+end
+
+local function cameraFade(scene, from, to, duration, hold)
+    if not scene.valid(scene.camera) then return false end
+    local ok, reason = pcall(function()
+        scene.camera:StartCameraFade(from, to, duration, blackoutColor, false, hold)
+    end)
+    if not ok then scene.log("Original blackout fade unavailable: " .. tostring(reason)) end
+    return ok
+end
+
+function original.tickDrunkPlayback(scene, now)
+    local playback = scene.drunkPlayback
+    if not playback then return false end
+    local elapsed = now - playback.since
+    if playback.stage == "lead-in" and elapsed >= 0.9 then
+        playback.stage, playback.since = "blackout", now
+        playback.fading = cameraFade(scene, 0, 1, 0.55, true)
+        pcall(playSound, scene.controller, "Blackout", scene.valid)
+        if playback.fading then scene.log("Original drunk blackout started") end
+    elseif playback.stage == "blackout" and elapsed >= 0.9 then
+        stopDrunkEffect(scene, playback)
+        playback.stage, playback.since = "recover", now
+        if playback.fading then cameraFade(scene, 1, 0, 0.65, false) end
+    elseif playback.stage == "recover" and elapsed >= 0.65 then
+        if playback.fading and scene.valid(scene.camera) then pcall(function() scene.camera:StopCameraFade() end) end
+        scene.drunkPlayback = nil
+        return false
+    end
+    return true
+end
+
+function original.startPlayerClip(controller, name, valid, now, canvas, handLayout)
+    local clip = playerClips[name]
+    local texture = readAsset("/Game/Bacchus/Art/Character/Player/Media/" .. clip.texture, valid)
+    local widget, attached
+    if name == "snap" and handLayout then
+        widget = original.createDuelHand(controller, valid, canvas, handLayout, 14,
+            { texture = texture, frames = clip.frames })
+        attached = true
+    else
+        widget = createWidget(controller, loadObject(playerAnimationClass, valid), valid)
+        if not valid(widget) then return nil end
+        widget.Texture2DArray = texture
+        widget.MaxFrame = clip.frames
+        widget.Loop = false
+        widget.AutoStart = true
+        widget["Auto Remove When Finished"] = false
+        widget.UseChromaKey = true
+        if clip.scale then
+            widget:SetRenderTransformPivot({ X = clip.anchor, Y = 1 })
+            widget:SetRenderScale({ X = clip.scale, Y = clip.scale })
+        end
+        if name == "drink" then
+            local layout = StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary")
+            if valid(layout) then
+                local size, scale = layout:GetViewportSize(controller), layout:GetViewportScale(controller)
+                if size.X > 0 and size.Y > 0 and scale > 0 then
+                    local imageWidth = math.min(size.X, size.Y * 16 / 9)
+                    local gutter = (size.X - imageWidth) / 2
+                    -- Cover the green margin in all frames where the cup is raised.
+                    -- The original 1920 px texture shows the glove past x=1408 until it retracts.
+                    local crop = imageWidth * (512 / 1920)
+                    widget:SetRenderTranslation({ X = (gutter + crop) * clip.scale / scale, Y = 0 })
+                end
+            end
+        end
+        widget:SetVisibility(3)
+        widget:AddToViewport(95)
+    end
+    if not valid(widget) then return nil end
+    pcall(playSound, controller, clip.sound, valid)
+    return { widget = widget, attached = attached, limit = now + clip.frames / 30 + 0.45 }
+end
+
+function original.tickPlayerClip(clip, valid, now)
+    if not valid(clip.widget) then return false end
+    if clip.attached then
+        if not valid(clip.widget:GetParent()) then return false end
+    elseif not clip.widget:IsInViewport() then return false end
+    if now < clip.limit then return true end
+    clip.widget:RemoveFromParent()
+    return false
+end
+
+function original.startTrick(controller, cue, valid)
+    local media = trickMedia[cue.kind]
+    if not media then return nil end
+    local source = readAsset("/Game/Bacchus/Movie/Player/T_PLAYER_" .. media, valid)
+    local widget = createWidget(controller, loadObject(trickMovieClass, valid), valid)
+    if not valid(widget) then error("Original trick movie widget unavailable") end
+    local player = readAsset("/Game/Bacchus/Art/UI/MainGame/RunSkill/MP_MainGame_Runskill", valid)
+    widget["Media Source"] = source
+    widget:AddToViewport(85)
+    if valid(widget.SkipButton) then
+        widget.SkipButton:SetIsEnabled(false)
+        widget.SkipButton:SetVisibility(1)
+    end
+    return { surface = widget, player = player, since = os.clock(), kind = cue.kind, sequence = cue.sequence }
+end
+
+function original.stopTrick(movie, valid)
+    if not movie then return end
+    if valid(movie.surface) then pcall(function() movie.surface:RemoveFromParent() end) end
+    if valid(movie.player) then pcall(function() movie.player:Close() end) end
+end
+
+function original.trickFinished(movie, valid, now)
+    if not valid(movie.surface) or not movie.surface:IsInViewport() or not valid(movie.player) then return true end
+    local skip = movie.surface.SkipButton
+    if valid(skip) and skip:IsVisible() then skip:SetVisibility(1) end
+    if movie.player:IsPlaying() then movie.played = true; movie.pausedAt = nil end
+    local elapsed = now - movie.since
+    if movie.played and not movie.player:IsPlaying() then
+        movie.pausedAt = movie.pausedAt or now
+        return now - movie.pausedAt > 0.75 or elapsed > 30
+    end
+    return elapsed > (movie.played and 30 or 4)
+end
+
+function original.mount(controller, construct, valid, modalZ)
+    local library = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+    if not valid(library) then error("Original widget library unavailable") end
+    local surface = library:Create(controller, loadObject(guideClass, valid), controller)
+    if not valid(surface) then error("Original guide widget unavailable") end
+    local guide = surface.TextBlock_Guide
+    local owner = surface.WidgetTree
+    if not valid(owner) and valid(guide) then owner = guide:GetOuter() end
+    if not valid(owner) then error("Original guide widget tree unavailable") end
+    local root = owner.RootWidget
+    local canvas = construct("/Script/UMG.CanvasPanel", owner)
+    local design = construct("/Script/UMG.SizeBox", owner)
+    design:SetWidthOverride(1920)
+    design:SetHeightOverride(1080)
+    design:SetContent(canvas)
+    local scaled = construct("/Script/UMG.ScaleBox", owner)
+    scaled:SetStretch(2) -- EStretch::ScaleToFit
+    scaled:SetContent(design)
+    if valid(root) and root:IsA("/Script/UMG.Overlay") then
+        for index = 0, root:GetChildrenCount() - 1 do
+            local child = root:GetChildAt(index)
+            if valid(child) then
+                if not valid(guide) and child:IsA("/Script/UMG.TextBlock") then guide = child end
+                child:SetVisibility(1)
+            end
+        end
+        local slot = root:AddChildToOverlay(scaled)
+        if not valid(slot) then error("Original scene controls could not be placed in the viewport") end
+        slot:SetHorizontalAlignment(0)
+        slot:SetVerticalAlignment(0)
+    else
+        owner.RootWidget = scaled
+        root = scaled
+    end
+    -- Consume clicks on the table between multiplayer controls. Solo map actors are still loaded.
+    local inputShield = construct("/Script/UMG.Button", owner)
+    inputShield:SetBackgroundColor({ R = 0, G = 0, B = 0, A = 0 })
+    local shieldSlot = canvas:AddChildToCanvas(inputShield)
+    shieldSlot:SetAnchors({ Minimum = { X = 0, Y = 0 }, Maximum = { X = 1, Y = 1 } })
+    shieldSlot:SetOffsets({ Left = 0, Top = 0, Right = 0, Bottom = 0 })
+    shieldSlot:SetZOrder(-100)
+    surface:AddToViewport(modalZ or 90)
+    -- The solo guide starts with its animated root fully transparent.
+    surface:StopAllAnimations()
+    surface:SetRenderOpacity(1)
+    surface:SetVisibility(4)
+    root:SetRenderOpacity(1)
+    root:SetVisibility(4)
+    local presentation = { surface = surface, canvas = canvas, owner = owner,
+        template = { NavText = valid(guide) and guide or nil }, controller = controller, library = library, focusTarget = inputShield,
+        oldClicks = controller.bEnableClickEvents, oldHover = controller.bEnableMouseOverEvents }
+    if not modalZ then original.takeInput(presentation) end
+    return presentation
+end
+
+function original.takeInput(presentation)
+    local controller = presentation.controller
+    controller.bEnableClickEvents = false
+    controller.bEnableMouseOverEvents = false
+    controller.bShowMouseCursor = true
+    presentation.library:SetInputMode_UIOnlyEx(controller, presentation.focusTarget, 0, true)
+end
+
+function original.releaseInput(presentation, valid)
+    local controller = presentation.controller
+    if valid(controller) then
+        controller.bEnableClickEvents = presentation.oldClicks == true
+        controller.bEnableMouseOverEvents = presentation.oldHover == true
+    end
+end
+
+local function cameraModes(valid)
+    local enum = StaticFindObject(farModePath)
+    if not valid(enum) then return nil end
+    local modes = {}
+    enum:ForEachName(function(name, value)
+        local mode = name:ToString():match("::(%w+)$")
+        if mode then modes[mode] = value end
+    end)
+    return modes
+end
+
+local function updateCameraMode(scene)
+    local nextMode = (scene.meterCloseup and scene.cameraModes.WatchBoard) or
+        (scene.cardCamera and (scene.cameraModes.BeforeStart or scene.cameraModes.WatchBoard)) or scene.cameraModes.Far
+    if scene.cameraMode == nextMode then return false end
+    scene.cameraMode = nextMode
+    scene.log(scene.meterCloseup and "Original board close-up requested" or
+        scene.cardCamera and "Original card camera requested" or "Original table camera requested")
+    return true
+end
+
+function original.setCardView(scene, active)
+    scene.cardCamera = active
+    return updateCameraMode(scene)
+end
+
+local function removeTitleLayers(scene, widget)
+    local parent = widget:GetParent()
+    while scene.valid(parent) do
+        for index = 0, parent:GetChildrenCount() - 1 do
+            local child = parent:GetChildAt(index)
+            if scene.valid(child) and child:GetAddress() ~= widget:GetAddress() then
+                scene.layers[#scene.layers + 1] = { widget = child, visibility = child:GetVisibility() }
+                child:SetVisibility(2) -- Hidden preserves the geometry of the original title canvas.
+            end
+        end
+        widget, parent = parent, parent:GetParent()
+    end
+end
+
+local function suppressSoloPrompts(scene)
+    for _, className in ipairs(soloPrompts) do
+        for _, prompt in ipairs(FindAllOf(className) or {}) do
+            if belongsToWorld(prompt, scene.world, scene.valid) and prompt:GetAddress() ~= scene.matchConfirm and
+                prompt:IsVisible() then
+                local address = prompt:GetAddress()
+                if not scene.prompts[address] then
+                    scene.prompts[address] = { widget = prompt, visibility = prompt:GetVisibility() }
+                    scene.log("Hidden solo prompt " .. className)
+                end
+                prompt:SetVisibility(1)
+            end
+        end
+    end
+    for _, className in ipairs(soloActors) do
+        for _, actor in ipairs(FindAllOf(className) or {}) do
+            if belongsToWorld(actor, scene.world, scene.valid) and not actor.bHidden then
+                local address = actor:GetAddress()
+                if not scene.hiddenActors[address] then
+                    scene.hiddenActors[address] = actor
+                    scene.log("Hidden solo prop " .. className)
+                end
+                actor:SetActorHiddenInGame(true)
+            end
+        end
+    end
+end
+
+local function vectorCopy(vector)
+    return { X = vector.X, Y = vector.Y, Z = vector.Z }
+end
+
+local function writeOffset(camera, offset)
+    local property = camera.CameraPositionOffset
+    property.X, property.Y, property.Z = offset.X, offset.Y, offset.Z
+end
+
+function original.setMeterView(scene, active)
+    if scene.meterCloseup == active then return false end
+    scene.meterCloseup = active
+    if active and scene.savedOffset and scene.valid(scene.camera) then
+        scene.tableOffsetBeforeMeter = vectorCopy(scene.camera.CameraPositionOffset)
+        writeOffset(scene.camera, scene.savedOffset)
+    elseif scene.tableOffsetBeforeMeter and scene.valid(scene.camera) then
+        writeOffset(scene.camera, scene.tableOffsetBeforeMeter)
+        scene.tableOffsetBeforeMeter = nil
+    end
+    return updateCameraMode(scene)
+end
+
+local function cameraDistance(camera, character)
+    local eye, focal = camera:GetCameraLocation(), character:K2_GetComponentLocation()
+    return math.sqrt((eye.X - focal.X)^2 + (eye.Y - focal.Y)^2 + (eye.Z - focal.Z)^2)
+end
+
+local function widenPartyCamera(scene)
+    local camera, fam = scene.camera, scene.fam
+    local distance = cameraDistance(camera, fam.PaperFlipbook_Front)
+    local pull = math.min(80, math.max(45, distance * 0.325))
+    local saved = vectorCopy(camera.CameraPositionOffset)
+    scene.savedOffset, scene.baseDistance = saved, distance
+    writeOffset(camera, { X = saved.X - pull, Y = saved.Y, Z = saved.Z })
+    scene.log(("Party camera pullback requested: %.1f (was %.1f from Fam)"):format(pull, distance))
+end
+
+local function attachIdle(scene, src, flipbook, pose)
+    local point, rotation, scale = seatLayout.place(pose,
+        src:K2_GetComponentLocation(), src:K2_GetComponentRotation(), src:K2_GetComponentScale())
+    local actor = scene.world:SpawnActor(scene.flipbookClass, point, rotation)
+    if not scene.valid(actor) then error("Could not create an original-asset side seat") end
+    scene.actors[#scene.actors + 1] = actor
+    local component = actor.RenderComponent
+    if not scene.valid(component) then error("Original Paper2D component unavailable") end
+    actor:SetActorScale3D(scale)
+    local material = src:GetMaterial(0)
+    if scene.valid(material) then component:SetMaterial(0, material) end
+    component:SetFlipbook(flipbook)
+    component:SetLooping(true)
+    component:PlayFromStart()
+    return component
+end
+
+local function setPortraitLayer(scene, component, visible)
+    if not scene.valid(component) then return end
+    local address = component:GetAddress()
+    local hidden = scene.portraitHidden[address]
+    if visible then
+        if hidden then
+            component:SetVisibility(hidden.visible, false)
+            scene.portraitHidden[address] = nil
+        end
+    else
+        if not hidden then scene.portraitHidden[address] = { component = component, visible = component:IsVisible() } end
+        component:SetVisibility(false, false)
+    end
+end
+
+function original.setPortraits(scene, activePortraits, famSeats)
+    if not scene.valid(scene.fam) then return end
+    scene.activePortraits = activePortraits
+    if famSeats then
+        scene.famSeats = {}
+        for _, seat in pairs(famSeats) do scene.famSeats[seat] = true end
+    end
+    local farAction = scene.seatActions.far
+    if activePortraits.far or (scene.party and scene.famSeats and not scene.famSeats.far) or
+        (farAction and farAction.movieVisible) then
+        if not scene.famPortrait then scene.famPortrait = { hidden = scene.fam.bHidden == true } end
+        scene.fam:SetActorHiddenInGame(true)
+    elseif scene.famPortrait then
+        scene.fam:SetActorHiddenInGame(scene.famPortrait.hidden)
+        scene.famPortrait = nil
+    end
+    for seat, pair in pairs(scene.sideLayers or {}) do
+        local action = scene.seatActions[seat]
+        local idle = scene.sideIdle[seat]
+        local visible = (not scene.famSeats or scene.famSeats[seat]) and not activePortraits[seat] and
+            not (action and action.movieVisible) and not (idle and idle.visible)
+        for _, component in ipairs(pair) do setPortraitLayer(scene, component, visible) end
+    end
+end
+
+local function makeSeatMovie(scene, seat)
+    local source = scene.fam.PlaneMovie
+    if not scene.valid(source) then error("Original Fam movie plane unavailable") end
+    local media = seatMedia[seat]
+    local player = readAsset(media.path .. "MP_" .. media.name, scene.valid)
+    local texture = readAsset(media.path .. "MT_" .. media.name, scene.valid)
+    local point, rotation, scale = seatLayout.place(scene.sidePoses[seat],
+        source:K2_GetComponentLocation(), source:K2_GetComponentRotation(), source:K2_GetComponentScale())
+    local actor = scene.world:SpawnActor(StaticFindObject("/Script/Engine.StaticMeshActor"), point, rotation)
+    if not scene.valid(actor) then error("Could not create Fam movie plane") end
+    scene.actors[#scene.actors + 1] = actor
+    actor:SetActorHiddenInGame(true)
+    actor:SetActorEnableCollision(false)
+    local component = actor.StaticMeshComponent
+    component:SetMobility(2)
+    component:SetStaticMesh(source.StaticMesh)
+    actor:SetActorScale3D(scale)
+    local material = readAsset("/Game/Bacchus/Art/Character/Fam/MI_Fam_Movie", scene.valid)
+    local brush = component:CreateDynamicMaterialInstance(0, material, FName("None"))
+    brush:SetScalarParameterValue(FName("UseTexture01"), 0)
+    brush:SetScalarParameterValue(FName("UseMouthOverlay"), 0)
+    brush:SetTextureParameterValue(FName("Texture00"), texture)
+    local movie = { actor = actor, player = player, looping = player:IsLooping(), autoPlay = player.PlayOnOpen }
+    scene.seatMovies[seat] = movie
+    return movie
+end
+
+local function closeMovie(movie)
+    movie.actor:SetActorHiddenInGame(true)
+    movie.player:Close()
+    movie.player.PlayOnOpen = movie.autoPlay
+    movie.player:SetLooping(movie.looping)
+end
+
+local function stopSideIdle(scene, seat)
+    local idle = scene.sideIdle[seat]
+    if not idle then return end
+    if idle.movie then closeMovie(idle.movie) end
+    scene.sideIdle[seat] = nil
+end
+
+local function syncSideIdle(scene)
+    if not scene.famSeats then return end
+    for seat in pairs(scene.sideLayers or {}) do
+        if not scene.famSeats[seat] or scene.seatActions[seat] then stopSideIdle(scene, seat)
+        else
+            local idle = scene.sideIdle[seat]
+            if not idle then
+                idle = {}
+                scene.sideIdle[seat] = idle
+                local ok, reason = pcall(function()
+                    local source = readAsset(battleIdle, scene.valid)
+                    idle.movie = scene.seatMovies[seat] or makeSeatMovie(scene, seat)
+                    idle.movie.player.PlayOnOpen = true
+                    idle.movie.player:SetLooping(true)
+                    if not idle.movie.player:OpenSource(source) then error("Could not open the original battle idle") end
+                end)
+                if not ok then
+                    if idle.movie then closeMovie(idle.movie); idle.movie = nil end
+                    scene.log("Original Fam battle idle unavailable at " .. seat .. ": " .. tostring(reason))
+                end
+            elseif idle.movie and not idle.visible and idle.movie.player:IsPlaying() then
+                idle.visible = true
+                idle.movie.actor:SetActorHiddenInGame(false)
+                scene.log("Original Fam battle idle playing at " .. seat)
+            end
+        end
+    end
+end
+
+local function playSeatClip(scene, seat, action, clip, now)
+    stopSideIdle(scene, seat)
+    action.started, action.observed, action.paused = now, nil, nil
+    if clip == "puke" then
+        local back, front = readAsset(famPuke .. "BACK", scene.valid), readAsset(famPuke .. "FRONT", scene.valid)
+        local pair = scene.sideLayers and scene.sideLayers[seat] or
+            { scene.fam.PaperFlipbook_Back, scene.fam.PaperFlipbook_Front }
+        local duration = math.max(back:GetTotalDuration(), front:GetTotalDuration())
+        action.flipbooks = { components = pair, idle = { pair[1]:GetFlipbook(), pair[2]:GetFlipbook() },
+            untilTime = now + duration }
+        for index, flipbook in ipairs({ back, front }) do
+            local component = pair[index]
+            component:SetFlipbook(flipbook)
+            component:SetLooping(false)
+            component:PlayFromStart()
+        end
+    else
+        local source = readAsset("/Game/Bacchus/Movie/Fam/" .. famMovies[clip], scene.valid)
+        local movie = scene.seatMovies[seat] or makeSeatMovie(scene, seat)
+        action.movie = movie
+        movie.player.PlayOnOpen = true
+        movie.player:SetLooping(false)
+        if not movie.player:OpenSource(source) then error("Could not open " .. famMovies[clip]) end
+    end
+    scene.log(("Original Fam seat %s: %s"):format(seat, clip))
+end
+
+local function endSeatClip(scene, action)
+    if action.movie then
+        closeMovie(action.movie)
+        action.movie, action.movieVisible = nil, nil
+    end
+    if action.flipbooks then
+        for index, component in ipairs(action.flipbooks.components) do
+            if scene.valid(component) and scene.valid(action.flipbooks.idle[index]) then
+                component:SetFlipbook(action.flipbooks.idle[index])
+                component:SetLooping(true)
+                component:PlayFromStart()
+            end
+        end
+        action.flipbooks = nil
+    end
+end
+
+local function clearSeatActions(scene)
+    for _, action in pairs(scene.seatActions) do endSeatClip(scene, action) end
+    scene.seatActions = {}
+end
+
+local function updateSeatClip(scene, action, now)
+    if action.flipbooks and now < action.flipbooks.untilTime then return true end
+    local movie = action.movie
+    if not movie then return false end
+    if movie.player:IsPlaying() then
+        action.observed = action.observed or now
+        action.paused = nil
+        if not action.movieVisible and now - action.observed >= 0.08 then
+            action.movieVisible = true
+            movie.actor:SetActorHiddenInGame(false)
+            original.setPortraits(scene, scene.activePortraits or {})
+            scene.log("Original Fam movie rendered at seat " .. action.seat)
+        end
+    elseif action.observed then action.paused = action.paused or now end
+    return now - action.started < (action.observed and 25 or 4) and
+        (not action.paused or now - action.paused < 0.25)
+end
+
+function original.updateSeatActions(scene, view, famSeats, now)
+    local result = (view.phase == "result" or view.phase == "ended") and view.last
+    if not result then
+        if next(scene.seatActions) then clearSeatActions(scene) end
+        return false
+    end
+    local key = result.kind .. ":" .. result.round
+    if scene.seatResult ~= key then
+        clearSeatActions(scene)
+        scene.seatResult = key
+        for _, entry in ipairs(result.entries) do
+            local seat = famSeats[entry.id]
+            if seat then
+                local clips = {}
+                if entry.animationCups > 0 then
+                    clips[1] = "cheer"
+                    for index = 1, entry.animationCups do
+                        clips[#clips + 1] = entry.cups[index].abv >= 5 and "strong" or "drink"
+                    end
+                end
+                if entry.status ~= "" then clips[#clips + 1] = entry.overkill and "overkill" or "puke" end
+                if #clips > 0 then scene.seatActions[seat] = { clips = clips, seat = seat } end
+            end
+        end
+    end
+    local playing = false
+    for seat, action in pairs(scene.seatActions) do
+        if not updateSeatClip(scene, action, now) then
+            endSeatClip(scene, action)
+            original.setPortraits(scene, scene.activePortraits or {})
+            local clip = table.remove(action.clips, 1)
+            if clip then
+                local ok, reason = pcall(playSeatClip, scene, seat, action, clip, now)
+                if not ok then scene.log("Original Fam seat " .. seat .. " animation unavailable: " .. tostring(reason)) end
+            else scene.seatActions[seat] = nil end
+        end
+        playing = playing or scene.seatActions[seat] ~= nil
+    end
+    return playing
+end
+
+local function cameraFocalLength(camera)
+    local currentFov = camera:GetFOVAngle()
+    local fov = tonumber(currentFov) or tonumber(camera.DefaultFOV) or 70
+    return 960 / math.tan(math.rad(math.max(35, math.min(110, fov))) / 2)
+end
+
+local function glassRow(scene)
+    local center = { X = 0, Y = 0, Z = 0 }
+    local count = 0
+    for _, actor in ipairs(FindAllOf("BP_Glass_C") or {}) do
+        if belongsToWorld(actor, scene.world, scene.valid) and scene.valid(actor.PaperFlipbook_Glass) then
+            local position = actor.PaperFlipbook_Glass:K2_GetComponentLocation()
+            center.X, center.Y, center.Z = center.X + position.X, center.Y + position.Y, center.Z + position.Z
+            count = count + 1
+        end
+    end
+    if count > 0 then return { X = center.X / count, Y = center.Y / count, Z = center.Z / count } end
+    -- The scene can be ready before the solo glass actors spawn.
+    local camera = scene.camera
+    local view, location = camera:GetCameraRotation(), camera:GetCameraLocation()
+    local yaw, pitch = math.rad(view.Yaw or 0), math.rad(view.Pitch or 0)
+    local depth, focal = 210, cameraFocalLength(camera)
+    local height = (540 - 750) * depth / focal
+    local along = depth * math.cos(pitch) - height * math.sin(pitch)
+    return { X = location.X + along * math.cos(yaw), Y = location.Y + along * math.sin(yaw),
+        Z = location.Z + depth * math.sin(pitch) + height * math.cos(pitch) }
+end
+
+local function stockTable(scene)
+    local mat, bar = scene.mat, scene.barTable
+    if mat and scene.valid(mat.actor) and scene.valid(bar) then return mat, bar end
+    if mat and not scene.valid(mat.actor) then mat = nil end
+    if not scene.valid(bar) then bar = nil end
+    local now = os.clock()
+    if now < (scene.nextStockTableProbe or 0) then return mat, bar end
+    scene.nextStockTableProbe = now + 0.5
+    for _, actor in ipairs(FindAllOf("StaticMeshActor") or {}) do
+        if belongsToWorld(actor, scene.world, scene.valid) then
+            local component = actor.StaticMeshComponent
+            local mesh = scene.valid(component) and component.StaticMesh
+            if scene.valid(mesh) then
+                local name = mesh:GetFullName()
+                if not mat and name:find(tableMatPath, 1, true) then
+                    local center, extent = {}, {}
+                    actor:GetActorBounds(false, center, extent, false)
+                    local origin = center.Z and center or component:K2_GetComponentLocation()
+                    local yaw = scene.camera:GetCameraRotation().Yaw or 0
+                    local aim = math.rad(yaw)
+                    local lx, ly = -math.sin(aim), math.cos(aim)
+                    mat = { actor = actor, X = origin.X, Y = origin.Y, Z = origin.Z + (extent.Z or 0),
+                        yaw = yaw, lateralX = lx, lateralY = ly,
+                        halfWidth = extent.X and extent.Y and math.abs(lx) * extent.X + math.abs(ly) * extent.Y,
+                        halfDepth = extent.X and extent.Y and math.abs(ly) * extent.X + math.abs(lx) * extent.Y }
+                    scene.log("Original table mat located for cup placement")
+                elseif not bar and name:find(barTablePath, 1, true) then
+                    bar = actor
+                end
+            end
+            if mat and bar then break end
+        end
+    end
+    scene.mat, scene.barTable = mat, bar
+    return mat, bar
+end
+
+local function closeTable(scene)
+    local current = scene.squareTable
+    if not current then return end
+    worldTable.restore(current, scene.valid)
+    if scene.valid(current.actor) then pcall(function() current.actor:K2_DestroyActor() end) end
+    for _, entry in ipairs(current.stock) do
+        if scene.valid(entry.actor) then
+            pcall(function() entry.actor:SetActorHiddenInGame(entry.hidden) end)
+        end
+    end
+    scene.squareTable = nil
+end
+
+local function updateTable(scene, count)
+    if count < 3 then
+        closeTable(scene)
+        return
+    end
+    if scene.squareTable then
+        if scene.valid(scene.squareTable.actor) then return end
+        closeTable(scene)
+    end
+    local now = os.clock()
+    if now < (scene.nextSquareTableProbe or 0) then return end
+    scene.nextSquareTableProbe = now + 0.5
+    local ok, reason = pcall(function()
+        local mat, bar = stockTable(scene)
+        if not mat or not bar then return end
+        local replacement = worldTable.open(scene, mat, bar)
+        replacement.stock = {
+            { actor = mat.actor, hidden = mat.actor.bHidden == true },
+            { actor = bar, hidden = bar.bHidden == true }
+        }
+        scene.squareTable = replacement
+        for _, entry in ipairs(replacement.stock) do entry.actor:SetActorHiddenInGame(true) end
+        local arranged, reason = pcall(worldTable.arrange, scene, replacement, mat, belongsToWorld)
+        if not arranged then scene.log("Original tabletop decoration placement incomplete: " .. tostring(reason)) end
+        scene.log(("Multiplayer %d-seat square table mounted at %.2f %.2f %.2f"):
+            format(count, replacement.row.X, replacement.row.Y, replacement.row.Z))
+    end)
+    if not ok then
+        closeTable(scene)
+        if scene.squareTableError ~= reason then
+            scene.log("Square table unavailable, using the active table: " .. tostring(reason))
+        end
+        scene.squareTableError = reason
+    end
+end
+
+function original.mountPortraits(scene, faces)
+    if next(faces) == nil then return worldPortraits.sync(scene, faces) end
+    local ok, mat = pcall(stockTable, scene)
+    return worldPortraits.sync(scene, ok and mat and faces or {}, ok and mat or nil, readAsset)
+end
+
+-- BP_Glass gives LabelWidget a 480 × 240 draw size, scale .105 and relative Z 12.
+-- The default glass flipbook origin is at relative Z -10.
+local stockCup = { height = 16, labelLift = 30, labelHalfHeight = 240 * .105 / 2 }
+
+local function originalGlassLayout(scene)
+    if scene.cupLayout then return scene.cupLayout end
+    local now = os.clock()
+    if now < (scene.nextGlassSizeProbe or 0) then return stockCup end
+    scene.nextGlassSizeProbe = now + 1
+    local statics = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
+    if scene.valid(statics) and statics.GetComponentBounds then
+        for _, actor in ipairs(FindAllOf("BP_Glass_C") or {}) do
+            if belongsToWorld(actor, scene.world, scene.valid) and scene.valid(actor.PaperFlipbook_Glass) then
+                local origin, extent = {}, {}
+                local ok = pcall(function()
+                    statics:GetComponentBounds(actor.PaperFlipbook_Glass, origin, extent, {})
+                end)
+                if ok and origin.Z and extent.Z and extent.Z > 3 and extent.Z < 30 then
+                    local layout = { height = extent.Z * 2, labelLift = 22 + extent.Z,
+                        labelHalfHeight = stockCup.labelHalfHeight }
+                    local label = actor.LabelWidget
+                    if scene.valid(label) then
+                        local measured, lift, halfHeight = pcall(function()
+                            local center, scale, size = label:K2_GetComponentLocation(), label:K2_GetComponentScale(),
+                                label:GetDrawSize()
+                            return center.Z - (origin.Z - extent.Z), math.abs(scale.Z) * size.Y / 2
+                        end)
+                        if measured and lift > 0 and lift < 80 and halfHeight > 0 then
+                            layout.labelLift, layout.labelHalfHeight = lift, halfHeight
+                        end
+                    end
+                    scene.cupLayout = layout
+                    return layout
+                end
+            end
+        end
+    end
+    return stockCup
+end
+
+local function project(camera, position)
+    local location, rotation = camera:GetCameraLocation(), camera:GetCameraRotation()
+    local yaw, pitch = math.rad(rotation.Yaw or 0), math.rad(rotation.Pitch or 0)
+    local cx, sx, cy, sy = math.cos(yaw), math.sin(yaw), math.cos(pitch), math.sin(pitch)
+    local dx, dy, dz = position.X - location.X, position.Y - location.Y, position.Z - location.Z
+    local along = dx * cx + dy * sx
+    local forward = along * cy + dz * sy
+    if forward < 1 then return nil end
+    local focal = cameraFocalLength(camera)
+    return { x = 960 + (dy * cx - dx * sx) * focal / forward, y = 540 - (dz * cy - along * sy) * focal / forward }
+end
+
+local function tableProjector(scene)
+    local camera = scene.camera
+    local statics = StaticFindObject("/Script/Engine.Default__GameplayStatics")
+    local layout = StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary")
+    if scene.valid(scene.controller) and scene.valid(statics) and scene.valid(layout) and
+        statics.ProjectWorldToScreen and layout.GetViewportSize then
+        local size = layout:GetViewportSize(scene.controller)
+        local scale = math.min(size.X / 1920, size.Y / 1080)
+        if scale > 0 then
+            local offsetX, offsetY = (size.X - 1920 * scale) / 2, (size.Y - 1080 * scale) / 2
+            return function(position)
+                local screen = {}
+                if statics:ProjectWorldToScreen(scene.controller, position, screen, false) and screen.X and screen.Y then
+                    return { x = (screen.X - offsetX) / scale, y = (screen.Y - offsetY) / scale }
+                end
+                return project(camera, position)
+            end
+        end
+    end
+    return function(position) return project(camera, position) end
+end
+
+function original.pointer(controller, valid)
+    local layout = StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary")
+    if not valid(layout) then return nil end
+    local size = layout:GetViewportSize(controller)
+    local scale = math.min(size.X / 1920, size.Y / 1080)
+    if scale <= 0 then return nil end
+    local mouse = layout:GetMousePositionOnViewport(controller)
+    local dpi = layout:GetViewportScale(controller)
+    return { x = (mouse.X * dpi - (size.X - 1920 * scale) / 2) / scale,
+        y = (mouse.Y * dpi - (size.Y - 1080 * scale) / 2) / scale }
+end
+
+function original.drawMeter(scene, view, reading, hovered, showing, now)
+    local active = showing and (view.phase == "act" or view.phase == "result" or view.phase == "ended")
+    local meter = scene.drunkBoard
+    if not active then
+        if meter then worldMeter.hide(meter) end
+        return
+    end
+    if not meter or meter.count ~= #view.players or not scene.valid(meter.actor) then
+        if scene.nextBoardTry and now < scene.nextBoardTry then return end
+        scene.nextBoardTry = now + 1
+        local stock = inWorld("BP_Board_C", scene.world, scene.valid)
+        if not stock then return end
+        local ok, result = pcall(worldMeter.create, scene, stock, #view.players, readAsset)
+        if not ok then
+            if scene.boardError ~= result then scene.log("Shared board unavailable: " .. tostring(result)) end
+            scene.boardError = result
+            return
+        end
+        if not result then return end
+        if meter and scene.valid(meter.actor) then meter.actor:K2_DestroyActor() end
+        result.source = stock
+        meter, scene.drunkBoard = result, result
+    end
+    local seats = meterState.seats(view)
+    local flip = view.offer and #view.offer > 0 and (not reading.queue or reading.finished)
+    local frame = worldMeter.frame(meter, scene.camera, tableProjector(scene), scene.valid, seats, reading,
+        hovered, flip, meterState.kick(reading, now), now)
+    if frame then
+        local flipping = (hovered and flip) == true
+        if flipping ~= meter.soundFace then
+            if flipping or meter.amount > 0 then pcall(playBoardSound, scene, "RotateBoard") end
+            meter.soundFace = flipping
+        end
+        if reading.cueSerial and meter.soundStep ~= reading.cueSerial then
+            meter.soundStep = reading.cueSerial
+            local file = reading.lastDelta > 0 and "SC_MainGame_Board_Count_Up" or "SC_MainGame_Board_Count_Down"
+            local ok = pcall(playBoardSound, scene, "SoundCue/" .. file, reading.soundIndex)
+            if ok and meter.countCue ~= file then
+                meter.countCue = file
+                scene.log("Shared board count uses " .. file)
+            end
+        end
+    end
+    return frame
+end
+
+local function tableGlasses(scene, view, allCups)
+    local mat = scene.squareTable and scene.squareTable.row or stockTable(scene)
+    if not mat then scene.glassRow = scene.glassRow or glassRow(scene) end
+    local row = mat or scene.glassRow
+    local projectPoint = tableProjector(scene)
+    local anchor = projectPoint(row)
+    if not anchor then return nil end
+    local matEdge
+    if mat and mat.halfDepth then
+        matEdge = projectPoint({ X = row.X - row.lateralY * mat.halfDepth,
+            Y = row.Y + row.lateralX * mat.halfDepth, Z = row.Z })
+    end
+    if view.phase ~= "act" and not allCups then return nil, anchor, matEdge end
+    if not row.lateralX then
+        local yaw = math.rad(scene.camera:GetCameraRotation().Yaw or 0)
+        row.lateralX, row.lateralY = -math.sin(yaw), math.cos(yaw)
+    end
+    local spacing = math.min(31, 164 / math.max(2, #view.cups - 1))
+    if mat and mat.halfWidth and mat.halfWidth > 20 then
+        spacing = math.min(spacing, (mat.halfWidth - 12) * 2 / math.max(2, #view.cups - 1))
+    end
+    local layout = originalGlassLayout(scene)
+    local points = {}
+    for index, cup in ipairs(view.cups) do
+        if allCups or (not cup.broken and not cup.selectedBy) then
+            local lateral = (index - (#view.cups + 1) / 2) * spacing
+            local position = { X = row.X + row.lateralX * lateral, Y = row.Y + row.lateralY * lateral, Z = row.Z }
+            local point = projectPoint(position)
+            local top = projectPoint({ X = position.X, Y = position.Y, Z = position.Z + layout.height })
+            if point and top and point.x >= 40 and point.x <= 1880 and point.y >= 135 and point.y <= 1050 then
+                local size = math.max(50, math.min(#view.cups > 3 and 106 or 138, point.y - top.y))
+                point.footY = mat and point.y or point.y + size / 2
+                point.y, point.height = point.footY - size / 2, size
+                local labelZ = position.Z + layout.labelLift
+                local labelTop = projectPoint({ X = position.X, Y = position.Y, Z = labelZ + layout.labelHalfHeight })
+                local labelBottom = projectPoint({ X = position.X, Y = position.Y, Z = labelZ - layout.labelHalfHeight })
+                if labelTop and labelBottom and labelBottom.y > labelTop.y then
+                    point.question = { x = (labelTop.x + labelBottom.x) / 2,
+                        y = (labelTop.y + labelBottom.y) / 2, height = labelBottom.y - labelTop.y }
+                end
+                points[cup.id] = point
+            end
+        end
+    end
+    return points, anchor, matEdge
+end
+
+function original.tableGlasses(scene, view, allCups)
+    local ok, points, anchor, matEdge = pcall(tableGlasses, scene, view, allCups)
+    if not ok then
+        if scene.glassError ~= points then scene.log("Original table cup positions pending: " .. tostring(points)) end
+        scene.glassError = points
+        return nil
+    end
+    if points and not scene.glassLogged then
+        scene.glassLogged = true
+        scene.log("Original table cup positions projected to the multiplayer overlay")
+    end
+    return points, anchor, matEdge
+end
+
+function original.close(scene)
+    if not scene then return end
+    if scene.drunkPlayback then
+        stopDrunkEffect(scene, scene.drunkPlayback)
+        if scene.drunkPlayback.fading and scene.valid(scene.camera) then
+            pcall(function() scene.camera:StopCameraFade() end)
+        end
+        scene.drunkPlayback = nil
+    end
+    worldPortraits.sync(scene, {})
+    closeTable(scene)
+    clearSeatActions(scene)
+    for seat in pairs(scene.sideIdle) do pcall(stopSideIdle, scene, seat) end
+    if scene.pre and scene.post then pcall(UnregisterHook, cameraFunction, scene.pre, scene.post) end
+    if scene.savedOffset and scene.valid(scene.camera) then pcall(writeOffset, scene.camera, scene.savedOffset) end
+    if scene.famPortrait and scene.valid(scene.fam) then
+        pcall(function() scene.fam:SetActorHiddenInGame(scene.famPortrait.hidden) end)
+    end
+    for _, actor in pairs(scene.hiddenActors) do
+        if scene.valid(actor) then pcall(function() actor:SetActorHiddenInGame(false) end) end
+    end
+    for _, layer in pairs(scene.portraitHidden) do
+        if scene.valid(layer.component) then pcall(function() layer.component:SetVisibility(layer.visible, false) end) end
+    end
+    for _, prompt in pairs(scene.prompts) do
+        if scene.valid(prompt.widget) then pcall(function() prompt.widget:SetVisibility(prompt.visibility) end) end
+    end
+    for _, layer in ipairs(scene.layers) do
+        if scene.valid(layer.widget) then pcall(function() layer.widget:SetVisibility(layer.visibility) end) end
+    end
+    for _, actor in ipairs(scene.actors) do
+        if scene.valid(actor) then pcall(function() actor:K2_DestroyActor() end) end
+    end
+end
+
+function original.open(title, matchRoot, view, valid, log, duelHand)
+    local controller, world = original.playerWorld(title, valid)
+    if not original.isBar(world, valid) then
+        return nil, "Original bar is not the current game world: " ..
+            (valid(world) and world:GetFullName() or "<world unavailable>")
+    end
+    local fam = inWorld("BP_BT0000_C", world, valid)
+    local camera = inWorld("BP_GameplayCameraPlayerCameraManager_C", world, valid)
+    if not fam or not camera then return nil, "Original bar actor or camera not available" end
+    local scene = { world = world, valid = valid, actors = {}, layers = {}, prompts = {}, hiddenActors = {},
+        portraitHidden = {}, log = log, matchConfirm = valid(duelHand) and duelHand:GetAddress() or nil,
+        controller = controller, camera = camera, fam = fam,
+        wideTable = view.settings.mode == "party" and #view.players > 2, tableCount = #view.players,
+        sidePoses = {}, seatActions = {}, seatMovies = {}, sideIdle = {} }
+    local ok, reason = pcall(function()
+        scene.cameraModes = cameraModes(valid)
+        scene.cameraMode = scene.cameraModes and scene.cameraModes.Far
+        if not scene.cameraMode or not valid(StaticFindObject(cameraFunction)) then error("Original far camera mode unavailable") end
+        if #view.players > 2 then
+            local front, back = fam.PaperFlipbook_Front, fam.PaperFlipbook_Back
+            scene.flipbookClass = StaticFindObject("/Script/Paper2D.PaperFlipbookActor")
+            if not valid(scene.flipbookClass) or not valid(front) or not valid(back) then
+                error("Original character layers are unavailable")
+            end
+            local frontIdle = readAsset(idlePath .. "FRONT", valid)
+            local backIdle = readAsset(idlePath .. "BACK", valid)
+            scene.sideLayers = {}
+            local cameraYaw = camera:GetCameraRotation().Yaw
+            local pivot = vectorCopy(front:K2_GetComponentLocation())
+            local sides = #view.players == 4 and { "left", "right" } or { "right" }
+            for _, seat in ipairs(sides) do
+                local pose = seatLayout.worldPose(seat, cameraYaw, pivot)
+                scene.sidePoses[seat] = pose
+                scene.sideLayers[seat] = {
+                    attachIdle(scene, back, backIdle, pose), attachIdle(scene, front, frontIdle, pose)
+                }
+            end
+        end
+        scene.pre, scene.post = RegisterHook(cameraFunction, function() end, function(context)
+            local subsystem = context:get()
+            local current = valid(subsystem) and subsystem:GetWorld()
+            if valid(current) and valid(world) and current:GetAddress() == world:GetAddress() then
+                if not scene.applied then
+                    scene.applied = true
+                    log("Original camera director requested Far")
+                end
+                return scene.cameraMode
+            end
+        end)
+        removeTitleLayers(scene, matchRoot)
+        suppressSoloPrompts(scene)
+    end)
+    if not ok then original.close(scene); return nil, tostring(reason) end
+    return scene
+end
+
+function original.tick(scene, tick, view)
+    if tick % 12 ~= 0 then return end
+    if scene.wideTable and scene.applied then
+        updateTable(scene, view and #view.players or scene.tableCount)
+    end
+    suppressSoloPrompts(scene)
+    if scene.valid(scene.fam) then syncSideIdle(scene) end
+    if scene.activePortraits then original.setPortraits(scene, scene.activePortraits) end
+    if scene.wideTable and not scene.meterCloseup and scene.applied and scene.valid(scene.camera) and scene.valid(scene.fam) then
+        if not scene.cameraReadyAt then
+            scene.cameraReadyAt = tick + 24 -- Wait for the original camera blend into Far.
+        elseif tick >= scene.cameraReadyAt and not scene.savedOffset then
+            widenPartyCamera(scene)
+        elseif scene.savedOffset and not scene.measuredDistance then
+            scene.measuredDistance = true
+            scene.log(("Party camera distance from Fam: %.1f → %.1f"):
+                format(scene.baseDistance, cameraDistance(scene.camera, scene.fam.PaperFlipbook_Front)))
+        end
+    end
+end
+
+return original

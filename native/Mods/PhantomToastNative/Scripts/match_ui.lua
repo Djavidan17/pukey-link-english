@@ -1,4 +1,5 @@
 local matchUI = {}
+local glassShuffle = require("glass_shuffle")
 local seatLayout = require("seat_layout")
 local assetRoot = "/Game/Bacchus/Art/Character/Fam/"
 local glassPath = "/Game/Bacchus/Art/Prop/Glass/Texture/T_GLASS_A_TYPEA_LOOP/T_GLASS_A_TYPEA_LOOP_0001"
@@ -19,7 +20,7 @@ local ruleMarkAspect, ruleMarkGap = 704 / 436, 0.15
 local glassEffects = { check = "FIRE", bless = "THUNDER", hammer = "HAMMER", heaven = "SMOKE" }
 local ruleCutInType = {
     water = 1, spirit = 1, asta = 1, sudden = 1, armageddon = 1,
-    chaos = 3, fog = 3, limit = 3, hangover = 3
+    chaos = 3, fog = 3, limit = 3, ban = 3, hangover = 3
 }
 local ruleCutInName = { "BOTTLE", "RULE", "CARD" }
 local bottles = {
@@ -28,6 +29,40 @@ local bottles = {
     asmoretto = "01_Asmoretto_070", satavodka = "01_Satavodka_080", mammotreau = "01_Mamontreau_090",
     leviavit = "01_Leviavit_100", beelzebourbon = "01_Beelzebourbon_110", asta = "01_Astarquila_120"
 }
+-- Opaque extents of the original 1500 x 1500 DXT5 sheets, rounded out to
+-- whole texture blocks. Keep one scale for the entire menu, including both rows.
+local bottleBounds = {
+    hellmouth = { 616, 724, 888, 1484 }, hellquila = { 572, 452, 928, 1484 },
+    water = { 620, 732, 880, 1484 }, spirit = { 568, 32, 932, 1484 },
+    lucifabsinthe = { 584, 704, 916, 1484 }, belphemead = { 564, 724, 936, 1500 },
+    asmoretto = { 612, 632, 888, 1484 }, satavodka = { 524, 412, 976, 1484 },
+    mammotreau = { 540, 468, 960, 1484 }, leviavit = { 536, 456, 984, 1488 },
+    beelzebourbon = { 616, 412, 884, 1484 }, asta = { 508, 440, 992, 1484 }
+}
+local fullSheet = { 0, 0, 1500, 1500 }
+local function bottleLayout(menu, list, columns)
+    local width = menu.width / columns
+    local tallest, widest = {}, 0
+    for i, drink in ipairs(list) do
+        local box = bottleBounds[drink.key] or fullSheet
+        local row = (i - 1) // columns + 1
+        tallest[row] = math.max(tallest[row] or 0, box[4] - box[2])
+        widest = math.max(widest, box[3] - box[1])
+    end
+    local total = 0
+    for _, h in ipairs(tallest) do total = total + h end
+    local gap = menu.height * .035
+    local scale = math.min(.94 * width / widest, (menu.height - gap * #tallest) / total)
+    local spare = (menu.height - total * scale) / #tallest
+    local y = menu.y
+    local rows = {}
+    for i, h in ipairs(tallest) do
+        local height = h * scale + spare
+        rows[i] = { top = y, height = height, bottom = y + height - spare / 2 }
+        y = y + height
+    end
+    return rows, scale
+end
 local soulMenuFrames = {
     lucifabsinthe = "050", belphemead = "060", asmoretto = "070", satavodka = "080",
     mammotreau = "090", leviavit = "100", beelzebourbon = "110"
@@ -36,7 +71,8 @@ local soulMenuTextures = "/Game/Bacchus/Art/Character/Ghost/Texture_Menu/"
 local cardTextures = {
     check = "00_Check_010", double = "00_Twohand_020", cool = "01_Cooldown_030", bless = "01_Demonblessing_090",
     bell = "01_Madnessbell_060", hammer = "01_Breakthrough_080", doping = "01_Doping_110", heaven = "01_Heavenhell_050",
-    kiss = "01_Pukeykiss_070", reset = "01_Resetshot_100"
+    kiss = "01_Pukeykiss_070", reset = "01_Resetshot_100", liver = "02_Demonliver_500",
+    badDrunk = "02_Baddrunk_510"
 }
 local portraits = {
     "Texture/T_FAM_STAND/T_FAM_STAND1_I_TYPEA",
@@ -66,6 +102,11 @@ local barPositions = {
 matchUI.barPositions = barPositions
 local seatNames = { near = "你", left = "左席", far = "对座", right = "右席" }
 local seatControls = { width = 126, height = 247 }
+-- The card camera looks down. Keep the far target above the question marks,
+-- and the side targets outside the seven-cup row and inside the wooden frame.
+local cardTargets = {
+    left = { x = 164, y = 462 }, far = { x = 856, y = 288 }, right = { x = 1548, y = 462 }
+}
 local playedCard = { width = 76 * 0.9, height = 112 * 0.9, spreadX = 118 * 0.9, spreadY = 54 * 0.9 }
 local seating = {
     [2] = { "near", "far" },
@@ -108,10 +149,6 @@ end
 local detailTitleInk = { ColorUseRule = 0, SpecifiedColor = { R = 0.02, G = 0.04, B = 0.02, A = 1 } }
 local headingFont = "/Game/Bacchus/Gameplay/Font/Composite/Font_Heading"
 local boardArt = "/Game/Bacchus/Art/UI/Daialogue/Bacchus_GUI_09_BOARDlayout_02_psd/Bacchus_GUI_09_BOARDlayout_02_"
-local ownLiquidColor = { R = .09, G = .9, B = .53, A = .87 }
-local opponentLiquidColor = { R = .92, G = .12, B = .37, A = .87 }
-local ownBubbleColor = { R = .61, G = 1, B = .86, A = 1 }
-local opponentBubbleColor = { R = 1, G = .7, B = .86, A = 1 }
 local resultStats = {
     { key = "drinks", title = "喝酒最多的", unit = "杯" },
     { key = "tricks", title = "出酒诡最多的", unit = "张" },
@@ -480,6 +517,14 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
     put(limited.display, limited.image, 0, 0, limited.width, limited.height)
     put(limited.display, limited.label, 0, 0, limited.width, limited.height)
     put(limited.display, limited.button, 0, 0, limited.width, limited.height, 1)
+    limited.banMark = widget("/Script/UMG.Border", owner)
+    limited.banMark:SetBrushColor({ R = 0.58, G = 0.01, B = 0.045, A = 0.97 })
+    local banText = makeLabel(16)
+    banText:SetColorAndOpacity({ ColorUseRule = 0, SpecifiedColor = { R = 1, G = 0.96, B = 0.87, A = 1 } })
+    setText(banText, "禁用")
+    limited.banMark:SetContent(banText)
+    put(limited.display, limited.banMark, limited.width - 12, 0, 60, 32, 2)
+    limited.banMark:SetVisibility(2)
     limited.display:SetVisibility(2)
     ruleRail.limited = limited
     screen.ruleRail = ruleRail
@@ -600,7 +645,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
     boardHit:SetBackgroundColor({ R = 0, G = 0, B = 0, A = 0 })
     boardHit:SetVisibility(2)
     screen.drunkBoard = { layer = boardLayer, hit = boardHit, hitSlot = put(boardLayer, boardHit, 0, 0, 1, 1),
-        lanes = {}, bottles = {}, separators = {}, fills = {} }
+        lanes = {}, bottles = {}, separators = {} }
     local function boardPart(child)
         local fit = widget("/Script/UMG.ScaleBox", owner)
         fit:SetStretch(2)
@@ -610,25 +655,6 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
     end
     local scoreVisual = originalWidgets and originalWidgets.scoreVisual
     for index = 1, 4 do
-        local fill = widget("/Script/UMG.CanvasPanel", owner)
-        fill:SetVisibility(2)
-        fill:SetClipping(1)
-        local fallback = widget("/Script/UMG.Border", owner)
-        local gradient = widget("/Script/UMG.Image", owner)
-        gradient:SetVisibility(2)
-        for _, image in ipairs({ fallback, gradient }) do
-            local slot = fill:AddChildToCanvas(image)
-            slot:SetAnchors({ Minimum = { X = 0, Y = 0 }, Maximum = { X = 1, Y = 1 } })
-            slot:SetOffsets({ Left = 0, Top = 0, Right = 0, Bottom = 0 })
-        end
-        local bubbles = {}
-        for bubbleIndex = 1, 7 do
-            local bubble = widget("/Script/UMG.Image", owner)
-            bubble:SetVisibility(2)
-            bubbles[bubbleIndex] = { widget = bubble, slot = put(fill, bubble, 0, 0, 1, 1, 1) }
-        end
-        screen.drunkBoard.fills[index] = { widget = fill, slot = put(boardLayer, fill, 0, 0, 1, 1),
-            fallback = fallback, gradient = gradient, bubbles = bubbles }
         local ok, score = pcall(scoreVisual)
         if not ok then
             if scoreVisual then
@@ -646,6 +672,9 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
             score = { layout = layout, heading = heading, current = current, limit = limit, line = line }
         end
         score.size = widget("/Script/UMG.SizeBox", owner)
+        -- Keep the stock score layout at a fixed design size. Only the camera scales it.
+        score.size:SetWidthOverride(scoreDesignWidth)
+        score.size:SetHeightOverride(scoreDesignHeight)
         score.size:SetContent(score.layout)
         score.visual = boardPart(score.size)
         score.soul = boardPart(widget("/Script/UMG.Image", owner))
@@ -664,7 +693,6 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
         hit:SetVisibility(2)
         local image = widget("/Script/UMG.Image", owner)
         image:SetRenderTransformPivot({ X = 0.5, Y = 0.5 })
-        image:SetRenderScale({ X = 1.48, Y = 1.48 })
         screen.drunkBoard.bottles[index] = { art = boardPart(image),
             hit = hit, hitSlot = put(boardLayer, hit, 0, 0, 1, 1, 2) }
     end
@@ -739,6 +767,19 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
     put(canvas, vote.display, 1550, 949, 264, 60, 60)
     screen.movieVote = vote
 
+    -- Sibling of the match HUD so card cut-ins cannot hide the countdown.
+    -- Keep clear of the 145px frame, reconnect banner and right-hand buttons.
+    local timer = widget("/Script/UMG.CanvasPanel", owner)
+    timer:SetVisibility(2)
+    local timerSlot = put(canvas, timer, 1510, 173, 94, 74, 61)
+    local number, digits = digitRow(widget, owner, 41, 73, 2)
+    local numberSlot = put(timer, number, 47, 0, 1, 1, 1)
+    numberSlot:SetAutoSize(true)
+    numberSlot:SetAlignment({ X = 0.5, Y = 0 })
+    local timerText = makeLabel(46)
+    fitLabel(timerText, timer, 0, 0, 94, 74, 1)
+    screen.timer = { layer = timer, text = timerText, slot = timerSlot, digits = digits }
+
     for seat = 1, 4 do
         local art = widget("/Script/UMG.Image", owner)
         art:SetVisibility(4)
@@ -798,7 +839,25 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
         cup.label:SetFont(numberFont)
         cup.label:SetColorAndOpacity({ ColorUseRule = 0, SpecifiedColor = { R = 1, G = 0.96, B = 0.70, A = 1 } })
         cup.image, cup.imageSize = image, size
-        if originalWidgets and originalWidgets.glassLabel and not screen.glassLabelFailed then
+        if originalWidgets and originalWidgets.glassQuestion and not screen.questionFailed then
+            local ok, material = pcall(originalWidgets.glassQuestion)
+            if ok and valid(material) then
+                local glyph = widget("/Script/UMG.Image", owner)
+                glyph:SetBrushFromMaterial(material)
+                glyph:SetVisibility(2)
+                local layer = widget("/Script/UMG.CanvasPanel", owner)
+                layer:SetVisibility(3)
+                local slot = cup.display:AddChildToOverlay(layer)
+                slot:SetHorizontalAlignment(0)
+                slot:SetVerticalAlignment(0)
+                cup.question = { material = material, size = glyph, slot = put(layer, glyph, 0, 0, 1, 1) }
+                if index == 1 then log("Original T2DA_Number glass glyphs 10/21 mounted") end
+            else
+                screen.questionFailed = true
+                log("Glass question texture unavailable: " .. tostring(material))
+            end
+        end
+        if not cup.question and originalWidgets and originalWidgets.glassLabel and not screen.glassLabelFailed then
             local ok, native = pcall(originalWidgets.glassLabel)
             if ok and valid(native) then
                 -- BP_Glass renders WB_GlassLabel on its 480 by 240 widget component.
@@ -829,6 +888,9 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
         screen.cups[index] = cup
     end
     screen.cupEffects = {}
+    screen.cupEffectAssets = widget("/Script/UMG.CanvasPanel", owner)
+    screen.cupEffectAssets:SetVisibility(2)
+    put(root, screen.cupEffectAssets, 0, 0, 1, 1)
     for index = 1, 7 do
         local art = widget("/Script/UMG.Image", owner)
         art:SetVisibility(2)
@@ -858,7 +920,13 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
     screen.useCard.placement:SetZOrder(12)
     screen.leave = control(1611, 55, 246, 55, nil, shell)
     screen.leave.placement:SetZOrder(4)
-    screen.status = control(1525, 162, 246, 55)
+    screen.reconnectText = makeLabel(26)
+    fitLabel(screen.reconnectText, shell, 370, 108, 1180, 48, 8)
+    screen.reconnectText:SetVisibility(2)
+    screen.reconnectCopy = control(1575, 115, 282, 50, nil, shell)
+    screen.reconnectCopy.placement:SetZOrder(8)
+    screen.reconnectCopy.display:SetVisibility(2)
+    screen.status = control(1616, 178, 156, 55)
     local inspection, inspectionSlot = label(0, 0, 240, 38, 26)
     local inspectionFont = inspection.Font
     if inspectionFont.OutlineSettings then
@@ -911,6 +979,47 @@ local function show(item, text, run)
     setText(item.label, text)
 end
 
+function matchUI.turnTimer(screen, seconds)
+    local timer = screen.timer
+    if timer.seconds == seconds then return end
+    timer.seconds = seconds
+    timer.layer:SetVisibility(seconds and 3 or 2)
+    if seconds then
+        local ink = seconds <= 10 and { R = 1, G = 0.12, B = 0.15, A = 1 } or
+            { R = 1, G = 0.91, B = 0.75, A = 1 }
+        for _, part in ipairs(timer.digits) do part.image:SetColorAndOpacity(ink) end
+        local textured = drawDigits(screen, timer.digits, seconds)
+        timer.text:SetVisibility(textured and 2 or 3)
+        if not textured then
+            setText(timer.text, tostring(seconds))
+            timer.text:SetColorAndOpacity({ ColorUseRule = 0, SpecifiedColor = ink })
+        end
+    end
+end
+
+function matchUI.reconnect(screen, notice, canCopy, copyCode)
+    if screen.reconnectNotice ~= notice then
+        screen.reconnectNotice = notice
+        screen.reconnectText:SetVisibility(notice and 3 or 2)
+        if notice then setText(screen.reconnectText, notice) end
+        if notice and canCopy then
+            show(screen.reconnectCopy, "复制房间码", copyCode)
+        else
+            hide(screen.reconnectCopy)
+            screen.copiedUntil = nil
+        end
+    end
+    local copy = screen.reconnectCopy
+    if copy.run and screen.clicked(copy) then
+        screen.copiedUntil = os.time() + 2
+        screen.copyStatus = copy.run() and "已复制" or "复制失败"
+    end
+    if screen.copiedUntil then
+        if os.time() >= screen.copiedUntil then screen.copiedUntil = nil end
+        setText(copy.label, screen.copiedUntil and screen.copyStatus or "复制房间码")
+    end
+end
+
 local function ruleAnimation(rules)
     local types = {}
     for _, rule in ipairs(rules) do types[#types + 1] = ruleCutInType[rule.key] or 2 end
@@ -921,36 +1030,45 @@ local function ruleAnimation(rules)
 end
 
 local function clearRuleAnimation(reveal)
-    reveal.frameLayer:ClearChildren()
+    if reveal.frame then reveal.frame:SetVisibility(2) end
     reveal.frames, reveal.frame = nil, nil
 end
 
-local function loadRuleAnimation(screen, name)
-    local clip = locateAsset(famRulesAnimation .. name, screen.valid)
+local function prepareFlipbook(screen, path, bindFrame)
+    local clip = locateAsset(path, screen.valid)
     if not clip then return {}, 0 end
     local duration, count = clip:GetTotalDuration(), clip:GetNumFrames()
     if duration <= 0 or count <= 0 then return {}, 0 end
-    local frames, widgets = {}, {}
+    local frames, bindings = {}, {}
     for index = 1, count do
         local key = clip:GetKeyFrameIndexAtTime((index - 0.5) * duration / count, true)
-        if widgets[key] == nil then
+        if bindings[key] == nil then
             local sprite = clip:GetSpriteAtFrame(key)
             local texture = screen.valid(sprite) and sprite.BakedSourceTexture
-            widgets[key] = false
-            if screen.valid(texture) then
-                -- The brush holds the texture while the cut-in is playing.
-                local art = screen.widget("/Script/UMG.Image", screen.owner)
-                art:SetBrushFromTexture(texture, true)
-                local fit = screen.widget("/Script/UMG.ScaleBox", screen.owner)
-                fit:SetStretch(2)
-                fit:SetContent(art)
-                fit:SetVisibility(2)
-                put(screen.ruleReveal.frameLayer, fit, 0, 0, 1920, 1080)
-                widgets[key] = fit
-            end
+            bindings[key] = screen.valid(texture) and bindFrame(texture) or false
         end
-        frames[index] = widgets[key]
+        frames[index] = bindings[key]
     end
+    return frames, duration
+end
+
+local function loadRuleAnimation(screen, name)
+    local reveal = screen.ruleReveal
+    local clip = reveal.clip
+    if clip and clip.name == name then return clip.frames, clip.duration end
+    reveal.clip = nil
+    reveal.frameLayer:ClearChildren()
+    local frames, duration = prepareFlipbook(screen, famRulesAnimation .. name, function(texture)
+        local art = screen.widget("/Script/UMG.Image", screen.owner)
+        art:SetBrushFromTexture(texture, true)
+        local fit = screen.widget("/Script/UMG.ScaleBox", screen.owner)
+        fit:SetStretch(2)
+        fit:SetContent(art)
+        fit:SetVisibility(2)
+        put(reveal.frameLayer, fit, 0, 0, 1920, 1080)
+        return fit
+    end)
+    if duration > 0 then reveal.clip = { name = name, frames = frames, duration = duration } end
     return frames, duration
 end
 
@@ -1037,6 +1155,7 @@ local function showRuleReveal(screen, view, now)
     end
     local active = view.phase == "act" and view.kind ~= "penalty" and #rules > 0 and not screen.dice.roll
     if not active or reveal.acceptedRound == view.round then
+        if reveal.movie then pcall(reveal.movie, true); reveal.movie = nil end
         if reveal.frames then clearRuleAnimation(reveal) end
         reveal.panel:SetVisibility(2)
         hide(reveal.accept)
@@ -1052,10 +1171,23 @@ local function showRuleReveal(screen, view, now)
             local animationName = ruleAnimation(rules)
             screen.log(("Fam rule reveal · round %d · %s"):format(view.round, animationName))
             local ok, frames, duration = pcall(loadRuleAnimation, screen, animationName)
-            if ok then reveal.frames, reveal.duration = frames, duration
+            if ok then
+                reveal.frames, reveal.duration = frames, duration
+                local play = screen.originalWidgets.rewardSound
+                if duration > 0 and play then
+                    local single = { "Bottle", "Rule", "Card" }
+                    local level = view.settings and (view.settings.mode == "party" and 5 or view.settings.stage) or 1
+                    local sound = rules[2] and (level >= 4 and "Combo2" or "Combo1") or single[ruleCutInType[rules[1].key] or 2]
+                    pcall(play, "FemmeTrick_" .. sound)
+                end
             else
                 clearRuleAnimation(reveal)
                 screen.log("Original Fam rule cut-in unavailable: " .. tostring(frames))
+            end
+            if reveal.duration == 0 and screen.originalWidgets.ruleFallback then
+                clearRuleAnimation(reveal)
+                local opened, movie = pcall(screen.originalWidgets.ruleFallback)
+                if opened then reveal.movie = movie end
             end
             reveal.started = os.clock()
         end
@@ -1063,18 +1195,24 @@ local function showRuleReveal(screen, view, now)
         reveal.fallback:SetVisibility(2)
         if reveal.native then reveal.native.widget:SetVisibility(2) end
     end
-    if now - reveal.started < reveal.duration then
+    if reveal.movie or now - reveal.started < reveal.duration then
         hide(reveal.accept)
         return true
     end
 
     if reveal.presentedRound ~= view.round then
         reveal.presentedRound = view.round
+        local motion = screen.originalWidgets and screen.originalWidgets.ruleMotion
+        if motion then motion(view, "Suggest") end
         drawRuleDialog(screen, rules)
         moveControl(reveal.accept, ruleAcceptBounds.x, ruleAcceptBounds.y, ruleAcceptBounds.width, ruleAcceptBounds.height)
     end
     show(reveal.accept, "接受", function()
         reveal.acceptedRound = view.round
+        local motion = screen.originalWidgets and screen.originalWidgets.ruleMotion
+        if motion then motion(view, "Suggest.Yes") end
+        reveal.panel:SetVisibility(2)
+        hide(reveal.accept)
         screen.redraw = true
         screen.log("Fam rule confirmed · round " .. view.round)
     end)
@@ -1083,6 +1221,12 @@ end
 
 local function animateRuleReveal(screen, now)
     local reveal = screen.ruleReveal
+    if reveal.movie then
+        local ok, active = pcall(reveal.movie, false)
+        if not ok then pcall(reveal.movie, true) end
+        if not active or not ok then reveal.movie, screen.redraw = nil, true end
+        return
+    end
     if not reveal.frames or not reveal.panel:IsVisible() then return end
     local elapsed = now - reveal.started
     if elapsed >= reveal.duration then
@@ -1116,7 +1260,9 @@ local function renderRuleRail(screen, view, visible)
         end
     end
     local limited = screen.ruleRail.limited
-    local card = visible and not screen.ruleReveal.help and view["local"].limitedCard
+    local banned = view["local"].bannedCard
+    local card = visible and not screen.ruleReveal.help and (banned or view["local"].limitedCard)
+    limited.banMark:SetVisibility(card and banned and 3 or 2)
     limited.item = card
     limited.display:SetVisibility(card and 4 or 2)
     if not card then return end
@@ -1265,33 +1411,6 @@ local function paintBoardPart(part, x, y, w, h)
     part.widget:SetVisibility(3)
 end
 
-local function paintGauge(fill, gauge, now, lane)
-    if fill.own ~= gauge.own then
-        local tint = gauge.own and ownLiquidColor or opponentLiquidColor
-        fill.fallback:SetBrushColor(tint)
-        fill.gradient:SetColorAndOpacity(tint)
-        local bubbleColor = gauge.own and ownBubbleColor or opponentBubbleColor
-        for _, bubble in ipairs(fill.bubbles) do bubble.widget:SetColorAndOpacity(bubbleColor) end
-        fill.own = gauge.own
-    end
-    local area = gauge.area
-    paintBoardPart(fill, area.x, area.y, area.width, area.height)
-    if not fill.hasBubbles then return end
-    local count = math.min(#fill.bubbles, math.floor(area.height / math.max(area.width, 7)) + 1)
-    for index, bubble in ipairs(fill.bubbles) do
-        if index <= count and area.height > 3 and area.width > 1 then
-            local age = (now * (0.48 + index % 4 * 0.14) + index * 0.319 + lane * 0.137) % 1
-            local size = math.min(area.width * 0.66, area.height * 0.56, math.max(1, 0.18 * area.width + index % 3))
-            local drift = 0.5 + 0.28 * math.sin(age * 5 + index * 1.14 + lane)
-            local fade = math.min(1, age * 10, (1 - age) * 8)
-            bubble.widget:SetRenderOpacity(fade * (0.66 + (index % 3) * 0.12))
-            paintBoardPart(bubble, (area.width - size) * drift, (area.height - size) * (1 - age), size, size)
-        else
-            bubble.widget:SetVisibility(2)
-        end
-    end
-end
-
 local function showDetail(screen, kind, x, y, name, detail, footer)
     local info = screen.drinkInfo
     if not name or screen.ruleReveal.help then
@@ -1365,6 +1484,24 @@ local function stablePixel(value, previous)
     return math.floor(value + 0.5)
 end
 
+local function bindBoardArtwork(boardView, faces)
+    if boardView.faces == faces then return end
+    local front, back = faces and faces.front or boardView.layer, faces and faces.back or boardView.layer
+    local function place(part, canvas)
+        part.widget:RemoveFromParent()
+        part.slot = put(canvas, part.widget, 0, 0, 1, 1, 1)
+        part.x, part.y, part.w, part.h = nil, nil, nil, nil
+    end
+    for _, parts in ipairs(boardView.lanes) do
+        place(parts.visual, front)
+        place(parts.soul, front)
+    end
+    for _, line in ipairs(boardView.separators) do place(line, front) end
+    for _, item in ipairs(boardView.bottles) do place(item.art, back) end
+    boardView.faces = faces
+    boardView.scoreWidth, boardView.scoreHeight = nil, nil
+end
+
 function matchUI.paintBoard(screen, frame, view, reading)
     local boardView = screen.drunkBoard
     boardView.layer:SetVisibility(frame and 4 or 2)
@@ -1373,41 +1510,21 @@ function matchUI.paintBoard(screen, frame, view, reading)
         showSoulInfo(screen, "board-soul")
         return
     end
+    bindBoardArtwork(boardView, frame.faces)
+    boardView.layer:SetRenderOpacity(frame.scoreOpacity or 1)
     local hit = frame.hit
     move(boardView.hitSlot, hit.x, hit.y, hit.width, hit.height)
     boardView.hit:SetVisibility(0)
-    local now = os.clock()
-    for index, fill in ipairs(boardView.fills) do
-        local gauge = frame.gauges and frame.gauges[index]
-        if gauge then
-            paintGauge(fill, gauge, now, index)
-        else
-            fill.widget:SetVisibility(2)
-        end
+    -- A single projected size keeps every seat aligned even at oblique camera angles.
+    local width, height = math.huge, math.huge
+    for _, lane in pairs(frame.lanes) do
+        width = math.min(width, lane.area.width)
+        height = math.min(height, lane.area.height)
     end
-    local paired = #view.players == 2
-    if boardView.paired ~= paired then
-        for _, parts in ipairs(boardView.lanes) do
-            if paired then
-                parts.size:SetWidthOverride(scoreDesignWidth)
-                parts.size:SetHeightOverride(scoreDesignHeight)
-            elseif boardView.paired then
-                parts.size:ClearWidthOverride()
-                parts.size:ClearHeightOverride()
-            end
-        end
-        boardView.paired = paired
-    end
-    local width, height
-    if paired then
-        local first = frame.lanes[1] or frame.lanes[2]
-        local second = frame.lanes[2] or first
-        if first then
-            local a, b = first.area, second.area
-            width = stablePixel(math.min(a.width, b.width), boardView.scoreWidth)
-            height = stablePixel(math.min(a.height, b.height), boardView.scoreHeight)
-            boardView.scoreWidth, boardView.scoreHeight = width, height
-        end
+    if width < math.huge then
+        width = stablePixel(width, boardView.scoreWidth)
+        height = stablePixel(height, boardView.scoreHeight)
+        boardView.scoreWidth, boardView.scoreHeight = width, height
     end
     for i, parts in ipairs(boardView.lanes) do
         local lane = frame.lanes[i]
@@ -1419,7 +1536,8 @@ function matchUI.paintBoard(screen, frame, view, reading)
             soul.key, soul.ready = key, texture ~= nil
         end
         local area = key and soul.ready and lane.soul
-        soul.area = area
+        if frame.faces then soul.area = area and lane.soulHit or nil
+        else soul.area = area end
         if area then
             paintBoardPart(soul, area.x, area.y, area.width, area.height)
         else soul.widget:SetVisibility(2) end
@@ -1450,12 +1568,10 @@ function matchUI.paintBoard(screen, frame, view, reading)
                 setText(parts.limit, tostring(cap))
                 parts.cap = cap
             end
-            if width then
-                local visual = parts.visual
-                local x = stablePixel(area.x + (area.width - width) / 2, visual.x)
-                local y = stablePixel(area.y + (area.height - height) / 2, visual.y)
-                paintBoardPart(visual, x, y, width, height)
-            else paintBoardPart(parts.visual, area.x, area.y, area.width, area.height) end
+            local visual = parts.visual
+            local x = stablePixel(area.x + (area.width - width) / 2, visual.x)
+            local y = stablePixel(area.y + (area.height - height) / 2, visual.y)
+            paintBoardPart(visual, x, y, width, height)
         end
     end
     local hoveredSoul = hoveredBoardSoul(screen)
@@ -1471,7 +1587,8 @@ function matchUI.paintBoard(screen, frame, view, reading)
     else showSoulInfo(screen, "board-soul") end
     for index, separator in ipairs(boardView.separators) do
         local a, b = frame.lanes[index], frame.lanes[index + 1]
-        if separator.texture and a and b then
+        -- Only the central seam of the two- and four-seat models has no tube.
+        if index == #view.players / 2 and separator.texture and a and b then
             local left, right = a.area, b.area
             local x = (left.x + left.width / 2 + right.x + right.width / 2) / 2
             local height = math.min(left.height, right.height)
@@ -1484,7 +1601,8 @@ function matchUI.paintBoard(screen, frame, view, reading)
     local menu = frame.menu
     local list = view.offer or {}
     local columns = math.max(1, math.min(4, #list))
-    local rows = math.max(1, math.ceil(#list / columns))
+    local rows, scale
+    if menu and #list > 0 then rows, scale = bottleLayout(menu, list, columns) end
     local hoveredDrink, hoverY
     for i, item in ipairs(boardView.bottles) do
         local drink = menu and list[i]
@@ -1492,28 +1610,40 @@ function matchUI.paintBoard(screen, frame, view, reading)
             item.art.widget:SetVisibility(2)
             item.hit:SetVisibility(2)
         else
-            local width, height = menu.width / columns, menu.height / rows
             local row = (i - 1) // columns
+            local band = rows[row + 1]
+            local width, height = menu.width / columns, band.height
             local inRow = math.min(columns, #list - row * columns)
             local x = menu.x + ((columns - inRow) / 2 + (i - 1) % columns) * width
-            local y = menu.y + row * height
+            local y = band.top
             if item.key ~= drink.key then
                 item.key = drink.key
                 item.texture = bottleTexture(drink.key, screen.valid)
                 if item.texture then item.art.content:SetBrushFromTexture(item.texture, true) end
             end
-            if item.texture then paintBoardPart(item.art, x + width * 0.03, y - height * 0.10, width * 0.94, height * 0.95)
+            if item.texture then
+                local box = bottleBounds[drink.key] or fullSheet
+                local left = x + width / 2 - (box[1] + box[3]) * scale / 2
+                paintBoardPart(item.art, left, band.bottom - box[4] * scale, 1500 * scale, 1500 * scale)
             else item.art.widget:SetVisibility(2) end
-            move(item.hitSlot, x, y - height * 0.10, width, height)
-            item.hit:SetVisibility(0)
-            if item.hit:IsHovered() then
-                hoveredDrink, hoverY = drink, y + height * 0.4
+            local area
+            if frame.projectBottle then
+                area = frame.projectBottle(x, y, width, height)
+            elseif not frame.faces then
+                area = { x = x, y = y, width = width, height = height }
+            end
+            item.hit:SetVisibility(area and 0 or 2)
+            if area then
+                move(item.hitSlot, area.x, area.y, area.width, area.height)
+                if item.hit:IsHovered() then
+                    hoveredDrink, hoverY = drink, area.y + area.height / 2
+                end
             end
         end
     end
     if hoveredDrink then
         local height = hoveredDrink.reward and drinkInfoRewardHeight or drinkInfoHeight
-        showDrinkInfo(screen, hoveredDrink, detailBeside(menu), hoverY - height / 2)
+        showDrinkInfo(screen, hoveredDrink, detailBeside(frame.menuHit or hit), hoverY - height / 2)
     else showDrinkInfo(screen) end
 end
 
@@ -1562,12 +1692,17 @@ local function positionSeatControls(screen, column, point, own, portraitRight, p
     end
     if x == column.scoreX and y == column.scoreY then return end
     column.scoreX, column.scoreY = x, y
-    moveControl(column.target, math.min(x, 1730), y + seatControls.height + 4, 182, 42)
-
+    local anchor = screen.originalScene and cardTargets[column.position]
+    if anchor then
+        moveControl(column.target, anchor.x, anchor.y, 208, 58)
+    else
+        moveControl(column.target, math.min(x, 1730), y + seatControls.height + 4, 182, 42)
+    end
 end
 
 function matchUI.famSeats(screen, view, mountPortraits)
     positionSeats(screen, view)
+    screen.customSeats = {}
     local seats, faces = {}, {}
     for index, player in ipairs(view.players) do
         if player.id ~= view.selfId and not player.departed then
@@ -1581,7 +1716,7 @@ function matchUI.famSeats(screen, view, mountPortraits)
     if mountPortraits then
         screen.worldPortraits = mountPortraits(faces)
         for id, seat in pairs(seats) do
-            if screen.worldPortraits[seat] then seats[id] = nil end
+            if screen.worldPortraits[seat] then screen.customSeats[id], seats[id] = seat, nil end
         end
     end
     return seats
@@ -1597,8 +1732,7 @@ local function placePortrait(column, point, image)
     local center, base = point.x + point.width / 2, point.y + point.height
     move(column.artSlot, center - width / 2, base - height, width, height)
     local head = image and base - height - 38 or point.headY or point.y - 37
-    column.nameX, column.nameY = center, math.max(point.nameMinY or 122, head)
-    move(column.nameSlot, center - 172, column.nameY, 344, 42)
+    column.flatX, column.flatY = center, math.max(point.nameMinY or 122, head)
     local scale, shear = seatLayout.portraitTransform(column.position, center, base - height / 2)
     for _, art in ipairs({ column.art, column.motion }) do
         art:SetRenderScale(scale)
@@ -1607,18 +1741,42 @@ local function placePortrait(column, point, image)
     return center + width / 2, base - height
 end
 
+local function alignName(screen, column, player)
+    local heads = screen.headPoints
+    local pos = heads and heads[column.position]
+    local x, y = column.flatX, column.flatY
+    if pos then x, y = pos.x, pos.y - 48 end
+    local visible = player and player.id ~= screen.viewer and not player.departed and not screen.meterCloseup
+    if heads then
+        -- A high camera angle can put the head behind the frame. Do not
+        -- clamp its label to a screen edge or let it slide over the face.
+        visible = visible and pos and x >= 0 and x <= 1920 and y >= (screen.cardView and 146 or 0) and y <= 1038
+    end
+    column.nameFit:SetVisibility(visible and 3 or 2)
+    column.played:SetVisibility(visible and column.playedWidth and 4 or 2)
+    if not visible or not x then return end
+    if x ~= column.nameX or y ~= column.nameY then
+        column.nameX, column.nameY = x, y
+        move(column.nameSlot, x - 172, y, 344, 42)
+    end
+    local width = column.playedWidth
+    if width then
+        local start = column.position == "right" and x - 105 - width or x + 105
+        move(column.playedSlot, math.max(20, math.min(1900 - width, start + 16)),
+            math.max(12, y - 22), width, playedCard.height + playedCard.spreadY)
+    end
+end
+
 local function renderPlayedCards(screen, column, cards)
     local count = cards and #cards or 0
-    column.played:SetVisibility(count > 0 and 4 or 2)
+    column.playedWidth = nil
     if count == 0 then return end
 
     local across = math.min(22 * 0.9, playedCard.spreadX / math.max(1, count - 1))
     local down = math.min(9 * 0.9, playedCard.spreadY / math.max(1, count - 1))
     local width = playedCard.width + (count - 1) * across
     local reverse = column.position == "right"
-    local x = reverse and column.nameX - 105 - width or column.nameX + 105
-    x = math.max(20, math.min(1900 - width, x + 16))
-    move(column.playedSlot, x, math.max(12, column.nameY - 22), width, playedCard.height + playedCard.spreadY)
+    column.playedWidth = width
     for index, card in ipairs(cards) do
         local entry = column.playedCards[index]
         if not entry then
@@ -1673,7 +1831,6 @@ local function renderPlayers(screen, view, act)
         local own = player and player.id == view.selfId
         local ownParty = own and view.settings.mode == "party"
         local portraitRight, portraitTop
-        column.nameFit:SetVisibility(not screen.meterCloseup and player and not own and not player.departed and 3 or 2)
         if not player then
             column.art:SetVisibility(2)
             column.motion:SetVisibility(2)
@@ -1694,6 +1851,7 @@ local function renderPlayers(screen, view, act)
             positionSeatControls(screen, column, screen.posById[player.id], own, portraitRight, portraitTop)
         end
         renderPlayedCards(screen, column, not screen.meterCloseup and player and not player.departed and player.played or nil)
+        alignName(screen, column, player)
         if player then
             if targets[player.id] then
                 show(column.target, "指定" .. (seatNames[column.position] or player.name), function()
@@ -1757,7 +1915,8 @@ local function projectedCupSize(point, points)
 end
 
 local function positionCup(screen, button, index, id, count)
-    if button.cupLayout == screen.nativeCupPoints and button.cupId == id and button.cupCount == count then return end
+    if button.cupLayout == screen.nativeCupPoints and button.cupId == id and button.cupCount == count and button.cupSlot == index then return end
+    button.cupSlot = index
     button.cupLayout, button.cupCount = screen.nativeCupPoints, count
     local x, y, width, height = 960 - count * 56 + (index - 1) * 112 + 54, 749, 108, 136
     local artWidth, artHeight = 74, 91
@@ -1779,8 +1938,13 @@ local function positionCup(screen, button, index, id, count)
         local point = nativeGlass and nativeGlass.question
         local labelHeight = point and point.height or artHeight * 1.35
         local centerX, centerY = point and point.x or x, point and point.y or button.y - labelHeight * 0.24
-        move(button.question.slot, centerX - button.x - labelHeight, centerY - button.y - labelHeight / 2,
-            labelHeight * 2, labelHeight)
+        local labelWidth = labelHeight * 2
+        if button.question.material then
+            labelHeight = artHeight * 0.57
+            labelWidth = labelHeight * 317 / 438
+        end
+        move(button.question.slot, centerX - button.x - labelWidth / 2, centerY - button.y - labelHeight / 2,
+            labelWidth, labelHeight)
         return
     end
     local labelSize = math.floor(math.max(32, artHeight * 0.60))
@@ -1830,6 +1994,7 @@ function matchUI.syncTable(screen, view)
         local player = view.players[index]
         local marked = player and not player.departed and view.ruleTarget == player.id and player.id ~= view.selfId
         setRuleMark(screen, column.ruleMark, marked and column.nameHeight or nil)
+        if screen.headPoints then alignName(screen, column, player) end
     end
     if screen.originalScene and not screen.meterCloseup then
         local edge = view.phase == "act" and screen.nativeMatEdge
@@ -1845,7 +2010,7 @@ function matchUI.syncTable(screen, view)
         local cup = view.cups[index]
         if button.display:IsVisible() then
             if view.phase == "act" and cupCanAppear(screen, cup) and button.cupId == cup.id then
-                positionCup(screen, button, index, cup.id, #view.cups)
+                positionCup(screen, button, cup.slot or index, cup.id, #view.cups)
             else hide(button) end
         end
     end
@@ -1857,13 +2022,14 @@ local function renderCups(screen, view, canChoose, card, act, count, need)
             local button = screen.cups[index]
             local text = cup.visible and tostring(cup.visible.abv) or "?"
             local pending = screen.pendingCups[cup.id]
-            positionCup(screen, button, index, cup.id, #view.cups)
+            positionCup(screen, button, cup.slot or index, cup.id, #view.cups)
             button.drawGlass = screen.glass and true or false
             button.image:SetVisibility(button.drawGlass and 4 or 2)
             button.image:SetColorAndOpacity(pending and { R = 1, G = 0.73, B = 0.42, A = 1 } or
                 { R = 1, G = 1, B = 1, A = 1 })
-            local value = cup.visible and cup.visible.abv or nil
-            button.drinkName = cup.visible and cup.visible.name or nil
+            local value = not screen.shuffle and cup.visible and cup.visible.abv or nil
+            button.drinkName = not screen.shuffle and cup.visible and cup.visible.name or nil
+            if screen.shuffle then text = "" end
             local focused = pending == true or screen.hoverGlass == cup.id
             if cupNumber(screen, button, value, cup.visible ~= nil, focused) then
                 text = ""
@@ -1873,7 +2039,9 @@ local function renderCups(screen, view, canChoose, card, act, count, need)
                 question.size:SetVisibility(text == "?" and 3 or 2)
                 if text == "?" then
                     if question.focused ~= focused then
-                        question.widget:SetFocused(focused)
+                        if question.material then
+                            question.material:SetScalarParameterValue(FName("Index"), focused and 21 or 10)
+                        else question.widget:SetFocused(focused) end
                         question.focused = focused
                     end
                     text = ""
@@ -1933,6 +2101,14 @@ local function mountCard(screen, control)
     return face
 end
 
+local function retainCardMaterial(screen, control, material)
+    -- A Lua UObject reference does not keep a material alive while Slate uses another brush.
+    local brush = screen.widget("/Script/UMG.Image", screen.owner)
+    brush:SetVisibility(2)
+    brush:SetBrushFromMaterial(material)
+    control.display:AddChildToOverlay(brush)
+end
+
 local function presentCard(screen, control, item, text, run, marked)
     control.item = item
     control.uid = item.uid
@@ -1952,6 +2128,7 @@ local function presentCard(screen, control, item, text, run, marked)
             if not face.texture then
                 local ok, material = pcall(screen.originalWidgets.cardMaterial, screen.root)
                 if ok and screen.valid(material) then
+                    retainCardMaterial(screen, control, material)
                     face.image:SetBrushFromMaterial(material)
                     face.material = material
                 end
@@ -1986,7 +2163,8 @@ local function positionHandCard(control, index, size, discarding, compact)
     local height = compact and 85 or discarding and 202 or 298
     local width = height * aspect
     local x = (discarding and 814 + spread * 111 or 804 + spread * 150) - width / 2
-    local y = discarding and 840 - row * 156 or 703 + spread * spread * 10 - row * 220
+    -- Limit the drop of the outermost cards so their rotated corners stay on screen.
+    local y = discarding and 840 - row * 156 or 703 + math.min(36, spread * spread * 10) - row * 220
     local angle = discarding and 0 or spread * 8
     if compact then
         -- Keep the fan just inside the original wooden camera frame.
@@ -2007,9 +2185,22 @@ end
 function matchUI.playCupEffect(screen, cue, points)
     local effect = glassEffects[cue.kind]
     if not effect or not cue.cups or #cue.cups == 0 then return end
-    local clip = locateAsset("/Game/Bacchus/Art/Effect/TrickEffect/Animation/PF_TRICKEFFECT_" .. effect .. "_A", screen.valid)
-    local duration = clip and clip:GetTotalDuration() or 0
-    if duration <= 0 then return end
+    local clip = screen.cupEffectClip
+    if not clip or clip.name ~= effect then
+        screen.cupEffectClip = nil
+        screen.cupEffectAssets:ClearChildren()
+        local frames, duration = prepareFlipbook(screen,
+            "/Game/Bacchus/Art/Effect/TrickEffect/Animation/PF_TRICKEFFECT_" .. effect .. "_A",
+            function(texture)
+                local art = screen.widget("/Script/UMG.Image", screen.owner)
+                art:SetBrushFromTexture(texture, false)
+                put(screen.cupEffectAssets, art, 0, 0, 1, 1)
+                return texture
+            end)
+        if duration <= 0 then return end
+        clip = { name = effect, duration = duration, frames = frames }
+        screen.cupEffectClip = clip
+    end
     local now = os.clock()
     for _, id in ipairs(cue.cups) do
         local layer, cup = screen.cupEffects[id], screen.cups[id]
@@ -2021,7 +2212,7 @@ function matchUI.playCupEffect(screen, cue, points)
                 layer.y = point and point.y or cup.y + cup.height / 2
                 layer.cupHeight = cup.cupArtHeight or 91
             end
-            layer.clip, layer.ends, layer.start = clip, now + duration, now
+            layer.clip, layer.ends, layer.start = clip, now + clip.duration, now
             layer.texture = nil
         end
     end
@@ -2044,9 +2235,9 @@ function matchUI.updateCupEffects(screen, now, points)
                 else
                     if point and point.height then effectAnchor(layer, point, points)
                     elseif point then layer.x, layer.y = point.x, point.y end
-                    local frame = layer.clip:GetSpriteAtTime(now - layer.start, true)
-                    local texture = screen.valid(frame) and frame.BakedSourceTexture or nil
-                    if texture and screen.valid(texture) and texture ~= layer.texture then
+                    local frameIndex = math.max(1, math.floor((now - layer.start) / layer.clip.duration * #layer.clip.frames) + 1)
+                    local texture = layer.clip.frames[frameIndex]
+                    if texture and texture ~= layer.texture then
                         layer.art:SetBrushFromTexture(texture, false)
                         layer.texture = texture
                     end
@@ -2109,7 +2300,7 @@ local function showCardInfo(screen, item)
     setText(info.detail, detail)
     info.detail:SetVisibility(detail ~= "" and 3 or 1)
     local disabled = item.disabled or ""
-    setText(info.gate, ("醉酒度要求 %d%s"):format(item.required or item.gate,
+    setText(info.gate, item.target == "passive" and "被动牌　·　离开手牌后效果结束" or ("醉酒度要求 %d%s"):format(item.required or item.gate,
         disabled ~= "" and ("　·　" .. disabled) or ""))
 end
 
@@ -2134,8 +2325,13 @@ function matchUI.beginCardUse(screen, cue, player, now)
     for _, card in ipairs(screen.cards) do
         local face = card.face
         if card.uid == cue.uid and face and face.texture and card.display:IsVisible() then
-            local use = screen.originalWidgets.cardMaterial(screen.root, true)
-            if not screen.valid(use) then return nil end
+            local use = face.useMaterial
+            if not use then
+                use = screen.originalWidgets.cardMaterial(screen.root, true)
+                if not screen.valid(use) then return nil end
+                retainCardMaterial(screen, card, use)
+                face.useMaterial = use
+            end
             use:SetTextureParameterValue(FName("Texture"), face.texture)
             face.image:SetBrushFromMaterial(use)
             if face.clips then
@@ -2333,7 +2529,37 @@ function matchUI.showRoundRewards(screen, view, now)
     return true
 end
 
+-- Use the three frames and waits from CS_EVENT_020_Vomit without starting the solo story.
+local function selfDrunkFrames(screen, elapsed)
+    if elapsed and screen.drunkFrames == nil then
+        local frames = {}
+        for index = 1, 3 do
+            local path = "/Game/Bacchus/EventScript/Event/EVENT_020/T_EVENT_020_00" .. index
+            local ok, texture = pcall(locateAsset, path, screen.valid)
+            if not ok or not texture then
+                screen.log("Original player drunk frame unavailable: " .. path)
+                screen.drunkFrames = false
+                return
+            end
+            local image = screen.widget("/Script/UMG.Image", screen.owner)
+            image:SetVisibility(2)
+            image:SetBrushFromTexture(texture, false)
+            put(screen.drunkLayers[1], image, -48, -27, 2016, 1134, 8)
+            frames[index] = image
+        end
+        screen.drunkFrames = frames
+        screen.log("Original player drunk animation loaded: CS_EVENT_020_Vomit")
+    end
+    if not screen.drunkFrames then return end
+    local index = elapsed and (elapsed < 0.6 and 1 or elapsed < 1 and 2 or 3)
+    if screen.drunkIndex == index then return end
+    if screen.drunkIndex then screen.drunkFrames[screen.drunkIndex]:SetVisibility(2) end
+    if index then screen.drunkFrames[index]:SetVisibility(4) end
+    screen.drunkIndex = index
+end
+
 function matchUI.setDrunkPresentation(screen, elapsed, fade)
+    selfDrunkFrames(screen, elapsed)
     fade = fade or 0
     local showFrame = elapsed ~= nil or (screen.drunkFrame == true and fade > 0)
     if showFrame ~= (screen.drunkFrame == true) then
@@ -2596,7 +2822,7 @@ end
 
 function matchUI.canViewStatus(screen, view)
     return screen.statusAvailable and view.phase == "act" and view.active == view.selfId and
-        not (screen.dice.roll or view["local"].overflow or screen.waiting or screen.cupConfirmation)
+        not (screen.shuffle or screen.dice.roll or view["local"].overflow or screen.waiting or screen.cupConfirmation)
 end
 
 function matchUI.refresh(screen, view, act, leave, message)
@@ -2607,7 +2833,15 @@ function matchUI.refresh(screen, view, act, leave, message)
     local personal = view["local"]
     local inspecting = screen.statusView
     local discarding = canAct and personal.overflow
-    local canChoose = canAct and not personal.overflow and not screen.waiting and not screen.cupConfirmation
+    local accepted = view.kind == "penalty" or #view.rules == 0 or screen.ruleReveal.acceptedRound == view.round
+    local ready = view.phase == "act" and accepted and
+        not (screen.dice.roll or inspecting or discarding or screen.ruleReveal.help)
+    if ready and (not screen.originalScene or not screen.glass) then screen.shuffled = view.shuffleId end
+    glassShuffle.prepare(screen, view, ready, function()
+        local clip = locateAsset(glassAnimation .. "START", screen.valid)
+        return clip, clip and clip:GetTotalDuration()
+    end)
+    local canChoose = canAct and not screen.shuffle and not personal.overflow and not screen.waiting and not screen.cupConfirmation
     local compactHand = view.phase == "act" and not canAct and personal.selected > 0
     screen.compactHand = compactHand
     local count, need, cupMask = cupSelection(screen, view, canAct and not personal.overflow)
@@ -2636,6 +2870,7 @@ function matchUI.refresh(screen, view, act, leave, message)
             ("轮到" .. (screen.placeById[view.active] or nameAt(view, view.active)))
         state = ("第 %d 轮%s　·　%s"):format(view.round, view.kind == "penalty" and "自罚" or "", state)
     end
+    if screen.shuffle then state = "正在洗杯" end
     setText(screen.state, (inspecting or discarding or view.phase == "dice" or view.phase == "souls" or
         view.phase == "direction" or screen.dice.roll)
         and "" or state)
@@ -2660,7 +2895,7 @@ function matchUI.refresh(screen, view, act, leave, message)
         local pageOffset, markedCount = 0, 0
         if discarding then pageOffset, markedCount = discardHand(screen, personal.cards, personal.discardNeed, act)
         else renderCups(screen, view, canChoose, card, act, count, need) end
-        if canAct and not discarding and not card and not screen.cupConfirmation then
+        if canAct and not screen.shuffle and not discarding and not card and not screen.cupConfirmation then
             local ready = canChoose and need > 0 and count == need
             showDuel(screen, ready, function() act("confirm-cups", cupMask) end)
         end
@@ -2713,7 +2948,7 @@ function matchUI.refresh(screen, view, act, leave, message)
     animateResult(screen, view)
 end
 
-function matchUI.loadArt(screen, scriptPath)
+function matchUI.loadArt(screen)
     local textures = {}
     local background = matchUI.detailBackground(screen.valid)
     local ribbon = locateAsset("/Game/Bacchus/Art/UI/MainGame/BeforeStart/T_MainGame_BeforeStart_V2_Obi", screen.valid)
@@ -2744,7 +2979,7 @@ function matchUI.loadArt(screen, scriptPath)
     end
     local heading = locateAsset(headingFont, screen.valid)
     if heading then
-        local labels = { screen.roundResult.winner }
+        local labels = { screen.roundResult.winner, screen.timer.text }
         if not screen.ruleRail.native then
             labels[#labels + 1] = screen.ruleRail.heading
             for _, entry in ipairs(screen.ruleRail.entries) do labels[#labels + 1] = entry.name end
@@ -2777,29 +3012,6 @@ function matchUI.loadArt(screen, scriptPath)
         end
     end
     if screen.originalScene then
-        if scriptPath then
-            local ok, gradient, bubble = pcall(function()
-                local rendering = StaticFindObject("/Script/Engine.Default__KismetRenderingLibrary")
-                if not screen.valid(rendering) then return end
-                return rendering:ImportFileAsTexture2D(screen.root, scriptPath .. "meter-gradient.png"),
-                    rendering:ImportFileAsTexture2D(screen.root, scriptPath .. "meter-bubble.png")
-            end)
-            if ok then
-                for _, fill in ipairs(screen.drunkBoard.fills) do
-                    if screen.valid(gradient) then
-                        fill.gradient:SetBrushFromTexture(gradient, false)
-                        fill.gradient:SetVisibility(3)
-                        fill.fallback:SetVisibility(2)
-                    end
-                    if screen.valid(bubble) then
-                        fill.hasBubbles = true
-                        for _, part in ipairs(fill.bubbles) do part.widget:SetBrushFromTexture(bubble, false) end
-                    end
-                end
-            else
-                screen.log("Meter effect textures unavailable: " .. tostring(gradient))
-            end
-        end
         local frame = locateAsset(framePath, screen.valid)
         if frame then
             screen.cardFrame:SetBrushFromTexture(frame, false)
@@ -2870,6 +3082,7 @@ function matchUI.tick(screen)
     end
     showSoulInfo(screen, "soul", hoveredSoul, 1362, 714)
     animateRuleReveal(screen, now)
+    glassShuffle.update(screen, now)
     matchUI.updateCupEffects(screen, now)
     local offer = screen.offer
     if offer.open and not offer.placed then
@@ -2882,7 +3095,7 @@ function matchUI.tick(screen)
     for _, cup in ipairs(screen.cups) do
         if cup.display:IsVisible() then
             if not inspected and cup.drinkName then inspected = cup end
-            if cup.button:IsHovered() or matchUI.hit(cup, screen.pointer) then
+            if not screen.shuffle and (cup.button:IsHovered() or matchUI.hit(cup, screen.pointer)) then
                 hoveredCup = cup
                 if cup.run then hoveredGlass = cup.cupId end
                 break
@@ -2910,10 +3123,13 @@ function matchUI.tick(screen)
                     local selected = screen.hoverGlass == cup.cupId or screen.pendingCups[cup.cupId]
                     if selected and not cup.focusSince then cup.focusSince = now end
                     if not selected then cup.focusSince = nil end
-                    local clip = selected and focus or idle
+                    local motion = screen.shuffle
+                    local dealing = motion and now - motion.started < motion.intro
+                    local clip = dealing and motion.start or selected and focus or idle
                     local duration = clip and clip:GetTotalDuration() or 0
                     if duration > 0 then
-                        local elapsed = selected and math.min(now - cup.focusSince, math.max(0, duration - 0.001))
+                        local elapsed = dealing and math.max(0, now - motion.started) or
+                            selected and math.min(now - cup.focusSince, math.max(0, duration - 0.001))
                             or now % duration
                         local sprite = clip:GetSpriteAtTime(elapsed, true)
                         local texture = screen.valid(sprite) and sprite.BakedSourceTexture

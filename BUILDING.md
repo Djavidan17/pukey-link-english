@@ -17,7 +17,7 @@ node native/net/make-match.mjs
 .\native\net\build.cmd 'C:\path\to\VC\Auxiliary\Build\vcvars64.bat'
 if ($LASTEXITCODE -ne 0) { throw '网络模块构建失败' }
 
-$out = Join-Path $PWD 'dist\PhantomToast-Native-1.0.10'
+$out = Join-Path $PWD 'dist\PhantomToast-Native-1.0.11'
 $scripts = Join-Path $out 'Mods\PhantomToastNative\Scripts'
 New-Item -ItemType Directory -Path $scripts -Force | Out-Null
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -26,11 +26,11 @@ if ($LASTEXITCODE -ne 0) { throw '启动器构建失败' }
 
 Copy-Item -Path native\Mods\PhantomToastNative\Scripts\*.lua,native\Mods\PhantomToastNative\Scripts\*.js,native\Mods\PhantomToastNative\Scripts\*.png -Destination $scripts
 Copy-Item -LiteralPath native\net\obj\phantomnet.dll -Destination $scripts
-Copy-Item -LiteralPath native\UE4SS_v4.0.0.zip,native\使用方法.md,native\联机玩法规则.md -Destination $out
+Copy-Item -LiteralPath native\UE4SS_v4.0.0.zip,native\使用方法.md,native\联机玩法规则.md,native\联机梵诡与酒诡效果对照.html -Destination $out
 Copy-Item -LiteralPath Licenses -Destination $out -Recurse
 ```
 
-将 `dist/PhantomToast-Native-1.0.10` 内的文件压成 ZIP，使 `together.exe`、`Mods` 和 `UE4SS_v4.0.0.zip` 位于压缩包根目录。用已安装的 Steam 原版游戏测试。
+将 `dist/PhantomToast-Native-1.0.11` 内的文件压成 ZIP，使 `together.exe`、`Mods` 和 `UE4SS_v4.0.0.zip` 位于压缩包根目录。用已安装的 Steam 原版游戏测试。
 
 ## 回归测试
 
@@ -40,9 +40,18 @@ $scripts = (Resolve-Path -LiteralPath native\Mods\PhantomToastNative\Scripts).Pa
 $dll = (Resolve-Path -LiteralPath native\net\obj\phantomnet.dll).Path.Replace('\', '/')
 $lua = '.\native\net\obj\lua.exe'
 
+& $lua native/net/test.lua $dll "$scripts/rooms.lua" "$scripts/match-rules.js"
 & $lua native/net/test-match.lua $dll "$scripts/rooms.lua" "$scripts/match-rules.js"
 & $lua native/net/test-steam-rooms.lua $dll $scripts "$scripts/match-rules.js"
 & $lua native/net/test-table.lua "$scripts/match_ui.lua"
 & $lua native/net/test-original-scene.lua "$scripts/original_scene.lua"
 & $lua native/net/test-meter.lua "$scripts/meter_state.lua"
+```
+
+在已载入 x64 编译工具的开发者命令提示符中，可单独验证 Steam 邀请回调。此项无需启动 Steam。
+
+```bat
+cd native\net
+cl /nologo /std:c++17 /utf-8 /O2 /MT /Foobj\ test-steam-invite.cpp steam_invite.cpp /link /OUT:obj\test-steam-invite.exe
+obj\test-steam-invite.exe
 ```

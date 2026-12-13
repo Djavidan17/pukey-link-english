@@ -4,6 +4,9 @@ import { readFileSync } from 'node:fs';
 export const config = JSON.parse(readFileSync(new URL('./rules.json', import.meta.url), 'utf8'));
 const rand = (max) => randomInt(max);
 const basic = ['check', 'double', 'cool'];
+const isPassive = id => config.cards[id].target === 'passive';
+const passiveAmount = card => card.id === 'liver'
+  ? -config.cards.doping.values[card.level] : config.cards[card.id].values[card.level];
 const fail = (message) => { throw new Error(message); };
 const pick = (items, rng) => items[rng(items.length)];
 const chance = (percent, rng) => rng(100) < percent;
@@ -116,6 +119,13 @@ export class Match {
   draw(player, cards) {
     player.hand.push(...cards);
     player.overflow = player.hand.length > config.handLimit;
+  }
+
+  effects(player) {
+    // The hand slot owns the passive. Losing the card ends its effect.
+    return [...player.status, ...player.hand.filter(card => isPassive(card.id)).map(card => ({
+      name: config.cards[card.id].name, amount: passiveAmount(card), turns: card.turns
+    }))];
   }
 
   act(id, action) {
@@ -352,7 +362,7 @@ export class Match {
     const factor = this.alcoholMultiplier();
     this.cups = shuffled(keys, this.rng).map((key, i) => {
       const base = key === 'asta' ? Math.floor(this.player(this.anchor).intox / 2) : config.drinks[key].abv;
-      return { id: i + 1, key, abv: base * factor, owner: null, broken: false, boosted: false };
+      return { id: i + 1, slot: i + 1, key, abv: base * factor, owner: null, broken: false, boosted: false };
     });
     // The public offer is the pre-selection combination, never the shuffled cup order.
     this.roundOffer = this.cups.map(({ key, abv }) => ({ key, abv, name: config.drinks[key].name }))
@@ -380,13 +390,18 @@ export class Match {
     this.active = this.roundOrder[0];
     const anchor = this.player(this.anchor);
     if (this.has('asta')) anchor.intox = Math.floor(anchor.intox / 2);
+    // Both restrictions apply to a single type across the whole table, including new draws.
     this.limitedCard = this.has('limit') ? this.randomCard().id : null;
+    this.bannedCard = this.has('ban') ? this.randomCard().id : null;
     const affected = this.isDuel ? [this.players[0]] : this.living();
-    if (this.has('chaos')) for (const p of affected) p.hand = p.hand.map(() => this.randomCard());
+    if (this.has('chaos')) for (const p of affected) {
+      p.hand = p.hand.map(card => card.id === 'badDrunk' ? card : this.randomCard());
+    }
     if (this.has('hangover')) for (const p of affected) {
-      if (p.hand.length) p.hand.splice(this.rng(p.hand.length), 1);
-      p.overflow = p.hand.length > config.handLimit;
-      p.status.push({ amount: 1, turns: 2, name: '恶醉' });
+      if (!p.hand.length) continue;
+      // GA_FamSkillEffect_Hangover references DA_SkillItemV2_0201 (Lv.1).
+      const slot = this.rng(p.hand.length);
+      p.hand[slot] = { ...this.card('badDrunk'), level: 0, turns: 2 };
     }
     this.say((this.kind === 'penalty' ? '自罚轮' : '第 ' + this.round + ' 轮') + '开始。');
   }
@@ -407,17 +422,25 @@ export class Match {
       case 'double': return value ? `本轮饮酒醉意减半的概率 ${value}%。` : '';
       case 'cool': return `醉酒值 −${value[0]}，醉酒上限 −${value[1]}。`;
       case 'bless': return `指定杯度数 ×${value}。`;
-      case 'bell': return `命中概率 ${100 - value}%。`;
+      case 'bell': return `命中概率 ${value}%。`;
       case 'hammer': return rank === 1 ? `获得 1 张查验的概率 ${value}%。` :
         value ? `抽牌阶段另外获得 ${value} 张查验。` : '';
       case 'doping': return `每个恶魔之肝降低 ${value} 点醉意，持续 2 回合。`;
       case 'kiss': return `结算发牌后只保留 ${value} 张查验。`;
-      case 'reset': return value ? `额外获得一张查验的概率 ${value}%。` : '';
+      case 'reset': return value ? `另获得 ${value} 张查验。` : '本级不额外获得查验。';
       default: return '';
     }
   }
 
-  describeCard(player, id) {
+  describeCard(player, id, item) {
+    if (isPassive(id)) {
+      const amount = passiveAmount(item);
+      return {
+        id, name: config.cards[id].name, symbol: config.cards[id].symbol, target: 'passive',
+        description: config.cards[id].description, level: item.level, gate: 0, required: 0,
+        details: `每杯醉酒值 ${amount < 0 ? '−' : '+'}${Math.abs(amount)}，剩余 ${item.turns} 回合。`
+      };
+    }
     const rank = this.cardLevel(player, id);
     const { name, target, description, symbol } = config.cards[id];
     const tax = this.partyTaxForRank(rank.level);
@@ -427,10 +450,12 @@ export class Match {
   }
 
   cardProblem(player, id) {
+    if (isPassive(id)) return '被动牌，无需使用。';
     if (player.role === 'femme' || player.turn.forbidden) return '本轮跳过出牌。';
     if (player.turn.selectOnly || player.turn.takes.length) return '已经进入选杯。';
     if (this.kind === 'penalty' && id === 'hammer') return '自罚轮禁用锤子。';
-    if (this.limitedCard && this.limitedCard !== id) return '本轮限制其他酒诡。';
+    if (this.has('ban') && this.bannedCard === id) return '本轮全桌禁用该酒诡。';
+    if (this.has('limit') && this.limitedCard !== id) return '本轮限制其他酒诡。';
     if (id === 'double' && this.available().length < 2) return '至少需要两只剩余酒杯。';
     if (id === 'kiss' && player.turn.kiss) return '本轮已指定呕吐之吻。';
     if (this.isDuel && this.has('tax') && this.coins < 100) return '金币不足。';
@@ -481,7 +506,7 @@ export class Match {
         const targets = this.roundOrder.slice(this.roundOrder.indexOf(player.id) + 1);
         for (const next of targets) {
           const p = this.player(next);
-          if (!p.departed && chance(100 - value, this.rng)) {
+          if (!p.departed && chance(value, this.rng)) {
             p.turn.need++;
             if (!this.isDuel) p.turn.forbidden = true;
             this.say('钟声命中 ' + p.name + '。');
@@ -497,7 +522,7 @@ export class Match {
         break;
       }
       case 'doping':
-        player.turn.doping.push(value);
+        player.turn.doping.push(level);
         break;
       case 'heaven':
         cup.key = chance(50, this.rng) ? 'water' : 'spirit';
@@ -509,8 +534,9 @@ export class Match {
         player.turn.selectOnly = true;
         break;
       case 'reset':
-        player.hand = player.hand.map(() => this.randomCard());
-        if (chance(value, this.rng)) this.draw(player, [this.card('check')]);
+        // The played card has already been removed. Restore just that slot.
+        player.hand.splice(index, 0, this.randomCard());
+        this.draw(player, Array.from({ length: value }, () => this.card('check')));
         break;
     }
     const tax = this.partyTaxForRank(level);
@@ -526,6 +552,25 @@ export class Match {
     const cup = this.available().find((item) => item.id === cupId);
     if (!cup) fail('这只杯已经无法选择。');
     this.takeCups(player, [cup]);
+  }
+
+  // Invoked only by the room authority, never through a client action.
+  timeoutTurn(id) {
+    if (this.isDuel || this.phase !== 'act' || this.active !== id) fail('该行动已结束。');
+    const player = this.player(id);
+    if (player.overflow) {
+      // Initial discard precedes the clock. Only newly appended reset bonuses
+      // can overflow an already timed turn. Keep the original seven slots.
+      const excess = player.hand.slice(config.handLimit);
+      if (!excess.length) fail('请先把手牌弃至上限。');
+      this.act(id, { type: 'discard-cards', cards: excess.map(c => c.uid) });
+      this.say(player.name + ' 超时，弃掉超出手牌上限的 ' + excess.length + ' 张查验。');
+    }
+    const pool = this.available();
+    const count = Math.min(player.turn.need - player.turn.takes.length, pool.length);
+    const cups = shuffled(pool, this.rng).slice(0, count);
+    this.say(player.name + ' 行动超时，系统随机选取 ' + count + ' 杯。');
+    this.confirmCups(player, cups.map(cup => cup.id));
   }
 
   confirmCups(player, cupIds) {
@@ -555,8 +600,16 @@ export class Match {
 
   nextAction() {
     const next = this.nextActor(this.active);
-    if (next && this.available().length) this.active = next;
-    else this.settle();
+    const available = this.available();
+    if (!next || !available.length) return this.settle();
+    // Only positions change. Card targets, private knowledge, and pending effects use immutable IDs.
+    if (!this.isDuel && available.length > 1) {
+      const positions = available.map(cup => cup.slot ?? cup.id);
+      const order = shuffled(positions, this.rng);
+      if (order.every((slot, i) => slot === positions[i])) order.push(order.shift());
+      available.forEach((cup, i) => { cup.slot = order[i]; });
+    }
+    this.active = next;
   }
 
   settle() {
@@ -576,13 +629,14 @@ export class Match {
           totals.degrees += cup.abv;
         }
       }
-      const status = p.status.reduce((sum, effect) => sum + effect.amount, 0);
+      const status = this.effects(p).reduce((sum, effect) => sum + effect.amount, 0);
       let gain = total + cups.length * status;
       if (p.turn.half && chance(p.turn.half, this.rng)) gain = Math.trunc(gain / 2);
       if (p.id === this.anchor && this.has('decree')) gain = -gain;
       raw.set(p.id, total);
       amounts.set(p.id, gain);
       p.status = p.status.filter((effect) => --effect.turns > 0);
+      p.hand = p.hand.filter(card => !isPassive(card.id) || --card.turns > 0);
     }
     const final = new Map(amounts);
     for (const p of contestants) {
@@ -610,9 +664,6 @@ export class Match {
     });
     if (outcomes.some(({ value }) => value >= config.kissUnlockIntox)) this.kissUnlocked = true;
     for (const { p, cups, capLoss, before, cap, value } of outcomes) {
-      for (const strength of p.turn.doping) {
-        for (const _ of cups) p.status.push({ amount: -strength, turns: 2, name: '恶魔之肝' });
-      }
       if (p.role !== 'femme') {
         const rewards = [];
         const sources = new Map();
@@ -629,6 +680,13 @@ export class Match {
           }
         }
         rewards.push(...Array.from({ length: p.turn.rewards }, () => this.card('check')));
+        for (const level of p.turn.doping) {
+          for (const cup of cups) {
+            const liver = { ...this.card('liver'), level, turns: 2 };
+            rewards.push(liver);
+            sources.set(liver.uid, cup.key);
+          }
+        }
         this.draw(p, rewards);
         if (p.turn.kiss) {
           p.hand = Array.from({ length: p.turn.kiss.checks }, () => this.card('check'));
@@ -637,7 +695,7 @@ export class Match {
         resultRewards.set(p.id, {
           bottles: cups.map(cup => cup.key),
           cards: (p.turn.kiss ? p.hand : rewards).map(card => ({
-            id: card.id, level: this.cardLevel(p, card.id).level, drink: sources.get(card.uid)
+            id: card.id, level: card.level ?? this.cardLevel(p, card.id).level, drink: sources.get(card.uid)
           }))
         });
       } else {
@@ -762,7 +820,7 @@ export class Match {
       lives: p.lives ?? null, cards: p.hand?.length ?? 0, selected: p.turn?.takes.length ?? 0,
       departed: p.departed === true, forbidden: p.turn?.forbidden ?? false,
       soulKey: p.soulChoice ?? undefined,
-      status: p.status?.map((item) => item.name) ?? []
+      status: p.status ? this.effects(p).map((item) => item.name) : []
     }));
     return {
       settings: this.settings, phase: this.phase, hostId: this.hostId, selfId: id, active: this.active,
@@ -775,22 +833,27 @@ export class Match {
       rules: this.rules.map((key) => {
         const { name, description, stages, cost } = config.femmeRules[key];
         return { key, name, stages, cost,
-          description: key === 'tax' && !this.isDuel ? partyTrickTaxDescription : description };
+          description: key === 'tax' && !this.isDuel ? partyTrickTaxDescription :
+            key === 'ban' && this.bannedCard ? `本轮全桌禁止使用「${config.cards[this.bannedCard].name}」，所有同名牌均受影响。` : description };
       }),
       ruleTarget: targetedPlayer && !targetedPlayer.departed ? targetedPlayer.id : undefined,
-      roundLimitCard: this.limitedCard ? config.cards[this.limitedCard].name : null,
+      roundLimitCard: this.limitedCard && this.has('limit') ? config.cards[this.limitedCard].name : null,
+      roundBanCard: this.bannedCard && this.has('ban') ? config.cards[this.bannedCard].name : null,
       coins: this.isDuel ? this.coins : null,
       rerollCost: this.rerolls ? this.settings.stage * 10 : 0,
       offer: ['deal', 'act', 'result'].includes(this.phase) ? this.roundOffer.map(drink => {
         const id = config.drinks[drink.key].card;
         return { ...drink, reward: this.canDraw(id) ? config.cards[id].name : null };
       }) : [],
+      shuffleId: !this.isDuel && this.phase === 'act' ? [this.round, this.kind, this.active].join(':') : undefined,
       cups: this.cups.map((cup) => ({
-        id: cup.id, selectedBy: cup.owner, broken: cup.broken, boosted: cup.boosted,
+        id: cup.id, slot: cup.slot ?? cup.id, selectedBy: cup.owner, broken: cup.broken, boosted: cup.boosted,
         visible: local.known?.includes(cup.id) ? { name: config.drinks[cup.key].name, abv: cup.abv } : null
       })),
       local: {
         limitedCard: this.limitedCard && this.has('limit') ? this.describeCard(local, this.limitedCard) : undefined,
+        bannedCard: this.bannedCard && this.has('ban') ?
+          { ...this.describeCard(local, this.bannedCard), disabled: '本轮全桌禁用该酒诡。' } : undefined,
         soulOptions: this.phase === 'souls' && local.soulChoice === undefined
           ? local.soulOptions?.map(describeSoul)
           : undefined,
@@ -799,7 +862,7 @@ export class Match {
         rewards: ['result', 'ended'].includes(this.phase) && this.last?.round === this.round &&
           this.last.kind === this.kind ? this.resultRewards?.get(id) : undefined,
         cards: (local.hand ?? []).map((item) => ({
-          ...item, ...this.describeCard(local, item.id),
+          ...item, ...this.describeCard(local, item.id, item),
           disabled: isYourTurn ? this.cardProblem(local, item.id) : '等待行动'
         }))
       },

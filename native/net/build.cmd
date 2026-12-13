@@ -16,7 +16,9 @@ cl /nologo /std:c11 /utf-8 /O2 /MT /D_GNU_SOURCE /D_CRT_SECURE_NO_WARNINGS /D_WI
 if errorlevel 1 exit /b 1
 set "CORE="
 for %%f in ("%LUA%\l*.c") do call :add "%%f"
-cl /nologo /std:c11 /utf-8 /W3 /O2 /MT /LD /I"%LUA%" /I"%QJS%" /Foobj\ phantomnet.c match_runtime.c steam_transport.c %CORE% obj\dtoa.obj obj\libregexp.obj obj\libunicode.obj obj\quickjs.obj ws2_32.lib user32.lib comctl32.lib /link /OUT:obj\phantomnet.dll
+cl /nologo /std:c++17 /utf-8 /W3 /O2 /MT /Foobj\ /c steam_invite.cpp
+if errorlevel 1 exit /b 1
+cl /nologo /std:c11 /utf-8 /W3 /O2 /MT /LD /I"%LUA%" /I"%QJS%" /Foobj\ phantomnet.c match_runtime.c steam_transport.c %CORE% obj\steam_invite.obj obj\dtoa.obj obj\libregexp.obj obj\libunicode.obj obj\quickjs.obj ws2_32.lib user32.lib comctl32.lib /link /OUT:obj\phantomnet.dll
 if errorlevel 1 exit /b 1
 cl /nologo /std:c11 /O2 /MT /I"%LUA%" /Foobj\ "%LUA%\lua.c" %CORE% /link /OUT:obj\lua.exe
 exit /b %ERRORLEVEL%

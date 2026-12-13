@@ -12,12 +12,16 @@ using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
+[assembly: AssemblyVersion("1.0.11.0")]
+[assembly: AssemblyFileVersion("1.0.11.0")]
+[assembly: AssemblyInformationalVersion("1.0.11")]
+
 namespace PhantomToast.Native
 {
     internal static class Program
     {
         private const string Project = "PUKEY_GODDESS_SHOT_TRICK";
-        private const string Release = "1.0.10";
+        private const string Release = "1.0.11";
         private const string ExecutableName = Project + "-Win64-Shipping.exe";
         private const string Binary = Project + @"\Binaries\Win64";
         private const string Toc = Project + @"\Content\Paks\" + Project + "-Windows.utoc";

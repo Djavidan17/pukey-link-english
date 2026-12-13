@@ -1,4 +1,5 @@
 local dll, protocol, rules = ...
+package.path = (protocol:match("^(.*[/\\])") or "./") .. "?.lua;" .. package.path
 local rooms = assert(loadfile(protocol))()
 local secret = "B0AB1234CCDD2233"
 local specialNames = { '吧台 "甲" \\ 🍷', "酒客,二", "杯手:三", "Fourth Seat" }
@@ -153,7 +154,13 @@ local function playThrough(mode, size)
                 act(client, "confirm-cups", mask)
             end
         elseif view.phase == "result" then
-            act(host, "continue")
+            -- A winner tiebreak is shown as "result" until the last animation ACK arrives.
+            if view.performanceVersion and not view.resultRevealed then
+                for _, client in ipairs(clients) do
+                    assert(rooms.play(client, "performance-ready", view.performanceVersion))
+                end
+                pump(function() return host.view.resultRevealed and synced() end)
+            else act(host, "continue") end
         else error("Unexpected match phase " .. view.phase) end
     end
     error("No winner before the test limit for " .. mode)
@@ -217,6 +224,38 @@ end
 
 verifyPartyTax()
 
+local function verifyHangover()
+    local source = bundle:gsub("nativeMatch = match;", [[
+      match.order = [1,2];
+      match.chooseRules = () => ['hangover'];
+      match.player(2).hand = [];
+      match.beginRound();
+      for (const cup of match.cups) cup.abv = 2;
+      nativeMatch = match;
+    ]], 1)
+    local session = assert(net.rules(source))
+    assert(session:call("start", "party", roster(2), 34, 1, 1))
+    local function view(seat)
+        return assert(session:decode(assert(session:call("view", seat))))
+    end
+    local first, second = view(1), view(2)
+    local cards = first["local"].cards
+    local bad = cards[1].id == "badDrunk" and cards[1] or cards[2]
+    assert(#cards == 2 and bad.name == "烂醉" and bad.turns == 2 and bad.level == 0 and bad.disabled ~= "")
+    assert(#second["local"].cards == 0 and not second.players[2].meterStatuses)
+    local badge = second.players[1].meterStatuses[1]
+    assert(badge.key == "hangover" and badge.short == "烂醉" and badge.detail:find("+1", 1, true))
+    assert(not session:call("act", 1, first.version, "play", bad.uid, 0))
+    assert(session:call("act", 1, first.version, "confirm-cups", 1, 0))
+    assert(session:call("act", 2, view(2).version, "confirm-cups", 2, 0))
+    local result = view(1)
+    assert(result.last.entries[1].delta == 3 and result.last.entries[2].delta == 2)
+    assert(result.players[1].meterStatuses[1].detail:find("1 次饮酒结算", 1, true))
+    print("Hangover: hand replacement, passive badge, empty hand, blocked play and settlement verified.")
+end
+
+verifyHangover()
+
 local function verifyMeterStatuses()
     local source = bundle:gsub("nativeMatch = match;", [[
       match.order = players.map(seat => seat.id);
@@ -224,7 +263,7 @@ local function verifyMeterStatuses()
       match.beginRound();
       match.anchor = 2;
       const first = match.player(1);
-      first.status = [{ amount: -2, turns: 1, name: '恶魔之肝' }];
+      first.hand.push({ ...match.card('liver'), level: 1, turns: 1 });
       first.overkill = 2;
       match.player(2).turn.forbidden = true;
       match.player(2).turn.need = 2;
@@ -470,3 +509,99 @@ local function verifyDepartures()
 end
 
 verifyDepartures()
+
+-- Real loopback transport with a controllable turn clock. No real-time sleeps.
+local function verifyTurnClock()
+    local host, guest = assert(rooms.create(dll)), assert(rooms.create(dll))
+    local config = { address = "127.0.0.1", bind = "127.0.0.1", port = 0, key = secret }
+    assert(rooms.start(host, "host", config, "party"))
+    config.port = host.port
+    assert(rooms.start(guest, "join", config))
+    local function pump(untilReady)
+        for _ = 1, 35000 do
+            rooms.step(host)
+            rooms.step(guest)
+            if untilReady() then return end
+        end
+        error("Clock test did not synchronize")
+    end
+    pump(function() return guest.seat == 2 end)
+    local runtime = host.runtime
+    host.runtime = function(source)
+        local fixed = source:gsub("nativeMatch = match;", [[
+            match.order = [2, 1];
+            match.chooseRules = () => ['ban'];
+            match.randomCard = () => match.card('cool');
+            match.beginRound();
+            match.player(2).intox = 38;
+            match.player(2).hand = ['check', 'reset', 'cool', 'cool', 'cool', 'cool', 'cool'].map(id => match.card(id));
+            match.player(1).turn.need = 2;
+            nativeMatch = match;
+        ]], 1)
+        return runtime(fixed)
+    end
+    local realClock, now = os.clock, 100
+    os.clock = function() return now end
+    assert(rooms.beginMatch(host, rules, { cap = 94 }))
+    pump(function() return guest.view ~= nil end)
+    local key = assert(guest.view.shuffleId)
+    assert(guest.view["local"].bannedCard.id == "cool" and host.view["local"].bannedCard.id == "cool")
+    assert(guest.view["local"].bannedCard.level == 3 and host.view["local"].bannedCard.level == -1)
+    assert(guest.view.rules[1].description:find("冷静", 1, true))
+    assert(guest.view["local"].cards[3].disabled:find("全桌禁用", 1, true))
+    assert(not rooms.cupsReady(host, key))
+    assert(not rooms.cupsReady(guest, "2:normal:2"))
+    now = now + 80
+    rooms.step(host)
+    assert(not rooms.turnRemaining(host) and not rooms.turnRemaining(guest))
+    assert(rooms.cupsReady(guest, key))
+    pump(function() return rooms.turnRemaining(guest) == 60 end)
+    assert(rooms.turnRemaining(host) == 60)
+    local original = guest.view
+    now = now + 13
+    assert(guest.socket:send(guest.hostPeer, "LANDED " .. key))
+    rooms.step(host)
+    rooms.step(guest)
+    assert(guest.view == original and rooms.turnRemaining(guest) == 47)
+    assert(rooms.play(guest, "play", guest.view["local"].cards[1].uid, 1))
+    pump(function() return guest.view.cups[1].visible end)
+    assert(rooms.turnRemaining(host) == 47 and rooms.turnRemaining(guest) == 47)
+    local uid = guest.view["local"].cards[2].uid
+    assert(rooms.play(guest, "play", guest.view["local"].cards[1].uid))
+    pump(function() return guest.view["local"].overflow end)
+    local cards = guest.view["local"].cards
+    assert(#cards == 9 and guest.view["local"].discardNeed == 2 and cards[2].uid == uid)
+    assert(cards[1].id == "cool" and cards[1].disabled:find("全桌禁用", 1, true))
+    assert(cards[7].id == "check" and cards[9].id == "check")
+    assert(rooms.turnRemaining(host) == 47 and rooms.turnRemaining(guest) == 47)
+    now = now + 46.99
+    rooms.step(host)
+    assert(rooms.turnRemaining(host) == 1 and host.view.active == 2)
+    now = 240
+    pump(function() return guest.view.active == 1 end)
+    assert(host.view.players[2].selected == 1 and not rooms.turnRemaining(host))
+    assert(#guest.view["local"].cards == 7 and not guest.view["local"].overflow)
+    assert(guest.view["local"].cards[2].uid == uid and guest.view["local"].cards[7].id == "check")
+    assert(not rooms.play(guest, "timeout"))
+    assert(guest.socket:send(guest.hostPeer, "LANDED " .. host.view.shuffleId))
+    assert(guest.socket:send(guest.hostPeer, "LANDED " .. key))
+    for _ = 1, 100 do rooms.step(host) end
+    assert(not rooms.turnRemaining(host))
+    -- Crossing a floating-point boundary used to round 60.000... up to 61.
+    now = 240.004
+    assert(rooms.cupsReady(host, host.view.shuffleId))
+    assert(rooms.turnRemaining(host) == 60)
+    pump(function() return rooms.turnRemaining(guest) == 60 end)
+    now = now + 60
+    assert(not rooms.play(host, "confirm-cups", 1))
+    pump(function() return guest.view.phase == "result" end)
+    assert(guest.view.performanceVersion and guest.view.resultVersion and not guest.view.resultRevealed)
+    assert(not rooms.turnRemaining(guest) and not rooms.turnRemaining(host))
+    assert(host.view.players[1].selected == 2 and guest.view.players[2].selected == 1)
+    os.clock = realClock
+    rooms.leave(guest)
+    rooms.leave(host)
+    print("LAN countdown: landing, resends, cards, deadlines, forced cups and result barrier verified.")
+end
+
+verifyTurnClock()

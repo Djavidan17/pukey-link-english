@@ -203,12 +203,44 @@ static int copy_room_code(lua_State *L) {
     return 1;
 }
 
+extern bool poll_steam_invite(HMODULE steam, char *out);
+
+static int poll_invite(lua_State *L) {
+    if (!load_steam() || !api.activeUser()) return 0;
+    char connect[256];
+    if (!poll_steam_invite(GetModuleHandleW(L"steam_api64.dll"), connect)) return 0;
+    lua_pushstring(L, connect);
+    return 1;
+}
+
+static int show_invite(lua_State *L) {
+    typedef void *(__cdecl *Friends)(void);
+    typedef bool (__cdecl *OverlayEnabled)(void *);
+    typedef void (__cdecl *InviteDialog)(void *, const char *);
+    size_t size;
+    const char *connect = luaL_checklstring(L, 1, &size);
+    if (size <= 14 || size >= 256 || strncmp(connect, "+phantom_join ", 14) ||
+        strspn(connect + 14, "0123456789abcdefABCDEF-") != size - 14) return 0;
+    HMODULE steam = GetModuleHandleW(L"steam_api64.dll");
+    if (!steam || !api.activeUser()) return 0;
+    Friends friends = (Friends)GetProcAddress(steam, "SteamAPI_SteamFriends_v018");
+    OverlayEnabled enabled = (OverlayEnabled)GetProcAddress(steam, "SteamAPI_ISteamUtils_IsOverlayEnabled");
+    InviteDialog invite = (InviteDialog)GetProcAddress(steam, "SteamAPI_ISteamFriends_ActivateGameOverlayInviteDialogConnectString");
+    void *instance = friends ? friends() : NULL;
+    void *utils = api.utils();
+    if (!instance || !enabled || !utils || !enabled(utils) || !invite) return 0;
+    invite(instance, connect);
+    lua_pushboolean(L, true);
+    return 1;
+}
+
 static int open_steam(lua_State *L) {
     if (!load_steam() || !api.activeUser() || !api.matchmaking() || !api.utils() || !api.networking()) return 0;
     static const luaL_Reg methods[] = {
         {"host", create_lobby}, {"join", join_lobby}, {"pollLobby", poll_lobby}, {"members", lobby_members},
         {"leave", leave_lobby}, {"joinable", set_joinable}, {"accept", accept_peer}, {"close", close_peer},
-        {"send", send_peer}, {"receive", receive_peer}, {"copyCode", copy_room_code}, {NULL, NULL}
+        {"send", send_peer}, {"receive", receive_peer}, {"copyCode", copy_room_code},
+        {"invite", show_invite}, {NULL, NULL}
     };
     lua_newtable(L);
     luaL_setfuncs(L, methods, 0);
@@ -216,6 +248,8 @@ static int open_steam(lua_State *L) {
 }
 
 void register_steam_transport(lua_State *L) {
+    lua_pushcfunction(L, poll_invite);
+    lua_setfield(L, -2, "pollSteamInvite");
     lua_pushcfunction(L, open_steam);
     lua_setfield(L, -2, "steamTransport");
     lua_pushcfunction(L, copy_room_code);

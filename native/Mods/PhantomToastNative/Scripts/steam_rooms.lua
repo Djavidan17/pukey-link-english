@@ -46,6 +46,11 @@ function steamRooms.create(api, clock)
         if self.lobby and self.mode == "host" then return api.joinable(self.lobby, open) end
     end
 
+    -- Only trust the sender identified by Steam. Slot numbers are reused.
+    function socket:identity(slot)
+        return self.peers[slot] and self.peers[slot].id
+    end
+
     local function closePeer(self, slot)
         local peer = self.peers[slot]
         if not peer then return end
@@ -134,7 +139,7 @@ function steamRooms.create(api, clock)
         for slot, peer in pairs(self.peers) do
             if not self.members[peer.id] then
                 closePeer(self, slot)
-                return "closed", slot
+                return "closed", slot, peer.id
             end
         end
         if not self.beat or now - self.beat >= heartbeat then

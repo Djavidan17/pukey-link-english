@@ -85,8 +85,8 @@ function meterStatuses(match, player, view) {
   if (actingRound && player.turn.need > 1) {
     add('cups', '多杯', '多杯饮用', '本轮需要选择 ' + player.turn.need + ' 杯。');
   }
-  for (const [key, short, name] of [['liver', '护肝', '恶魔之肝'], ['hangover', '恶醉', '恶醉']]) {
-    const effects = player.status.filter(effect => effect.name === name);
+  for (const [key, short, name] of [['liver', '护肝', '恶魔之肝'], ['hangover', '烂醉', '烂醉']]) {
+    const effects = match.effects(player).filter(effect => effect.name === name);
     if (!effects.length) continue;
     const amount = effects.reduce((sum, effect) => sum + effect.amount, 0);
     const nextExpiry = Math.min(...effects.map(effect => effect.turns));
@@ -146,6 +146,13 @@ globalThis.phantomMatch = {
     if (continueWhenReady()) updateResult(nativeMatch.last);
     return ++version;
   },
+  timeout(seat, revision) {
+    if (revision !== version) throw new Error('该行动已结束。');
+    const previousResult = nativeMatch.last;
+    nativeMatch.timeoutTurn(seat);
+    updateResult(previousResult);
+    return ++version;
+  },
   act(seat, revision, type, subject, target) {
     const player = nativeMatch.player(seat);
     if (!player || player.departed) throw new Error('该玩家已离开对局。');
@@ -175,7 +182,7 @@ globalThis.phantomMatch = {
     }
     const dice = type === 'roll' && nativeMatch.dice;
     const skill = type === 'play' && player?.hand.find((card) => card.uid === subject);
-    const cue = skill && { kind: skill.id, player: seat, uid: skill.uid, level: nativeMatch.cardLevel(player, skill.id).level,
+    const cue = skill && { kind: skill.id, player: seat, uid: skill.uid, level: skill.level ?? nativeMatch.cardLevel(player, skill.id).level,
       round: nativeMatch.round, roundKind: nativeMatch.kind };
     const knownBefore = skill?.id === 'check' && new Set(player.known);
     const previousResult = nativeMatch.last;
@@ -213,6 +220,7 @@ globalThis.phantomMatch = {
   view(seat) {
     const view = nativeMatch.view(seat);
     if (winnerDice() && !resultRevealed) view.phase = 'result';
+    if (view.shuffleId && nativeMatch.player(view.active).overflow) view.awaitingDiscard = true;
     const currentRound = view.round + ':' + view.kind;
     for (const player of view.players) {
       player.portrait = portraits[player.id];

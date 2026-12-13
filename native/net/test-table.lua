@@ -63,6 +63,7 @@ function methods:SetStyle(value) self.style = value end
 function methods:SetFocused(value) self.focused = value end
 function methods:IsHovered() return self.hovered == true end
 function methods:SetBrushFromTexture(value, matchSize) self.texture, self.matchSize = value, matchSize end
+function methods:SetBrushFromMaterial(value) self.material = value end
 function methods:SetPosition(value) self.position = value end
 function methods:SetSize(value) self.size = value end
 
@@ -113,17 +114,64 @@ nativeScreen.originalScene = true
 assert(nativeScreen.ruleRail.heading == originalHeading and nativeScreen.ruleRail.entries[1].bar == originalBar)
 assert(nativeScreen.ruleRail.entries[1].name == originalName and originalHeading.text == "梵诡")
 local belowFrame, aboveFrame = table.unpack(nativeScreen.drunkLayers)
+do
+    local copied, clicked = false, nativeScreen.clicked
+    nativeScreen.clicked = function(item) return item == nativeScreen.reconnectCopy end
+    module.reconnect(nativeScreen, "等待重连　2 号席 · 178 秒", true, function() copied = true; return true end)
+    assert(nativeScreen.reconnectText:IsVisible() and nativeScreen.reconnectCopy.display:IsVisible() and copied)
+    module.reconnect(nativeScreen, nil, false)
+    assert(not nativeScreen.reconnectText:IsVisible() and not nativeScreen.reconnectCopy.display:IsVisible())
+    module.reconnect(nativeScreen, "等待重连　3 号席 · 170 秒", false)
+    assert(nativeScreen.reconnectText:IsVisible() and not nativeScreen.reconnectCopy.display:IsVisible())
+    module.reconnect(nativeScreen, nil, false)
+    nativeScreen.clicked = clicked
+end
 assert(nativeScreen.drunkBoard.layer:GetParent() == belowFrame and nativeScreen.state:GetParent() == aboveFrame)
 assert(belowFrame.Slot.zOrder < nativeScreen.cardFrameSlot.zOrder and aboveFrame.Slot.zOrder > nativeScreen.cardFrameSlot.zOrder)
 assert(nativeScreen.cardFrame:GetParent() == nativeScreen.root and nativeScreen.leave.display:GetParent() == nativeScreen.root)
+do
+    local timer, finder = nativeScreen.timer, StaticFindObject
+    local x, y, w, h = timer.slot.position.X, timer.slot.position.Y, timer.slot.size.X, timer.slot.size.Y
+    assert(x > 1500 and y > 145 and x + w < 1780 and y + h < 935)
+    for _, control in ipairs({ nativeScreen.leave, nativeScreen.status, nativeScreen.reconnectCopy }) do
+        assert(x + w < control.x or control.x + control.width < x or y + h < control.y or control.y + control.height < y)
+    end
+    assert(timer.layer:GetParent() == nativeScreen.movieVote.display:GetParent() and not timer.layer:IsVisible())
+    StaticFindObject = function(path) if path:find("_Number_blackborder") then return path end end
+    module.turnTimer(nativeScreen, 60)
+    assert(timer.layer:IsVisible() and not timer.text:IsVisible() and timer.digits[1].cell.heightOverride == 73)
+    assert(timer.digits[1].key == "N2_6_Number_blackborder" and timer.digits[2].key == "N2_0_Number_blackborder")
+    assert(timer.digits[1].image.color.G > .8)
+    module.turnTimer(nativeScreen, 10)
+    assert(timer.digits[1].image.color.G < .2)
+    module.turnTimer(nativeScreen, 1)
+    assert(not timer.digits[2].cell:IsVisible())
+    StaticFindObject = finder
+    module.turnTimer(nativeScreen, 8)
+    assert(timer.text:IsVisible() and timer.text.text == "8")
+    module.turnTimer(nativeScreen, nil)
+    assert(not timer.layer:IsVisible())
+end
 nativeScreen.cardFrameReady = true
+local oldFinder = StaticFindObject
+function StaticFindObject(path)
+    if path:find("/EVENT_020/T_EVENT_020_00", 1, true) then return { name = path } end
+    return oldFinder(path)
+end
 module.setDrunkPresentation(nativeScreen, 0.4, 0.5)
+assert(nativeScreen.drunkIndex == 1 and nativeScreen.drunkFrames[1]:IsVisible())
+module.setDrunkPresentation(nativeScreen, 0.65, 0.5)
+assert(nativeScreen.drunkIndex == 2 and not nativeScreen.drunkFrames[1]:IsVisible())
+module.setDrunkPresentation(nativeScreen, 1.25, 0.5)
+assert(nativeScreen.drunkIndex == 3 and nativeScreen.drunkFrames[3]:IsVisible())
+StaticFindObject = oldFinder
 assert(belowFrame.translation.X ~= 0 and belowFrame.translation.X == aboveFrame.translation.X)
 assert(belowFrame.angle == aboveFrame.angle and belowFrame.shear.X == aboveFrame.shear.X)
 assert(belowFrame.opacity == 0.5 and aboveFrame.opacity == 0.5)
 assert(nativeScreen.cardFrame:IsVisible() and not nativeScreen.cardFrame.opacity and not nativeScreen.leave.display.opacity)
 assert(not nativeScreen.cardFrame.translation and not nativeScreen.leave.display.translation)
 module.setDrunkPresentation(nativeScreen, nil, 0.25)
+assert(not nativeScreen.drunkIndex and not nativeScreen.drunkFrames[3]:IsVisible())
 assert(belowFrame.translation.X == 0 and aboveFrame.shear.X == 0 and aboveFrame.opacity == 0.75)
 assert(nativeScreen.cardFrame:IsVisible())
 module.setDrunkPresentation(nativeScreen)
@@ -135,6 +183,44 @@ assert(not module.hit(nativeScreen.confirm, module.clickPoint(806, 425, 923, 520
     "The empty area below 对决 must not submit a selection")
 local normalRibbon, readyRibbon = {}, {}
 nativeScreen.confirm.idleTexture, nativeScreen.confirm.readyTexture = normalRibbon, readyRibbon
+do
+    local shuffle = require("glass_shuffle")
+    local function sample(tick, from, to, rank)
+        return shuffle.sample(tick / 24000, from, to, rank)
+    end
+    local x, h, b = sample(4000, -26, 26, 1)
+    assert(x == -26 and h == 0 and b < 1)
+    x, h, b = sample(8800, -26, 26, 1)
+    assert(x == 0 and h == 1 and b == 0)
+    x, h = sample(12800, 26, -26, 0)
+    assert(x == 3 and h == 1)
+    x, h = sample(16800, 26, -26, 0)
+    assert(x == -26 and h == 0)
+    x, h, b = sample(28000, -26, 26, 1)
+    assert(x == 26 and h == 0 and b == 1)
+    local sampleView = makeView(4, 1)
+    sampleView.shuffleId = "1:normal:1"
+    nativeScreen.glass = true
+    module.refresh(nativeScreen, sampleView, function() end, function() end)
+    assert(nativeScreen.shuffle and not nativeScreen.cups[1].run and not nativeScreen.cups[1].question.size:IsVisible())
+    local first = nativeScreen.shuffle
+    shuffle.update(nativeScreen, first.started + first.intro + 0.4)
+    assert(nativeScreen.cups[1].display.translation.Y < 0)
+    module.refresh(nativeScreen, sampleView, function() end, function() end)
+    assert(nativeScreen.shuffle == first)
+    shuffle.update(nativeScreen, first.started + first.intro + 1.2)
+    module.refresh(nativeScreen, sampleView, function() end, function() end)
+    assert(not nativeScreen.shuffle and nativeScreen.cups[1].run and nativeScreen.cups[1].question.size:IsVisible())
+    sampleView.active, sampleView.shuffleId = 2, "1:normal:2"
+    sampleView.cups[1].selectedBy = 1
+    sampleView.cups[2].slot, sampleView.cups[5].slot = 5, 2
+    module.refresh(nativeScreen, sampleView, function() end, function() end)
+    local turn = nativeScreen.shuffle
+    assert(turn and turn.intro == 0 and not turn.order[1] and turn.order[2].from == 2 and turn.order[2].to == 5)
+    shuffle.update(nativeScreen, turn.started + 2)
+    assert(not nativeScreen.shuffle and nativeScreen.cups[2].display.translation.X == 0)
+    nativeScreen.glass = nil
+end
 local nativeView = makeView(4, 1)
 nativeScreen.nativeMatEdge = { x = 940, y = 580 }
 nativeScreen.nativeCupPoints = { [1] = { x = 680, y = 470, height = 110, question = { x = 680, y = 390, height = 100 } } }
@@ -182,6 +268,64 @@ nativeScreen.cups[2].button.hovered = true
 module.tick(nativeScreen)
 assert(nativeScreen.inspection.text == "别西卜波本")
 nativeScreen.cups[2].button.hovered = false
+do
+    local finder = StaticFindObject
+    local texture = {}
+    StaticFindObject = function(path)
+        if path:find("T_CARD_I_02_Baddrunk_510_LEVEL1.T_CARD_I_02_Baddrunk_510_LEVEL1", 1, true) then return texture end
+        return finder(path)
+    end
+    checkView["local"].cards = { { uid = 32, id = "badDrunk", name = "烂醉", level = 0, target = "passive",
+        details = "每杯醉酒值 +1，剩余 2 回合。", disabled = "被动牌，无需使用。" } }
+    refreshCheckView()
+    local card = nativeScreen.cards[1]
+    assert(card.face.texture == texture and not card.run and card.display:IsVisible())
+    card.button.hovered = true
+    module.tick(nativeScreen)
+    assert(nativeScreen.cardInfo.title.text == "烂醉 Lv.1" and nativeScreen.cardInfo.detail.text:find("+1", 1, true))
+    assert(nativeScreen.cardInfo.gate.text:find("被动牌", 1, true))
+    card.button.hovered = false
+    checkView["local"].cards = {}
+    StaticFindObject = finder
+    refreshCheckView()
+    module.tick(nativeScreen)
+end
+do
+    for count = 2, 4 do
+        for own = 1, count do
+            local game = makeView(count, own)
+            local kiss = { uid = 31, id = "kiss", name = "呕吐之吻", target = "player", level = 3, disabled = "" }
+            game["local"].cards = {kiss}
+            nativeScreen.targetCard = kiss
+            local picked
+            module.refresh(nativeScreen, game, function(kind, uid, id)
+                assert(kind == "play" and uid == 31)
+                picked = id
+            end, function() end)
+            assert(#nativeScreen.targets == count - 1)
+            for index = 1, count do
+                local btn = nativeScreen.seats[index].target
+                if index == own then assert(not btn.run)
+                else
+                    assert(btn.x > 92 and btn.x + btn.width < 1828 and btn.height >= 56)
+                    assert(btn.y + btn.height < 375 or btn.x + btn.width < 520 or btn.x > 1400)
+                    btn.run()
+                    assert(picked == index)
+                end
+            end
+        end
+    end
+    nativeScreen.targetCard = nil
+    local full = makeView(4, 1)
+    for i=1,7 do full["local"].cards[i] = { uid=i, id="check", name="查验", level=0, target="glass", disabled="" } end
+    module.refresh(nativeScreen, full, function() end, function() end)
+    for i=1,7 do
+        local c = nativeScreen.cards[i]
+        local radians = math.abs(math.rad(c.angle))
+        assert(c.y + (c.height * (1 + math.cos(radians)) + c.width * math.sin(radians)) / 2 < 1080)
+    end
+    refreshCheckView()
+end
 local aimed = { uid = 12, name = "查验", target = "glass", level = 0 }
 nativeScreen.targetCard = aimed
 refreshCheckView()
@@ -485,6 +629,23 @@ assert(opponent.playedCards[1].artSlot.size.X == 76 * 0.9 and opponent.playedCar
 assert(opponent.playedCards[1].artSlot.zOrder < opponent.playedCards[2].artSlot.zOrder)
 assert(opponent.playedCards[1].hitSlot.position.X < opponent.playedCards[2].hitSlot.position.X)
 assert(not screen.seats[1].played:IsVisible())
+do
+    local seat = opponent.position
+    screen.headPoints = { [seat] = {x = 800, y = 388} }
+    module.syncTable(screen, shown)
+    assert(opponent.nameFit:IsVisible() and opponent.nameSlot.position.X + 172 == 800 and opponent.nameY == 340)
+    assert(opponent.played:IsVisible() and opponent.playedSlot.position.X == 921)
+    screen.headPoints[seat] = { x = 860, y = 240 }
+    module.syncTable(screen, shown)
+    assert(opponent.nameX == 860 and opponent.nameY == 192 and opponent.playedSlot.position.Y == 170)
+    screen.headPoints[seat].y = -12
+    module.syncTable(screen, shown)
+    assert(not opponent.nameFit:IsVisible() and not opponent.played:IsVisible())
+    screen.headPoints[seat].y = 400
+    module.syncTable(screen, shown)
+    assert(opponent.nameFit:IsVisible() and opponent.played:IsVisible() and not screen.seats[1].nameFit:IsVisible())
+    screen.headPoints = nil
+end
 shown.round = 2
 shown.players[2].meterStatuses = nil
 shown.players[2].played = nil
@@ -494,14 +655,8 @@ assert(not screen.seats[2].played:IsVisible())
 
 local originalAssets = StaticFindObject
 local bottleArt, rewardCard, originalSeparator, helpIcon = {}, {}, {}, {}
-local gradientArt, bubbleArt, bourbonArt = {}, {}, {}
+local bourbonArt = {}
 function StaticFindObject(path)
-    if path == "/Script/Engine.Default__KismetRenderingLibrary" then
-        return { ImportFileAsTexture2D = function(_, _, file)
-            if file == "fixture/meter-gradient.png" then return gradientArt end
-            if file == "fixture/meter-bubble.png" then return bubbleArt end
-        end }
-    end
     if path:find("T_BOTTLE_I_01_Water_030", 1, true) then return bottleArt end
     if path:find("T_GHOST_A_01_SpecialTrick_090_Menu_0001.", 1, true) then return greedSoulArt end
     if path:find("T_GHOST_A_01_SpecialTrick_110_Menu_0001.", 1, true) then return gluttonySoulArt end
@@ -515,7 +670,7 @@ local rewardView = makeView(2, 1)
 rewardView.kind = "normal"
 rewardView.offer = { { key = "water", name = "水", abv = -3, reward = "额外抽牌" } }
 local bounds = { x = 700, y = 200, width = 300, height = 140 }
-module.loadArt(nativeScreen, "fixture/")
+module.loadArt(nativeScreen)
 assert(nativeScreen.ruleRail.entries[1].icon.texture == helpIcon and nativeScreen.ruleRail.entries[1].icon:IsVisible())
 local lane1 = { x = 720, y = 200, width = 110, height = 140 }
 local lane2 = { x = 865, y = 188, width = 120, height = 152 }
@@ -527,11 +682,10 @@ rewardView.activeSouls = {
     { key = "mammotreau", name = "贪婪之魂Ⅴ", drink = "玛门君度", multiplier = 2 },
     { key = "beelzebourbon", name = "暴食之魂Ⅴ", drink = "别西卜波本", multiplier = 2 }
 }
-local fillArea = { x = 712, y = 283, width = 7, height = 52 }
 local meterFrame = { hit = bounds, lanes = {
     { area = lane1, soul = soul1, heading = "酒客 2", player = rewardView.players[2] },
     { area = lane2, soul = soul2, heading = "YOU", player = rewardView.players[1] }
-}, gauges = { { area = fillArea, own = false } } }
+} }
 local meterReading = { values = { [2] = 17 }, caps = { [2] = 41 } }
 os.clock = function() return 0 end
 module.paintBoard(nativeScreen, meterFrame, rewardView, meterReading)
@@ -564,13 +718,7 @@ assert(nativeLane.soul.slot.position.Y > lane1.y + lane1.height and ownLane.soul
 local boardSeparator = nativeScreen.drunkBoard.separators[1]
 assert(boardSeparator.widget:IsVisible() and boardSeparator.widget.texture == originalSeparator)
 assert(math.abs(boardSeparator.slot.position.X + boardSeparator.slot.size.X / 2 - 850) < 0.001)
-local frontFill = nativeScreen.drunkBoard.fills[1]
-assert(frontFill.widget:IsVisible() and frontFill.slot.position.Y == 283 and frontFill.slot.size.Y == 52)
-assert(frontFill.gradient.texture == gradientArt and frontFill.gradient:IsVisible() and not frontFill.fallback:IsVisible())
-local firstBubble = frontFill.bubbles[1]
-assert(firstBubble.widget.texture == bubbleArt and firstBubble.widget:IsVisible() and firstBubble.widget.opacity > 0)
-local firstY = firstBubble.slot.position.Y
-os.clock = function() return 0.25 end
+assert(not nativeScreen.drunkBoard.fills, "No screen-space fill should cover the 3D glass")
 local originalX, originalY = ownLane.visual.x, ownLane.visual.y
 meterReading.values[1] = 100
 lane2.x, lane2.y = lane2.x + 0.25, lane2.y - 0.25
@@ -578,7 +726,30 @@ lane1.width, lane1.height = lane1.width + 0.25, lane1.height + 0.25
 module.paintBoard(nativeScreen, meterFrame, rewardView, meterReading)
 assert(ownLane.visual.x == originalX and ownLane.visual.y == originalY and ownLane.visual.w == 110 and ownLane.visual.h == 140)
 assert(ownLane.current.text == "100")
-assert(firstBubble.slot.position.Y < firstY, "Bubbles must rise within the current liquid level")
+for _, count in ipairs({ 3, 4 }) do
+    local group = makeView(count, 1)
+    local frame = { hit = bounds, lanes = {} }
+    for index, player in ipairs(group.players) do
+        frame.lanes[index] = { player = player, heading = "测试玩家 " .. index,
+            area = { x = 480 + index * 140, y = 200, width = 98 + index, height = 184 + index } }
+    end
+    for _, value in ipairs({ 9, 10, 99, 100, 0 }) do
+        meterReading.values[1] = value
+        meterReading.caps[1] = value + 1
+        frame.lanes[1].heading = value == 9 and "YOU" or "长昵称不应改变数字大小"
+        module.paintBoard(nativeScreen, frame, group, meterReading)
+        for index, part in ipairs(nativeScreen.drunkBoard.separators) do
+            assert(part.widget:IsVisible() == (index == count / 2), "Dividers must not cover glass tubes")
+        end
+        for index = 1, count do
+            local lane = nativeScreen.drunkBoard.lanes[index]
+            assert(lane.visual.w == 99 and lane.visual.h == 185)
+            assert(lane.size.widthOverride == 194 and lane.size.heightOverride == 240)
+        end
+        assert(nativeLane.current.text == tostring(value) and nativeLane.limit.text == tostring(value+1))
+    end
+end
+module.paintBoard(nativeScreen, meterFrame, rewardView, meterReading)
 os.clock = time
 local boardInfo = nativeScreen.drinkInfo
 nativeScreen.drunkBoard.hit.hovered = true
@@ -605,7 +776,6 @@ nativeScreen.pointer = { x = soul1.x + 1, y = soul1.y + 1 }
 module.paintBoard(nativeScreen, meterFrame, rewardView, meterReading)
 assert(boardInfo.panel:IsVisible())
 module.paintBoard(nativeScreen, { hit = bounds, lanes = {}, menu = bounds }, rewardView, {})
-assert(not frontFill.widget:IsVisible())
 assert(not nativeLane.soul.widget:IsVisible() and not ownLane.soul.widget:IsVisible())
 assert(not boardInfo.panel:IsVisible() and module.boardHovered(nativeScreen))
 nativeScreen.pointer, nativeScreen.drunkBoard.hit.hovered = nil, false
@@ -628,6 +798,37 @@ assert(drinkInfo.slot.position.X + drinkInfo.slot.size.X < rightMenu.x)
 menu.hit.hovered = false
 module.paintBoard(screen, { hit = bounds, lanes = {}, menu = bounds }, rewardView, {})
 assert(not drinkInfo.panel:IsVisible(), "Moving off a bottle hides the original-style drink detail")
+
+do
+    local faces = { front = create(), back = create() }
+    local board = screen.drunkBoard
+    local list = rewardView.offer
+    for _, count in ipairs({ 3, 5, 7 }) do
+        local menuArea = { x = 50, y = 100, width = ({[3]=547,[5]=1084,[7]=1388})[count], height = 662 }
+        local world = { faces = faces, hit = bounds, lanes = meterFrame.lanes, menu = menuArea }
+        rewardView.offer = {}
+        for i = 1, count do rewardView.offer[i] = {key = i % 2 == 1 and "water" or "beelzebourbon"} end
+        module.paintBoard(screen, world, rewardView, meterReading)
+        assert(board.lanes[1].visual.widget.parent == faces.front)
+        local size = board.bottles[1].art.w
+        for i = 1, count do
+            local item = board.bottles[i]
+            local art = item.art
+            assert(art.widget.parent == faces.back and art.widget:IsVisible() and not item.hit:IsVisible())
+            assert(art.w == size and art.h == size)
+            local scale = size / 1500
+            local top = i % 2 == 1 and 732 or 412
+            assert(art.x + 616*scale > menuArea.x and art.x + 884*scale < menuArea.x + menuArea.width)
+            assert(art.y + top*scale > menuArea.y and art.y + 1484*scale < menuArea.y + menuArea.height)
+        end
+        world.projectBottle = function() return {x = 800, y = 241, width = 40, height = 65} end
+        module.paintBoard(screen, world, rewardView, meterReading)
+        assert(menu.hit:IsVisible() and menu.hitSlot.position.X == 800 and menu.hitSlot.size.Y == 65)
+    end
+    rewardView.offer = list
+    module.paintBoard(screen, { hit = bounds, lanes = {}, menu = bounds }, rewardView, {})
+    assert(menu.art.widget.parent == board.layer)
+end
 
 rewardView.phase, rewardView.resultRevealed = "result", false
 rewardView["local"].rewards = { bottles = { "beelzebourbon" },
@@ -688,8 +889,14 @@ assert(not result.panel:IsVisible())
 StaticFindObject = originalAssets
 
 local effectTexture = { Blueprint_GetSizeX = function() return 500 end, Blueprint_GetSizeY = function() return 700 end }
+local effectFrameReads = 0
 local effect = { GetTotalDuration = function() return 1 end,
-    GetSpriteAtTime = function() return { BakedSourceTexture = effectTexture } end }
+    GetNumFrames = function() return 3 end,
+    GetKeyFrameIndexAtTime = function() return 0 end,
+    GetSpriteAtFrame = function()
+        effectFrameReads = effectFrameReads + 1
+        return { BakedSourceTexture = effectTexture }
+    end }
 local normalAssets = StaticFindObject
 function StaticFindObject(path)
     if path:find("PF_TRICKEFFECT_FIRE_A", 1, true) or path:find("PF_TRICKEFFECT_HAMMER_A", 1, true) then return effect end
@@ -699,6 +906,7 @@ module.playCupEffect(screen, { kind = "check", cups = { 2 } }, { [2] = { x = 840
 module.tick(screen)
 assert(not screen.cupEffects[1].art:IsVisible() and screen.cupEffects[2].art:IsVisible())
 assert(screen.cupEffects[2].art.texture == effectTexture)
+assert(effectFrameReads == 1 and screen.cupEffectAssets.children[1].texture == effectTexture)
 local clock = os.clock
 os.clock = function() return clock() + 2 end
 module.tick(screen)
@@ -713,7 +921,41 @@ assert(module.updateCupEffects(screen, layer.start + 0.5, { [2] = { x = 800, y =
 assert(layer.art:IsVisible() and layer.x == 800 and layer.y == 490)
 assert(layer.slot.size.X == 200 and layer.slot.size.Y == 150)
 assert(not module.updateCupEffects(screen, layer.ends) and not layer.art:IsVisible())
+assert(effectFrameReads == 2, "Read each effect frame only once before playback")
 StaticFindObject = normalAssets
+
+do
+    local texture = { Blueprint_GetSizeX = function() return 225 end, Blueprint_GetSizeY = function() return 400 end }
+    local assetLookup = StaticFindObject
+    StaticFindObject = function(path)
+        if path:find("T_CARD_I_00_Check_010_LEVEL1", 1, true) then return texture end
+        return assetLookup(path)
+    end
+    function FName(name) return name end
+    local function material()
+        return { SetTextureParameterValue = function(self, _, value) self.texture = value end }
+    end
+    local idle, use = material(), material()
+    local cards = module.attach(create(), create(), { NavText = {} }, create, createButton,
+        function(value) return value ~= nil end, function() return false end, function() end, {
+            cardMaterial = function(_, active) return active and use or idle end,
+            cardVisual = function()
+                local image = create()
+                return { widget = image, image = image }
+            end
+        })
+    local view = makeView(2, 1)
+    view["local"].cards[1] = { id = "check", uid = 1, name = "查验", level = 0 }
+    module.refresh(cards, view, function() end, function() end)
+    local card = cards.cards[1]
+    local playing = assert(module.beginCardUse(cards, { uid = 1, player = 1 }, 1, 0))
+    assert(card.face.image.material == use)
+    assert(card.display.children[3].material == idle and not card.display.children[3]:IsVisible())
+    assert(card.display.children[4].material == use and not card.display.children[4]:IsVisible())
+    assert(not module.tickCardUse(playing, 1) and card.face.image.material == idle)
+    assert(module.beginCardUse(cards, { uid = 1, player = 1 }, 1, 2) and #card.display.children == 4)
+    StaticFindObject = assetLookup
+end
 
 shown.offer = { { key = 'water', name = 'Water', abv = -3 }, { key = 'water', name = 'Water', abv = -3 },
     { key = 'hellquila', name = 'Hellquila', abv = 5 } }
@@ -896,8 +1138,12 @@ assert(overlay.ruleReveal.native and overlay.ruleReveal.accept.run)
 assert(overlay.ruleReveal.accept.button.style == originalButtonStyle)
 assert(displayed[1].name == "酒后水" and displayed[2].description == "出牌门槛提高20。")
 overlay.ruleReveal.accept.run()
+assert(not overlay.ruleReveal.panel:IsVisible() and not overlay.ruleReveal.accept.run)
 announce()
 assert(not overlay.ruleReveal.panel:IsVisible() and overlay.cups[1].run)
+announcement.round = announcement.round + 1
+announce()
+assert(overlay.ruleReveal.frames[10] == frame and not frame:IsVisible())
 os.clock = time
 
 local allowedTexture = {}
@@ -908,7 +1154,7 @@ announcement.round = announcement.round + 1
 announcement.rules = { { key = "limit", name = "限制", description = "本轮只允许使用一种随机酒诡。" } }
 announcement["local"].limitedCard = {
     id = "bell", name = "错乱之钟", level = 1, required = 22, description = "判定后手并多罚一杯。",
-    details = "命中概率 70%。"
+    details = "命中概率 40%。"
 }
 announce()
 assert(not overlay.ruleRail.limited.display:IsVisible(), "The rule announcement covers the restriction card")
@@ -920,7 +1166,22 @@ assert(limited.placement.position.Y > 187 + 67 and limited.height < 112)
 overlay.pointer = { x = limited.x + 5, y = limited.y + 5 }
 module.tick(overlay)
 assert(overlay.cardInfo.panel:IsVisible() and overlay.cardInfo.title.text == "错乱之钟 Lv.2")
-assert(overlay.cardInfo.detail.text:find("70%%") and overlay.cardInfo.gate.text == "醉酒度要求 22")
+assert(overlay.cardInfo.detail.text:find("40%%") and overlay.cardInfo.gate.text == "醉酒度要求 22")
+assert(not limited.banMark:IsVisible())
+announcement.round = announcement.round + 1
+announcement.rules = { { key = "ban", name = "禁止", description = "本轮全桌禁止使用「错乱之钟」。" } }
+local banned = {}
+for k, v in pairs(announcement["local"].limitedCard) do banned[k] = v end
+banned.disabled = "本轮全桌禁用该酒诡。"
+announcement["local"].limitedCard, announcement["local"].bannedCard = nil, banned
+announce()
+assert(not limited.display:IsVisible())
+overlay.ruleReveal.accept.run()
+announce()
+module.tick(overlay)
+assert(limited.display:IsVisible() and limited.banMark:IsVisible() and limited.image.texture == allowedTexture)
+assert(overlay.cardInfo.panel:IsVisible() and overlay.cardInfo.gate.text:find("全桌禁用",1,true))
+assert(require("fam_animations").ruleVoice(announcement.rules, 1) == "Voice/BATTLE_F-TRICK_NG_000")
 overlay.pointer = nil
 module.tick(overlay)
 assert(not overlay.cardInfo.panel:IsVisible())

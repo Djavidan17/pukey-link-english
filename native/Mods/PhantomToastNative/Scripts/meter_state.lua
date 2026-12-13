@@ -23,7 +23,7 @@ function meter.seats(view)
     for _, role in ipairs(displayOrder) do
         local player = byRole[role]
         if player then
-            ordered[#ordered + 1] = { player = player,
+            ordered[#ordered + 1] = { player = player, own = player.id == view.selfId,
                 heading = player.id == view.selfId and "YOU" or (player.name or ("酒客 " .. player.id)) }
         end
     end

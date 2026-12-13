@@ -1,4 +1,6 @@
 local original = {}
+local characters = require("character_animations")
+local famArt = require("fam_animations")
 local seatLayout = require("seat_layout")
 local worldTable = require("world_table")
 local worldMeter = require("world_meter")
@@ -8,7 +10,6 @@ local barMap = "/Game/Bacchus/Maps/Sandbox/MainGame/LV_Sandbox_MainGame"
 local titleMap = "/Game/Bacchus/Maps/Boot"
 local farModePath = "/Script/Bacchus.EBCS_MainGameCameraMode"
 local cameraFunction = "/Script/Bacchus.BCS_MainGameSubsystem:GetCameraMode"
-local idlePath = "/Game/Bacchus/Art/Character/Fam/Animation/PF_FAM_STANDBY_A_TYPEC_02/PF_FAM_STANDBY_A_TYPEC_02_"
 local guideClass = "/Game/Bacchus/Art/UI/MainGame/SelectGlass/WB_MainGame_SelectGlassGuide.WB_MainGame_SelectGlassGuide_C"
 local choiceClass = "/Game/Bacchus/Art/UI/Choice/WB_ChoiseSimpleButton.WB_ChoiseSimpleButton_C"
 local cardClass = "/Game/Bacchus/Art/UI/MainGame/BeforeStart/WB_MainGame_SkillCard.WB_MainGame_SkillCard_C"
@@ -27,14 +28,6 @@ local resultOkClass = "/Game/Bacchus/Art/UI/GameOver/WB_LevelUpOk.WB_LevelUpOk_C
 local playerAnimationClass = "/Game/Bacchus/Art/UI/PlayerAnimation/WB_PlayerAnimation.WB_PlayerAnimation_C"
 local drunkEffectClass = "/Game/Bacchus/Gameplay/MainGame/Other/BP_DrunkEffectPostProcess.BP_DrunkEffectPostProcess_C"
 local blackoutColor = { R = 0, G = 0, B = 0, A = 1 }
-local battleIdle = "/Game/Bacchus/Movie/Fam/STANDBY_A_TYPEA_20261014/T_FAM_STANDBY_A_TYPEA_01/T_FAM_STANDBY_A_TYPEA_01"
-local famMovies = {
-    cheer = "T_FAM_CHEERS_A_TYPEA",
-    drink = "T_FAM_DRINK_A_TYPEA_01",
-    strong = "T_FAM_DRINK_A_TYPEA_02",
-    overkill = "T_FAM_PUKE_A_06"
-}
-local famPuke = "/Game/Bacchus/Art/Character/Fam/Animation/PF_FAM_PUKE_A_02/PF_FAM_PUKE_A_02_"
 local seatMedia = {
     far = { path = "/Game/Bacchus/Art/UI/Boot/", name = "Boot_Fam" },
     left = { path = "/Game/Bacchus/Art/UI/Comic/", name = "Comic_Movie" },
@@ -221,6 +214,18 @@ function original.duelHandLayout(controller, valid)
     }
 end
 
+function original.glassQuestion(controller, valid)
+    local library = StaticFindObject("/Script/Engine.Default__KismetMaterialLibrary")
+    local base = readAsset("/Game/Bacchus/Art/Shared/BaseMaterial/BaseM_T2DArrayAnimation", valid)
+    local digits = readAsset("/Game/Bacchus/Art/UI/Common/Number/T2DA_Number", valid)
+    local material = library:CreateDynamicMaterialInstance(controller, base, FName("None"), 0)
+    if not valid(material) then error("Glass question material unavailable") end
+    material:SetTextureParameterValue(FName("TextureArray"), digits)
+    material:SetScalarParameterValue(FName("UseChromaKey"), 0)
+    material:SetScalarParameterValue(FName("Index"), 10)
+    return material
+end
+
 function original.glassLabel(controller, valid)
     local template = createWidget(controller, loadObject(glassLabelClass, valid), valid)
     if not valid(template) or not valid(template.LabelText) then error("Original glass label unavailable") end
@@ -349,7 +354,17 @@ function original.scoreVisual(controller, valid)
     layout:SetRenderOpacity(1)
     layout:SetVisibility(3)
     for _, part in ipairs({ current, limit, heading }) do part:SetVisibility(3) end
-    return { layout = layout, current = current, limit = limit, heading = heading }
+    local line
+    for _, child in pairs(named) do
+        if child:IsA("/Script/UMG.Image") then
+            line = child
+            line:SetVisibility(3)
+            line:SetRenderOpacity(1)
+            line:SetColorAndOpacity({ R = 1, G = 1, B = 1, A = 1 })
+            break
+        end
+    end
+    return { layout = layout, current = current, limit = limit, heading = heading, line = line }
 end
 
 function original.resultRow(controller, valid)
@@ -421,6 +436,7 @@ function original.startDrunkPlayback(scene, view, now)
     if not drunk then return end
     scene.drunkPlayback = { since = now, stage = "lead-in", swayAt = selfDrunk and now or nil }
     if not selfDrunk then return "有玩家醉倒了" end
+    pcall(playSound, scene.controller, "PlayerVomit", scene.valid)
 
     local ok, reason = pcall(function()
         local class = loadObject(drunkEffectClass, scene.valid)
@@ -456,7 +472,7 @@ function original.tickDrunkPlayback(scene, now)
     if not playback then return false end
     local elapsed = now - playback.since
     local fadeOut, fadeIn = 0.55, 0.65
-    if playback.stage == "lead-in" and elapsed >= 0.9 then
+    if playback.stage == "lead-in" and elapsed >= (playback.swayAt and 1.45 or 0.9) then
         playback.stage, playback.since = "blackout", now
         playback.fading = cameraFade(scene, 0, 1, fadeOut, true)
         pcall(playSound, scene.controller, "Blackout", scene.valid)
@@ -568,8 +584,10 @@ end
 
 function original.startTrick(controller, cue, valid)
     local media = trickMedia[cue.kind]
-    if not media then return nil end
-    local source = readAsset("/Game/Bacchus/Movie/Player/T_PLAYER_" .. media, valid)
+    local path = media and "/Game/Bacchus/Movie/Player/T_PLAYER_" .. media
+    if cue.kind == "ruleFallback" then path = famArt.movies.T01 end
+    if not path then return nil end
+    local source = readAsset(path, valid)
     local widget = createWidget(controller, loadObject(trickMovieClass, valid), valid)
     if not valid(widget) then error("Original trick movie widget unavailable") end
     local player = readAsset("/Game/Bacchus/Art/UI/MainGame/RunSkill/MP_MainGame_Runskill", valid)
@@ -777,7 +795,7 @@ local function widenPartyCamera(scene)
     scene.log(("Party camera pullback requested: %.1f (was %.1f from Fam)"):format(pull, distance))
 end
 
-local function attachIdle(scene, src, flipbook, pose)
+local function attachLayer(scene, src, flipbook, pose)
     local point, rotation, scale = seatLayout.place(pose,
         src:K2_GetComponentLocation(), src:K2_GetComponentRotation(), src:K2_GetComponentScale())
     local actor = scene.world:SpawnActor(scene.flipbookClass, point, rotation)
@@ -788,25 +806,11 @@ local function attachIdle(scene, src, flipbook, pose)
     actor:SetActorScale3D(scale)
     local material = src:GetMaterial(0)
     if scene.valid(material) then component:SetMaterial(0, material) end
-    component:SetFlipbook(flipbook)
-    component:SetLooping(true)
-    component:PlayFromStart()
-    return component
-end
-
-local function setPortraitLayer(scene, component, visible)
-    if not scene.valid(component) then return end
-    local address = component:GetAddress()
-    local hidden = scene.portraitHidden[address]
-    if visible then
-        if hidden then
-            component:SetVisibility(hidden.visible, false)
-            scene.portraitHidden[address] = nil
-        end
-    else
-        if not hidden then scene.portraitHidden[address] = { component = component, visible = component:IsVisible() } end
-        component:SetVisibility(false, false)
+    if flipbook then
+        component:SetFlipbook(flipbook)
+        component:SetLooping(false)
     end
+    return component
 end
 
 function original.setPortraits(scene, activePortraits, famSeats)
@@ -817,8 +821,22 @@ function original.setPortraits(scene, activePortraits, famSeats)
         for _, seat in pairs(famSeats) do scene.famSeats[seat] = true end
     end
     local farAction = scene.seatActions.far
+    if scene.farLayers then
+        for _, component in ipairs(scene.farLayers) do
+            if scene.valid(component) then component:SetVisibility(farAction ~= nil and farAction.flipbooks ~= nil, false) end
+        end
+    end
+    for seat, plane in pairs(scene.portraitPlanes or {}) do
+        local action = scene.seatActions[seat]
+        local idle = scene.sideIdle[seat]
+        local hidden = (action and action.movieVisible or idle and idle.visible) == true
+        if hidden ~= (plane.hidden == true) and scene.valid(plane.actor) then
+            plane.actor:SetActorHiddenInGame(hidden)
+            plane.hidden = hidden
+        end
+    end
     if activePortraits.far or (scene.party and scene.famSeats and not scene.famSeats.far) or
-        (farAction and farAction.movieVisible) then
+        (farAction and (farAction.movieVisible or farAction.flipbooks)) or (scene.sideIdle.far and scene.sideIdle.far.visible) then
         if not scene.famPortrait then scene.famPortrait = { hidden = scene.fam.bHidden == true } end
         scene.fam:SetActorHiddenInGame(true)
     elseif scene.famPortrait then
@@ -827,10 +845,10 @@ function original.setPortraits(scene, activePortraits, famSeats)
     end
     for seat, pair in pairs(scene.sideLayers or {}) do
         local action = scene.seatActions[seat]
-        local idle = scene.sideIdle[seat]
-        local visible = (not scene.famSeats or scene.famSeats[seat]) and not activePortraits[seat] and
-            not (action and action.movieVisible) and not (idle and idle.visible)
-        for _, component in ipairs(pair) do setPortraitLayer(scene, component, visible) end
+        local visible = action and action.flipbooks and not activePortraits[seat]
+        for _, component in ipairs(pair) do
+            if scene.valid(component) then component:SetVisibility(visible == true, false) end
+        end
     end
 end
 
@@ -857,6 +875,9 @@ local function makeSeatMovie(scene, seat)
     brush:SetScalarParameterValue(FName("UseMouthOverlay"), 0)
     brush:SetTextureParameterValue(FName("Texture00"), texture)
     local movie = { actor = actor, player = player, looping = player:IsLooping(), autoPlay = player.PlayOnOpen }
+    -- The artwork has transparent padding above the hair. Use the visible
+    -- crown on the placed plane, independent of the current animation frame.
+    movie.head = { X = point.X, Y = point.Y, Z = point.Z + 69 }
     scene.seatMovies[seat] = movie
     return movie
 end
@@ -875,60 +896,125 @@ local function stopSideIdle(scene, seat)
     scene.sideIdle[seat] = nil
 end
 
+local seatOrder = { "far", "left", "right" }
+
+local function openClip(scene, movie, profile, key, code, loop)
+    local player = movie.player
+    player.PlayOnOpen = true
+    player:SetLooping(loop)
+    local function source(path) return readAsset(path, scene.valid) end
+    local opened
+    if profile then opened = characters.open(player, profile, key, source)
+    else opened = player:OpenSource(source(assert(famArt.movies[code]))) end
+    if not opened then error("Could not open " .. (code or key)) end
+end
+
 local function syncSideIdle(scene)
     if not scene.famSeats then return end
-    for seat in pairs(scene.sideLayers or {}) do
-        if not scene.famSeats[seat] or scene.seatActions[seat] then stopSideIdle(scene, seat)
-        else
-            local idle = scene.sideIdle[seat]
-            if not idle then
-                idle = {}
-                scene.sideIdle[seat] = idle
-                local ok, reason = pcall(function()
-                    local source = readAsset(battleIdle, scene.valid)
-                    idle.movie = scene.seatMovies[seat] or makeSeatMovie(scene, seat)
-                    idle.movie.player.PlayOnOpen = true
-                    idle.movie.player:SetLooping(true)
-                    if not idle.movie.player:OpenSource(source) then error("Could not open the original battle idle") end
-                end)
-                if not ok then
-                    if idle.movie then closeMovie(idle.movie); idle.movie = nil end
-                    scene.log("Original Fam battle idle unavailable at " .. seat .. ": " .. tostring(reason))
-                end
-            elseif idle.movie and not idle.visible and idle.movie.player:IsPlaying() then
-                idle.visible = true
-                idle.movie.actor:SetActorHiddenInGame(false)
-                scene.log("Original Fam battle idle playing at " .. seat)
+    for _, seat in ipairs(seatOrder) do
+        local member = scene.members and scene.members[seat]
+        local eliminated = member and member.eliminated
+        local profile = member and member.profile
+        local key = eliminated and "eliminated" or "idle"
+        local code
+        if not profile then
+            if eliminated then code = "I25"
+            elseif member and member.fam then code = famArt.select("Idle", member.ctx)
+            elseif not scene.members and scene.famSeats[seat] then code = "I01" end
+        end
+        local path = profile and profile.clips[key] or famArt.movies[code]
+        local idle = scene.sideIdle[seat]
+        if idle and (idle.path ~= path or idle.profile ~= profile) then
+            stopSideIdle(scene, seat)
+            idle = nil
+        end
+        if not path or scene.seatActions[seat] then stopSideIdle(scene, seat)
+        elseif not idle then
+            idle = { path = path, profile = profile }
+            scene.sideIdle[seat] = idle
+            local ok, reason = pcall(function()
+                idle.movie = scene.seatMovies[seat] or makeSeatMovie(scene, seat)
+                openClip(scene, idle.movie, profile, key, code, true)
+            end)
+            if not ok then
+                if idle.movie then closeMovie(idle.movie); idle.movie = nil end
+                scene.log("Seat idle unavailable at " .. seat .. ": " .. tostring(reason))
             end
+        elseif idle.movie and not idle.visible and idle.movie.player:IsPlaying() then
+            idle.movie.player:SetLooping(true)
+            idle.visible = true
+            idle.movie.actor:SetActorHiddenInGame(false)
+            scene.log((code == "I25" and "Eliminated I25 loop playing at " or
+                "Seat idle " .. (code or profile.id .. "/" .. key) .. " playing at ") .. seat)
         end
     end
 end
 
-local function playSeatClip(scene, seat, action, clip, now)
+local function stopVoice(scene)
+    local component = scene.famAudio
+    scene.famAudio = nil
+    if scene.valid(component) then pcall(function() component:Stop() end) end
+end
+
+-- One voice across the table. Multiple players may reach the same cup at different times.
+local function playVoice(scene, sound, group)
+    if not sound or scene.heard[group] then return end
+    scene.heard[group] = true
+    local ok, reason = pcall(function()
+        local voice = readAsset("/Game/Bacchus/Audio/" .. sound, scene.valid)
+        local statics = StaticFindObject("/Script/Engine.Default__GameplayStatics")
+        stopVoice(scene)
+        local component = statics:SpawnSound2D(scene.controller, voice, 1, 1, 0, nil, false, true)
+        if not scene.valid(component) then error("No audio component") end
+        scene.famAudio = component
+        scene.log("Fam audio " .. group .. " · " .. sound)
+    end)
+    if not ok then scene.log("Fam audio unavailable: " .. tostring(reason)) end
+end
+
+-- The level actor keeps its own Movie plane active. Hide the whole actor while
+-- rendering a paired flipbook instead of changing Paper2D layers underneath it.
+local function flipbookPair(scene, seat, back, front)
+    if seat ~= "far" then return scene.sideLayers[seat] end
+    if not scene.farLayers then
+        scene.flipbookClass = scene.flipbookClass or StaticFindObject("/Script/Paper2D.PaperFlipbookActor")
+        if not scene.valid(scene.flipbookClass) then error("Paper2D unavailable") end
+        local rear = attachLayer(scene, scene.fam.PaperFlipbook_Back, back)
+        rear:SetVisibility(false, false)
+        local face = attachLayer(scene, scene.fam.PaperFlipbook_Front, front)
+        face:SetVisibility(false, false)
+        scene.farLayers = { rear, face }
+    end
+    return scene.farLayers
+end
+
+local function playSeatClip(scene, action, take, now)
+    local seat, code = action.seat, take.code
     stopSideIdle(scene, seat)
+    action.clip, action.take = take.key, take
     action.started, action.observed, action.paused = now, nil, nil
-    if clip == "puke" then
-        local back, front = readAsset(famPuke .. "BACK", scene.valid), readAsset(famPuke .. "FRONT", scene.valid)
-        local pair = scene.sideLayers and scene.sideLayers[seat] or
-            { scene.fam.PaperFlipbook_Back, scene.fam.PaperFlipbook_Front }
+    local prefix = famArt.layers[code]
+    if prefix then
+        local back, front = readAsset(prefix .. "BACK", scene.valid), readAsset(prefix .. "FRONT", scene.valid)
+        local pair = flipbookPair(scene, seat, back, front)
         local duration = math.max(back:GetTotalDuration(), front:GetTotalDuration())
-        action.flipbooks = { components = pair, idle = { pair[1]:GetFlipbook(), pair[2]:GetFlipbook() },
-            untilTime = now + duration }
+        original.setPortraits(scene, scene.activePortraits or {})
+        action.flipbooks = { components = pair, untilTime = now + duration }
         for index, flipbook in ipairs({ back, front }) do
             local component = pair[index]
+            component:SetVisibility(true, false)
             component:SetFlipbook(flipbook)
             component:SetLooping(false)
             component:PlayFromStart()
         end
+        action.observed = now
+        original.setPortraits(scene, scene.activePortraits or {})
     else
-        local source = readAsset("/Game/Bacchus/Movie/Fam/" .. famMovies[clip], scene.valid)
         local movie = scene.seatMovies[seat] or makeSeatMovie(scene, seat)
         action.movie = movie
-        movie.player.PlayOnOpen = true
-        movie.player:SetLooping(false)
-        if not movie.player:OpenSource(source) then error("Could not open " .. famMovies[clip]) end
+        openClip(scene, movie, action.profile, take.key, code, false)
     end
-    scene.log(("Original Fam seat %s: %s"):format(seat, clip))
+    scene.log(("Seat %s: %s · %s"):format(seat, take.key, code or action.profile.id))
 end
 
 local function endSeatClip(scene, action)
@@ -938,10 +1024,8 @@ local function endSeatClip(scene, action)
     end
     if action.flipbooks then
         for index, component in ipairs(action.flipbooks.components) do
-            if scene.valid(component) and scene.valid(action.flipbooks.idle[index]) then
-                component:SetFlipbook(action.flipbooks.idle[index])
-                component:SetLooping(true)
-                component:PlayFromStart()
+            if scene.valid(component) then
+                component:SetVisibility(false, false)
             end
         end
         action.flipbooks = nil
@@ -949,65 +1033,159 @@ local function endSeatClip(scene, action)
 end
 
 local function clearSeatActions(scene)
+    stopVoice(scene)
     for _, action in pairs(scene.seatActions) do endSeatClip(scene, action) end
-    scene.seatActions = {}
+    scene.seatActions, scene.heard = {}, {}
 end
 
 local function updateSeatClip(scene, action, now)
-    if action.flipbooks and now < action.flipbooks.untilTime then return true end
     local movie = action.movie
-    if not movie then return false end
-    if movie.player:IsPlaying() then
-        action.observed = action.observed or now
-        action.paused = nil
-        if not action.movieVisible and now - action.observed >= 0.08 then
-            action.movieVisible = true
-            movie.actor:SetActorHiddenInGame(false)
-            original.setPortraits(scene, scene.activePortraits or {})
-            scene.log("Original Fam movie rendered at seat " .. action.seat)
-        end
-    elseif action.observed then action.paused = action.paused or now end
-    return now - action.started < (action.observed and 25 or 4) and
+    if movie then
+        if movie.player:IsPlaying() then
+            action.observed = action.observed or now
+            action.paused = nil
+            if not action.movieVisible and now - action.observed >= 0.08 then
+                action.movieVisible = true
+                movie.actor:SetActorHiddenInGame(false)
+                original.setPortraits(scene, scene.activePortraits or {})
+                scene.log("Seat movie rendered at " .. action.seat .. ": " .. action.clip)
+            end
+        elseif action.observed then action.paused = action.paused or now end
+    end
+    local take = action.take
+    if take and take.sound and (action.movieVisible or action.flipbooks) and not action.paused and
+        now - action.observed >= take.delay then
+        playVoice(scene, take.sound, take.group)
+        take.sound = nil
+    end
+    if action.flipbooks then return now < action.flipbooks.untilTime end
+    return movie and now - action.started < (action.observed and 25 or 4) and
         (not action.paused or now - action.paused < 0.25)
 end
 
-function original.updateSeatActions(scene, view, famSeats, now)
-    local result = (view.phase == "result" or view.phase == "ended") and view.last
-    if not result then
-        if next(scene.seatActions) then clearSeatActions(scene) end
-        return false
+local function addTake(action, key, event, ctx, group, cup)
+    local take = { key = key, group = group or key }
+    if not action.profile then
+        take.code = assert(famArt.select(event, ctx), event)
+        if action.fam then take.sound, take.delay = famArt.sound(event, take.code, ctx, cup) end
     end
-    local key = result.kind .. ":" .. result.round
-    if scene.seatResult ~= key then
-        clearSeatActions(scene)
-        scene.seatResult = key
-        for _, entry in ipairs(result.entries) do
-            local seat = famSeats[entry.id]
-            if seat then
-                local clips = {}
-                if entry.animationCups > 0 then
-                    clips[1] = "cheer"
-                    for index = 1, entry.animationCups do
-                        clips[#clips + 1] = entry.cups[index].abv >= 5 and "strong" or "drink"
-                    end
+    action.clips[#action.clips + 1] = take
+    return take
+end
+
+local function resultAction(view, member, entry)
+    local action = { id = entry.id, seat = member.seat, profile = member.profile, fam = member.fam, clips = {} }
+    local before = famArt.context(view, entry.before)
+    local after = famArt.context(view, entry.value)
+    if (member.fam or member.profile) and entry.animationCups > 0 then
+        addTake(action, "cheer", "Cheers", before)
+        local strong
+        for index = 1, entry.animationCups do
+            strong = entry.cups[index].abv >= 5
+            addTake(action, strong and "strong" or "drink", strong and "Drink.Strong" or "Drink.Weak",
+                before, "cup" .. index, index - 1)
+        end
+        if member.fam and entry.status == "" then
+            addTake(action, "result", strong and "Result.Strong" or "Result.Weak", after)
+        end
+    end
+    if entry.status ~= "" then
+        local key = entry.overkill and "overkill" or "drunk"
+        addTake(action, key, key, after, "puke")
+    end
+    if #action.clips > 0 then return action end
+end
+
+-- Scripted stock events never become extra requirements for new characters.
+function original.playFamEvent(scene, seat, event)
+    local member = scene.members and scene.members[seat]
+    if not member or not member.fam or member.eliminated or not famArt.select(event, member.ctx) then return end
+    local prior = scene.seatActions[seat]
+    if prior and not prior.ambient then return end
+    if prior then endSeatClip(scene, prior) end
+    local action = { id = member.id, seat = seat, fam = true, clips = {}, ambient = true }
+    local take = addTake(action, event, event, member.ctx)
+    scene.seatActions[seat] = action
+    return take
+end
+
+function original.ruleMotion(scene, view, event)
+    if not scene or scene.seatView ~= view or view.phase ~= "act" then return end
+    for _, seat in ipairs(seatOrder) do
+        local take = original.playFamEvent(scene, seat, event)
+        if take and event == "Suggest" then
+            take.sound, take.delay, take.group = famArt.ruleVoice(view.rules, view.round), 0, "rule" .. view.round
+        end
+    end
+end
+
+local function bindMembers(scene, view, famSeats)
+    scene.seatView, scene.members = view, {}
+    for _, player in ipairs(view.players or {}) do
+        local seat = famSeats[player.id] or (scene.customSeats and scene.customSeats[player.id])
+        if seat and player.id ~= view.selfId and not player.departed then
+            local profile = characters.byId[player.portrait]
+            scene.members[seat] = { id = player.id, seat = seat, profile = profile, eliminated = player.lives == 0,
+                fam = not profile and famSeats[player.id] ~= nil and (not player.portrait or player.portrait == "fam"),
+                ctx = famArt.context(view, player.intox) }
+        end
+    end
+    for seat, action in pairs(scene.seatActions) do
+        local member = scene.members[seat]
+        if not member or member.id ~= action.id or (action.ambient and member.eliminated) then
+            endSeatClip(scene, action)
+            scene.seatActions[seat] = nil
+            stopVoice(scene)
+        end
+    end
+end
+
+function original.updateSeatActions(scene, view, famSeats, now)
+    if scene.seatView ~= view then bindMembers(scene, view, famSeats) end
+    local result = (view.phase == "result" or view.phase == "ended") and view.last
+    if result then
+        local key = view.performanceVersion or result.kind .. ":" .. result.round
+        if scene.seatResult ~= key then
+            clearSeatActions(scene)
+            scene.seatResult = key
+            for _, entry in ipairs(result.entries) do
+                local stock = famSeats[entry.id]
+                local seat = stock or (scene.customSeats and scene.customSeats[entry.id])
+                local member = scene.members[seat]
+                if member and member.id == entry.id then
+                    scene.seatActions[seat] = resultAction(view, member, entry)
                 end
-                if entry.status ~= "" then clips[#clips + 1] = entry.overkill and "overkill" or "puke" end
-                if #clips > 0 then scene.seatActions[seat] = { clips = clips, seat = seat } end
             end
+        end
+    elseif scene.playingResult then clearSeatActions(scene) end
+    scene.playingResult = result and true or false
+    if view.phase == "ended" and view.winner and not scene.winSeen then
+        scene.winSeen = true
+        local seat = famSeats[view.winner]
+        local member = scene.members[seat]
+        if member and member.fam and not member.eliminated then
+            local action = scene.seatActions[seat] or { id = view.winner, seat = seat, fam = true, clips = {} }
+            addTake(action, "win", "Win.B", member.ctx)
+            scene.seatActions[seat] = action
         end
     end
     local playing = false
-    for seat, action in pairs(scene.seatActions) do
-        if not updateSeatClip(scene, action, now) then
+    for _, seat in ipairs(seatOrder) do
+        local action = scene.seatActions[seat]
+        if action and not updateSeatClip(scene, action, now) then
+            local fallback = (action.clip == "drunk" or action.clip == "overkill") and not action.observed and action.fam
             endSeatClip(scene, action)
             original.setPortraits(scene, scene.activePortraits or {})
-            local clip = table.remove(action.clips, 1)
-            if clip then
-                local ok, reason = pcall(playSeatClip, scene, seat, action, clip, now)
-                if not ok then scene.log("Original Fam seat " .. seat .. " animation unavailable: " .. tostring(reason)) end
+            local take = fallback and { key = "puke", code = "P02" } or table.remove(action.clips, 1)
+            if take then
+                local ok, reason = pcall(playSeatClip, scene, action, take, now)
+                if not ok then
+                    endSeatClip(scene, action)
+                    scene.log("Seat " .. seat .. " animation unavailable: " .. tostring(reason))
+                end
             else scene.seatActions[seat] = nil end
         end
-        playing = playing or scene.seatActions[seat] ~= nil
+        if scene.seatActions[seat] and not action.ambient then playing = true end
     end
     return playing
 end
@@ -1206,6 +1384,38 @@ local function tableProjector(scene)
     return function(position) return project(camera, position) end
 end
 
+local function portraitHeads(scene)
+    local projectPoint = tableProjector(scene)
+    local heads = {}
+    local pivot
+    local function add(seat, pose)
+        local plane = scene.portraitPlanes and scene.portraitPlanes[seat]
+        local movie = scene.seatMovies[seat]
+        local head = plane and not plane.hidden and plane.head or movie and movie.head
+        if not head then
+            -- The original Paper2D layer can appear before the first movie.
+            local front = scene.fam.PaperFlipbook_Front
+            if not scene.valid(front) then return end
+            pivot = pivot or vectorCopy(front:K2_GetComponentLocation())
+            head = { X = pivot.X + (pose and pose.X or 0), Y = pivot.Y + (pose and pose.Y or 0),
+                Z = pivot.Z + (pose and pose.Z or 0) + 69 }
+        end
+        heads[seat] = projectPoint(head)
+    end
+    add("far")
+    for seat, pose in pairs(scene.sidePoses) do add(seat, pose) end
+    return heads
+end
+
+function original.portraitHeads(scene)
+    if not scene.valid(scene.fam) or not scene.valid(scene.camera) then return {} end
+    local ok, heads = pcall(portraitHeads, scene)
+    if ok then return heads end
+    if scene.headError ~= heads then scene.log("Portrait projection unavailable: " .. tostring(heads)) end
+    scene.headError = heads
+    return {}
+end
+
 function original.pointer(controller, valid)
     local layout = StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary")
     if not valid(layout) then return nil end
@@ -1286,15 +1496,19 @@ local function tableGlasses(scene, view, allCups)
         spacing = math.min(spacing, (mat.halfWidth - 12) * 2 / math.max(2, #view.cups - 1))
     end
     local layout = originalGlassLayout(scene)
+    local oneSlot = projectPoint({ X = row.X + row.lateralX * spacing, Y = row.Y + row.lateralY * spacing, Z = row.Z })
     local points = {}
     for index, cup in ipairs(view.cups) do
         if allCups or (not cup.broken and not cup.selectedBy) then
-            local lateral = (index - (#view.cups + 1) / 2) * spacing
+            local lateral = ((cup.slot or index) - (#view.cups + 1) / 2) * spacing
             local position = { X = row.X + row.lateralX * lateral, Y = row.Y + row.lateralY * lateral, Z = row.Z }
             local point = projectPoint(position)
             local top = projectPoint({ X = position.X, Y = position.Y, Z = position.Z + layout.height })
             if point and top and point.x >= 40 and point.x <= 1880 and point.y >= 135 and point.y <= 1050 then
                 local size = math.max(50, math.min(#view.cups > 3 and 106 or 138, point.y - top.y))
+                local lifted = projectPoint({ X = position.X, Y = position.Y, Z = position.Z + 20 })
+                point.lift = lifted and point.y - lifted.y or size * 1.25
+                point.spacing = oneSlot and oneSlot.x - anchor.x or 112
                 point.footY = mat and point.y or point.y + size / 2
                 point.y, point.height = point.footY - size / 2, size
                 local labelZ = position.Z + layout.labelLift
@@ -1347,9 +1561,6 @@ function original.close(scene)
     for _, actor in pairs(scene.hiddenActors) do
         if scene.valid(actor) then pcall(function() actor:SetActorHiddenInGame(false) end) end
     end
-    for _, layer in pairs(scene.portraitHidden) do
-        if scene.valid(layer.component) then pcall(function() layer.component:SetVisibility(layer.visible, false) end) end
-    end
     for _, prompt in pairs(scene.prompts) do
         if scene.valid(prompt.widget) then pcall(function() prompt.widget:SetVisibility(prompt.visibility) end) end
     end
@@ -1361,7 +1572,33 @@ function original.close(scene)
     end
 end
 
-function original.open(title, matchRoot, view, valid, log, duelHand)
+-- Use an inert copy of the guide, just as for the main overlay, but leave
+-- ownership and rendering to a world-space WidgetComponent on the board.
+local function newBoardFace(controller, valid, construct)
+    local surface = createWidget(controller, loadObject(guideClass, valid), valid)
+    if not valid(surface) then error("Board widget unavailable") end
+    local tree = surface.WidgetTree
+    if not valid(tree) then tree = surface.TextBlock_Guide:GetOuter() end
+    local canvas = construct("/Script/UMG.CanvasPanel", tree)
+    local root = tree.RootWidget
+    if valid(root) and root:IsA("/Script/UMG.Overlay") then
+        for i = 0, root:GetChildrenCount() - 1 do root:GetChildAt(i):SetVisibility(1) end
+        local slot = root:AddChildToOverlay(canvas)
+        slot:SetHorizontalAlignment(0)
+        slot:SetVerticalAlignment(0)
+    else
+        tree.RootWidget = canvas
+        root = canvas
+    end
+    surface:StopAllAnimations()
+    surface:SetRenderOpacity(1)
+    surface:SetVisibility(3)
+    root:SetRenderOpacity(1)
+    root:SetVisibility(3)
+    return surface, canvas
+end
+
+function original.open(title, matchRoot, view, valid, log, duelHand, construct)
     local controller, world = original.playerWorld(title, valid)
     if not original.isBar(world, valid) then
         return nil, "Original bar is not the current game world: " ..
@@ -1371,10 +1608,12 @@ function original.open(title, matchRoot, view, valid, log, duelHand)
     local camera = inWorld("BP_GameplayCameraPlayerCameraManager_C", world, valid)
     if not fam or not camera then return nil, "Original bar actor or camera not available" end
     local scene = { world = world, valid = valid, actors = {}, layers = {}, prompts = {}, hiddenActors = {},
-        portraitHidden = {}, log = log, matchConfirm = valid(duelHand) and duelHand:GetAddress() or nil,
+        log = log, matchConfirm = valid(duelHand) and duelHand:GetAddress() or nil,
         controller = controller, camera = camera, fam = fam,
+        party = view.settings.mode == "party",
+        newBoardFace = construct and function() return newBoardFace(controller, valid, construct) end,
         wideTable = view.settings.mode == "party" and #view.players > 2, tableCount = #view.players,
-        sidePoses = {}, seatActions = {}, seatMovies = {}, sideIdle = {} }
+        sidePoses = {}, heard = {}, seatActions = {}, seatMovies = {}, sideIdle = {} }
     local ok, reason = pcall(function()
         scene.cameraModes = cameraModes(valid)
         scene.cameraMode = scene.cameraModes and scene.cameraModes.Far
@@ -1385,8 +1624,6 @@ function original.open(title, matchRoot, view, valid, log, duelHand)
             if not valid(scene.flipbookClass) or not valid(front) or not valid(back) then
                 error("Original character layers are unavailable")
             end
-            local frontIdle = readAsset(idlePath .. "FRONT", valid)
-            local backIdle = readAsset(idlePath .. "BACK", valid)
             scene.sideLayers = {}
             local cameraYaw = camera:GetCameraRotation().Yaw
             local pivot = vectorCopy(front:K2_GetComponentLocation())
@@ -1395,7 +1632,7 @@ function original.open(title, matchRoot, view, valid, log, duelHand)
                 local pose = seatLayout.worldPose(seat, cameraYaw, pivot)
                 scene.sidePoses[seat] = pose
                 scene.sideLayers[seat] = {
-                    attachIdle(scene, back, backIdle, pose), attachIdle(scene, front, frontIdle, pose)
+                    attachLayer(scene, back, nil, pose), attachLayer(scene, front, nil, pose)
                 }
             end
         end

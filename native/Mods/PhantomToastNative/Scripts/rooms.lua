@@ -1,8 +1,10 @@
 local rooms = {}
 local maxSlot = 32
 local maxTurn = 2147483647
-local protocolVersion = "17"
+local protocolVersion = "18"
 local resultTimeout = 36
+local turnSeconds = 60
+local reconnectSeconds = 180
 local actionTypes = {
     roll = true, direction = true, ["choose-soul"] = true, play = true, ["confirm-cups"] = true, ["skip-trick"] = true,
     discard = true, ["discard-cards"] = true, continue = true, ["result-ready"] = true,
@@ -35,11 +37,9 @@ local function positiveInteger(value, limit)
     return math.type(value) == "integer" and value >= 1 and value <= limit
 end
 
+local portraitIds = require("portraits").byId
 local function validPortrait(id)
-    if id == "fam" then return true end
-    if type(id) ~= "string" or id == "a07" or id == "b01" then return false end
-    local sheet, index = id:match("^([ab])(%d%d)$")
-    return sheet ~= nil and positiveInteger(tonumber(index), sheet == "a" and 13 or 12)
+    return type(id) == "string" and portraitIds[id] ~= nil
 end
 
 local function selectionSlots(slots)
@@ -155,8 +155,18 @@ function rooms.create(binary)
         selectionCounter = 0 }
 end
 
+local function clearReconnect(room)
+    room.turnClock = nil
+    for _, hold in pairs(room.holds or {}) do
+        room.names[hold.seat], room.portraits[hold.seat] = nil, nil
+    end
+    room.holds, room.resuming, room.missing = {}, {}, {}
+    room.resume, room.leavingUntil, room.joinableRetry = nil, nil, nil
+end
+
 function rooms.leave(room)
     room.socket:close()
+    clearReconnect(room)
     room.mode = "idle"
     room.seats = {}
     room.portraits = {}
@@ -203,10 +213,31 @@ local function announce(room)
     local number = rooms.playerCount(room)
     local rules = gameModes[room.gameMode]
     for peer, seat in pairs(room.seats) do
-        room.socket:send(peer, ("READY %s %s %d %d"):format(protocolVersion, room.gameMode, number, seat))
+        -- publishMatch sends READY together with the private resume snapshot.
+        if not room.resuming[peer] then
+            room.socket:send(peer, ("READY %s %s %d %d"):format(protocolVersion, room.gameMode, number, seat))
+        end
     end
     room.status = room.code and ("%s\n%d/%d 在席 · Steam"):format(rules.label, number, rules.capacity) or
         ("%s\n%d/%d 在席 · 端口 %d"):format(rules.label, number, rules.capacity, room.port)
+end
+
+local function updateAdmission(room)
+    if room.mode ~= "host" or not room.code then return end
+    local open = not room.match or next(room.holds) ~= nil
+    room.joinableRetry = nil
+    if not room.socket:joinable(open) then room.joinableRetry = os.time() + 2 end
+end
+
+function rooms.reconnectNotice(room)
+    local seats, now = {}, os.time()
+    for seat = 2, 4 do
+        local deadline = room.missing[seat]
+        if deadline then
+            seats[#seats + 1] = ("%d 号席 · %d 秒"):format(seat, math.max(0, deadline - now))
+        end
+    end
+    if #seats > 0 then return "等待重连　" .. table.concat(seats, "　") end
 end
 
 local function registerHost(room)
@@ -275,6 +306,29 @@ function rooms.start(room, mode, config, gameMode, portrait, code)
     return true
 end
 
+function rooms.lobbyActions(room)
+    if not room or room.mode == "idle" then return { host = true, join = true } end
+    if not room.seat then return { leave = true } end
+    if room.mode == "join" then return { outfit = true, leave = true } end
+    local steam = room.code ~= nil
+    return { copyCode = steam, invite = steam, outfit = true, leave = true, begin = true }
+end
+
+function rooms.invite(room)
+    if not room or room.mode ~= "host" or not room.code or room.match then return false end
+    if rooms.playerCount(room) >= gameModes[room.gameMode].capacity then return false, "房间已满。" end
+    if room.steamAPI and room.steamAPI.invite and room.steamAPI.invite("+phantom_join " .. room.code) then
+        return true
+    end
+    return false, "请启用 Steam 游戏内界面，或复制房间码。"
+end
+
+function rooms.invitationCode(value)
+    if type(value) ~= "string" then return end
+    local code = value:match("^%+phantom_join (%d+%-%x+)$")
+    if code and require("steam_rooms").parseCode(code) then return code end
+end
+
 function rooms.copyCode(room)
     return room and room.code and room.steamAPI and room.steamAPI.copyCode(room.code)
 end
@@ -300,19 +354,95 @@ local function closeMatch(room, message)
     room.view = nil
     room.resultDeadline = nil
     room.matchError = message
-    if room.mode == "host" and room.code then room.socket:joinable(true) end
+    clearReconnect(room)
+    updateAdmission(room)
 end
 
-local function removePeer(room, peer)
-    local seat = room.seats[peer]
-    room.seats[peer], room.portraits[seat] = nil, nil
-    room.names[seat] = nil
-    if room.selection and room.selection.peer == peer then room.selection = nil end
+local function releaseSeat(room, seat)
+    room.names[seat], room.portraits[seat], room.missing[seat] = nil, nil, nil
     if room.match then
         local version, reason = room.match:call("disconnect", seat)
         if not version then closeMatch(room, reason); return nil, reason end
     end
     return true
+end
+
+local function removePeer(room, peer, steamId)
+    local seat = room.seats[peer]
+    room.seats[peer], room.resuming[peer] = nil, nil
+    if room.selection and room.selection.peer == peer then room.selection = nil end
+    if room.match and room.code and steamId then
+        local deadline = os.time() + reconnectSeconds
+        room.holds[steamId] = { seat = seat, deadline = deadline }
+        room.missing[seat] = deadline
+        -- Keep the authority's player, turn and private hand intact until expiry.
+        if room.resultDeadline then room.resultDeadline = deadline + resultTimeout end
+        updateAdmission(room)
+        return true
+    end
+    return releaseSeat(room, seat)
+end
+
+-- A handoff changes shuffleId. Card use, skip votes, reconnects and resends
+-- can all change a snapshot without giving the player another minute.
+local function syncTurn(room, view)
+    local key = view.shuffleId
+    if not key then
+        room.turnClock = nil
+    elseif not room.turnClock or room.turnClock.key ~= key then
+        room.turnClock = { key = key, seat = view.active }
+    end
+end
+
+-- Integer milliseconds avoid showing 61 at a fractional start time.
+local function turnTimeMs()
+    return math.floor(os.clock() * 1000 + 0.5)
+end
+
+local function remainingMs(clock, now)
+    return math.max(0, clock.deadline - now)
+end
+
+function rooms.turnRemaining(room)
+    local clock = room.turnClock
+    if clock and clock.deadline and room.view and room.view.shuffleId == clock.key then
+        return math.ceil(remainingMs(clock, turnTimeMs()) / 1000)
+    end
+end
+
+local function broadcastClock(room, clock, now)
+    local packet = ("CLOCK %s %d"):format(clock.key, remainingMs(clock, now))
+    for peer in pairs(room.seats) do room.socket:send(peer, packet) end
+    clock.nextSync = now + 2000
+end
+
+local function startClock(room, seat, key)
+    local clock = room.turnClock
+    if not clock or clock.deadline or clock.key ~= key or seat ~= clock.seat or room.view.awaitingDiscard then return end
+    local now = turnTimeMs()
+    clock.deadline = now + turnSeconds * 1000
+    broadcastClock(room, clock, now)
+    return true
+end
+
+-- Only the acting seat reports its actual landing. Retry until acknowledged.
+function rooms.cupsReady(room, key)
+    local clock = room.turnClock
+    if not clock or clock.key ~= key or clock.deadline or clock.seat ~= room.seat or
+        room.view["local"].overflow then return end
+    if room.mode == "host" then return startClock(room, room.seat, key) end
+    local now = os.clock()
+    if clock.nextReport and now < clock.nextReport then return end
+    clock.nextReport = now + 1
+    return room.socket:send(room.hostPeer, "LANDED " .. key)
+end
+
+local function receiveClock(room, key, ms)
+    local clock = room.turnClock
+    if not clock or clock.key ~= key or math.type(ms) ~= "integer" or ms < 0 or ms > turnSeconds * 1000 then return end
+    local limit = turnTimeMs() + ms
+    -- A delayed snapshot must never extend a countdown already on screen.
+    clock.deadline = math.min(clock.deadline or limit, limit)
 end
 
 local function publishMatch(room)
@@ -323,11 +453,28 @@ local function publishMatch(room)
     room.view, reason = room.match:decode(own)
     if not room.view then closeMatch(room, reason); return nil, reason end
     if room.view.phase ~= "result" or room.view.resultVersion ~= previousResult then room.resultDeadline = nil end
+    syncTurn(room, room.view)
     local disconnected = {}
+    local now = os.time()
+    local waits = {}
+    for seat, deadline in pairs(room.missing) do
+        waits[#waits + 1] = ('"%d":%d'):format(seat, math.max(0, deadline - now))
+    end
+    local extra = #waits > 0 and ('"waitingSeats":{' .. table.concat(waits, ",") .. '},') or ""
+    local clock = room.turnClock
+    if clock and clock.deadline then
+        extra = extra .. ('"turnMs":%d,'):format(remainingMs(clock, turnTimeMs()))
+    end
     for peer, seat in pairs(room.seats) do
         local view, errorMessage = room.match:call("view", seat)
         if not view then closeMatch(room, errorMessage); return nil, errorMessage end
-        if not room.socket:send(peer, "MATCH " .. view) then
+        if extra ~= "" then view = "{" .. extra .. view:sub(2) end
+        local resume = room.resuming[peer]
+        local ready = not resume or room.socket:send(peer, ("READY %s %s %d %d"):format(
+            protocolVersion, room.gameMode, rooms.playerCount(room), seat))
+        if ready and room.socket:send(peer, (resume and "RESUME " or "MATCH ") .. view) then
+            room.resuming[peer] = nil
+        else
             if room.config.transport == "steam" then room.retryMatchAt = os.time() + 1
             else disconnected[#disconnected + 1] = peer end
         end
@@ -369,11 +516,26 @@ function rooms.beginMatch(room, rulesPath, settings)
     if not started then return nil, startError end
     room.match = runtime
     room.matchError = nil
-    if room.code then room.socket:joinable(false) end
+    updateAdmission(room)
     return publishMatch(room)
 end
 
+local function expireTurn(room)
+    local clock = room.turnClock
+    if not clock or not clock.deadline then return end
+    local now = turnTimeMs()
+    if now >= clock.deadline then
+        local applied, reason = room.match:call("timeout", clock.seat, room.view.version)
+        if not applied then closeMatch(room, reason); return true end
+        room.matchError = nil
+        publishMatch(room)
+        return true
+    end
+    if now >= clock.nextSync then broadcastClock(room, clock, now) end
+end
+
 local function applyAction(room, seat, revision, kind, subject, target)
+    if room.match and expireTurn(room) then return nil, "行动超时，已自动选杯。" end
     if not room.match or not actionTypes[kind] then return nil, "当前无法执行该操作" end
     local applied, errorMessage = room.match:call("act", seat, revision, kind, subject, target)
     if not applied then return nil, errorMessage end
@@ -407,7 +569,15 @@ function rooms.returnToLobby(room)
         room.view = nil
         room.resultDeadline = nil
         room.matchError = nil
-        if room.code then room.socket:joinable(true) end
+        clearReconnect(room)
+        updateAdmission(room)
+        announce(room)
+    elseif room.mode == "join" and room.config.transport == "steam" and room.view and
+        room.socket:send(room.hostPeer, "LEAVE") then
+        -- Let the host acknowledge voluntary departure before leaving the Steam lobby.
+        room.turnClock = nil
+        room.view, room.leavingUntil = nil, os.time() + 3
+        room.status = "正在离开对局……"
     else
         rooms.leave(room)
     end
@@ -425,27 +595,97 @@ end
 
 local function receiveMatch(room, data)
     if not room.seat then return end
-    local payload = data:match("^MATCH (.+)$")
+    local resume = data:match("^RESUME (.+)$")
+    local payload = resume or data:match("^MATCH (.+)$")
     if payload then
         if not room.decoder then room.decoder = room.runtime() end
         local view = room.decoder and room.decoder:decode(payload)
         if type(view) == "table" and view.selfId == room.seat and positiveInteger(view.version, maxTurn) then
+            if room.view and view.version < room.view.version then return end
+            room.missing = {}
+            for seat, seconds in pairs(view.waitingSeats or {}) do
+                local id = tonumber(seat)
+                if positiveInteger(id, 4) and positiveInteger(seconds, reconnectSeconds) then
+                    room.missing[id] = os.time() + seconds
+                end
+            end
+            if resume then
+                local queue = view.trickQueue or {}
+                room.resume = { lastTrick = queue[#queue] and queue[#queue].sequence or 0,
+                    performance = view.performanceVersion, round = view.round, kind = view.kind }
+            end
             room.view = view
+            syncTurn(room, view)
+            if view.turnMs then receiveClock(room, view.shuffleId, view.turnMs) end
             room.matchError = nil
         end
     elseif data == "ABORT" then
         closeMatch(room, "对局状态发生错误，已返回房间。")
     elseif data == "FINISH" then
+        clearReconnect(room)
         room.view = nil
         room.matchError = nil
     else
+        local key, ms = data:match("^CLOCK (%d+:%a+:%d+) (%d+)$")
+        if key then receiveClock(room, key, tonumber(ms)); return end
         local reason = data:match("^RULE_ERROR (.+)$")
         if reason then room.matchError = reason end
     end
 end
 
+local function expireHolds(room)
+    local now, expired = os.time(), false
+    for id, hold in pairs(room.holds) do
+        if now >= hold.deadline then
+            room.holds[id] = nil
+            if not releaseSeat(room, hold.seat) then return end
+            expired = true
+        end
+    end
+    if expired then
+        updateAdmission(room)
+        announce(room)
+        if room.match then publishMatch(room) end
+    end
+end
+
+local function receiveHello(room, peer, data)
+    local key, portrait, name = data:match("^HELLO " .. protocolVersion .. " (%x+) ([a-z%d]+) ([%x%-]+)$")
+    local steamId = room.code and room.socket:identity(peer)
+    local hold = steamId and room.holds[steamId]
+    local existing = room.seats[peer]
+    if key ~= room.secret or not validPortrait(portrait) then
+        if existing then return end
+        room.socket:send(peer, "REJECT")
+    elseif room.match and steamId and (hold or existing) then
+        -- A fast restart can send HELLO before Steam reports the old session missing.
+        local seat = existing or hold.seat
+        room.holds[steamId], room.missing[seat] = nil, nil
+        room.seats[peer], room.resuming[peer] = seat, true
+        if room.resultDeadline then room.resultDeadline = os.time() + resultTimeout end
+        updateAdmission(room)
+        announce(room)
+        publishMatch(room)
+        return
+    elseif existing then return
+    else
+        local seat = not room.match and nextSeat(room)
+        if seat then
+            room.seats[peer], room.portraits[seat] = seat, portrait
+            room.names[seat] = decodePersona(name)
+            announce(room)
+            return
+        end
+        room.socket:send(peer, room.match and "BUSY" or "FULL")
+    end
+    room.socket:drop(peer)
+end
+
 function rooms.step(room)
     if room.steamSocket and room.socket ~= room.steamSocket then room.steamSocket:poll() end
+    if room.mode == "host" and next(room.holds) then expireHolds(room) end
+    if room.joinableRetry and os.time() >= room.joinableRetry then updateAdmission(room) end
+    if room.leavingUntil and os.time() >= room.leavingUntil then rooms.leave(room) end
     for _ = 1, 12 do
         local event, peer, data = room.socket:poll()
         if not event then break end
@@ -458,11 +698,21 @@ function rooms.step(room)
                 room.code = tostring(data) .. "-" .. room.secret
                 registerHost(room)
             elseif event == "closed" and room.seats[peer] then
-                local removed = removePeer(room, peer)
+                local removed = removePeer(room, peer, room.code and data)
                 announce(room)
                 if removed and room.match then publishMatch(room) end
             elseif event == "data" then
-                if room.seats[peer] then
+                if not room.seats[peer] or data:sub(1, 6) == "HELLO " then
+                    receiveHello(room, peer, data)
+                elseif data:sub(1, 7) == "LANDED " then
+                    startClock(room, room.seats[peer], data:sub(8))
+                elseif data == "LEAVE" and room.code then
+                    room.socket:send(peer, "LEFT")
+                    room.socket:drop(peer)
+                    local removed = removePeer(room, peer)
+                    announce(room)
+                    if removed and room.match then publishMatch(room) end
+                else
                     local id = data:match("^PORTRAIT ([a-z%d]+)$")
                     if id then
                         if not room.match and validPortrait(id) then room.portraits[room.seats[peer]] = id end
@@ -470,26 +720,12 @@ function rooms.step(room)
                         receivePick(room, peer, data)
                         receiveAction(room, peer, data)
                     end
-                else
-                    local key, id, name = data:match("^HELLO " .. protocolVersion .. " (%x+) ([a-z%d]+) ([%x%-]+)$")
-                    if key == room.secret and validPortrait(id) then
-                        local seat = not room.match and nextSeat(room)
-                        if seat then
-                            room.seats[peer], room.portraits[seat] = seat, id
-                            room.names[seat] = decodePersona(name)
-                            announce(room)
-                        else
-                            room.socket:send(peer, room.match and "BUSY" or "FULL")
-                            room.socket:drop(peer)
-                        end
-                    else
-                        room.socket:send(peer, "REJECT")
-                        room.socket:drop(peer)
-                    end
                 end
             end
         elseif room.mode == "join" then
-            if event == "connected" then
+            if room.leavingUntil then
+                if event == "closed" or data == "LEFT" then rooms.leave(room) end
+            elseif event == "connected" then
                 room.hostPeer = peer
                 local name = room.persona and cleanPersona(room.persona())
                 local ok = room.socket:send(peer, ("HELLO %s %s %s %s"):format(
@@ -513,7 +749,7 @@ function rooms.step(room)
                     room.status = "房间已满。"
                 elseif data == "BUSY" then
                     rooms.leave(room)
-                    room.status = "房间已开始对局。"
+                    room.status = "对局已开始，仅原 Steam 账号可在保留时间内重连。"
                 elseif room.offer and data == ("END %d"):format(room.offer.id) then
                     room.offer = nil
                 else
@@ -531,10 +767,11 @@ function rooms.step(room)
         rooms.leave(room)
         room.status = "房主没有响应。请检查房间码和双方的 Steam 连接。"
     end
+    if room.mode == "host" and room.match then expireTurn(room) end
     if room.mode == "host" and room.match and room.retryMatchAt and os.time() >= room.retryMatchAt then
         publishMatch(room)
     end
-    if room.mode == "host" and room.resultDeadline and os.time() >= room.resultDeadline then
+    if room.mode == "host" and room.resultDeadline and not next(room.holds) and os.time() >= room.resultDeadline then
         room.resultDeadline = nil
         local ok, reason = rooms.play(room, "continue")
         if not ok then closeMatch(room, reason) end

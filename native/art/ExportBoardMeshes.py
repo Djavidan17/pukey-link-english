@@ -1,6 +1,7 @@
 """Export the approved meter meshes to UE coordinates for the native mod."""
 import argparse
 import json
+from math import hypot
 from pathlib import Path
 
 
@@ -18,8 +19,41 @@ def pos(point):
     return (x, -y, z)
 
 
+def three_seat_body(models, four):
+    """Use the approved four-seat rear shell, keeping all three front slots in place."""
+    def bounds(part):
+        xs = [v[0] for mesh in part["mesh"] for v in mesh["v"]]
+        return min(xs), max(xs)
+
+    left = bounds(models["Board_End_Cap_L"])[1]
+    right = bounds(models["Seat_03_Rail"])[0]
+    center = (left + right) / 2
+    back = four["Board_Back"]
+    scale = (right - left) / (bounds(back)[1] - bounds(back)[0])
+    for mesh in back["mesh"]:
+        mesh["v"] = [(x * scale + center, y, z) for x, y, z in mesh["v"]]
+        normals = [(x / scale, y, z) for x, y, z in mesh["n"]]
+        mesh["n"] = [tuple(a / hypot(*n) for a in n) for n in normals]
+    models["Board_Back"] = back
+    # Both boards have right-handed front slots. The four-seat interior slot
+    # already stops at the rear joint, including the wood behind its tube.
+    for seat in (1, 2, 3):
+        for part in ("ScorePanel", "Rail"):
+            if seat == 3 and part == "Rail":
+                continue
+            target = models[f"Seat_{seat:02d}_{part}"]
+            source = four["Seat_03_" + part]
+            shift = bounds(target)[0] - bounds(source)[0]
+            target["mesh"] = [dict(m, v=[(x + shift, y, z) for x, y, z in m["v"]])
+                              for m in source["mesh"]]
+    return center, (right - left) / 2 - 1.6
+
+
 def export(path, count):
     data = json.loads(path.read_text(encoding="utf-8"))
+    if count == 3:
+        four = json.loads(path.with_name("DrunkMeter_4P.json").read_text(encoding="utf-8"))
+        menu_center, menu_half = three_seat_body(data["models"], four["models"])
     verts, indices = [], []
     for name, model in data["models"].items():
         if count == 2 or model["material"] not in ("Board_Wood", "Skull_Stone"):
@@ -37,8 +71,11 @@ def export(path, count):
                   data["models"][f"Seat_{lane:02d}_Glass"]["pivot"][0]) for lane in range(1, count + 1)]
         edge = max(abs(v[0]) for v in verts)
         low, high = min(v[2] for v in verts), max(v[2] for v in verts)
-        menu_half = edge - (8 if count == 4 else 5)
+        if count == 4:
+            menu_half = edge - 8
     yield f"    [{count}] = {{ edge = {edge:.5f}, low = {low:.5f}, high = {high:.5f}, menuHalf = {menu_half:.5f},"
+    if count == 3:
+        yield f"        menuCenter = {menu_center:.5f},"
     yield "        lanes = {" + ", ".join(array(lane) for lane in lanes) + "},"
     if verts:
         yield "        verts = {"

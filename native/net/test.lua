@@ -1,4 +1,5 @@
 local dll, protocol = ...
+package.path = (protocol:match("^(.*[/\\])") or "./") .. "?.lua;" .. package.path
 local rooms = assert(loadfile(protocol))()
 local host = assert(rooms.create(dll))
 local guest = assert(rooms.create(dll))

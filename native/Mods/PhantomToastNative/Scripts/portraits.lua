@@ -17,6 +17,17 @@ for group, names in ipairs(sets) do
     end
 end
 
+-- An existing PNG slot may gain animation without changing its network ID.
+for _, profile in ipairs(require("character_animations").list) do
+    local option = portraits.byId[profile.id]
+    if option then option.name = profile.name
+    else
+        option = { id = profile.id, name = profile.name }
+        portraits.byId[profile.id] = option
+        portraits.options[#portraits.options + 1] = option
+    end
+end
+
 local function portraitPath(profile, id)
     return profile .. "\\Portraits\\" .. id .. ".png"
 end

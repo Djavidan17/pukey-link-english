@@ -32,6 +32,67 @@ function firstRound(match) {
   match.act(match.active, { type: 'direction', direction: 1 });
   return [...match.roundOrder];
 }
+test('party redraws only free slots at each handoff, preserving cup identity and private knowledge', () => {
+  for (const size of [2, 3, 4]) {
+    const match = fixture({}, size);
+    const [first, second] = firstRound(match);
+    match.player(first).turn.need = 1;
+    const [taken, known, other, broken] = match.cups;
+    known.boosted = true;
+    match.player(first).known = [known.id];
+    if (broken) broken.broken = true;
+    const before = match.view(first);
+    assert.equal(before.shuffleId, match.view(second).shuffleId);
+    const initial = before.cups.map(cup => cup.slot);
+    assert.equal(new Set(initial).size, initial.length);
+    // Force the identity permutation to exercise the no-op guard.
+    match.rng = max => max - 1;
+    match.act(first, { type: 'confirm-cups', cups: [taken.id] });
+    const next = match.view(second);
+    assert.equal(next.active, second);
+    assert.notEqual(next.shuffleId, before.shuffleId);
+    assert.notDeepEqual(next.cups.map(cup => cup.slot), initial);
+    assert.equal(taken.slot, taken.id);
+    if (broken) assert.equal(broken.slot, broken.id);
+    assert.equal(new Set(next.cups.map(cup => cup.slot)).size, next.cups.length);
+    const inspected = match.view(first).cups.find(cup => cup.id === known.id);
+    assert.equal(inspected.visible.abv, known.abv);
+    assert.equal(inspected.boosted, true);
+    assert.equal(next.cups.find(cup => cup.id === known.id).visible, null);
+    assert.equal(known.slot, other.id);
+    assert.deepEqual(next.cups.map(cup => cup.slot), match.view(first).cups.map(cup => cup.slot));
+    assert.deepEqual(match.view(second), next);
+  }
+});
+
+test('turn timeout selects only available cups without replacement and respects forced draws', () => {
+  for (const size of [2, 3, 4]) {
+    const match = fixture({ speed: size === 2 ? 'fast' : 'normal' }, size);
+    const [first, second] = firstRound(match);
+    assert.throws(() => match.timeoutTurn(second));
+    match.rng = () => 0;
+    const player = match.player(first);
+    player.overflow = true;
+    assert.throws(() => match.timeoutTurn(first));
+    player.overflow = false;
+    match.timeoutTurn(first);
+    assert.deepEqual(player.turn.takes, [2]);
+    assert.equal(match.active, second);
+    assert.throws(() => match.timeoutTurn(first));
+    match.available()[0].broken = true;
+    match.player(second).turn.need = 2;
+    const legal = match.available().map(c => c.id);
+    match.timeoutTurn(second);
+    const taken = match.player(second).turn.takes;
+    assert.equal(taken.length, Math.min(2, legal.length));
+    assert.equal(new Set(taken).size, taken.length);
+    assert.ok(taken.every(id => legal.includes(id)));
+    assert.equal(match.cups[1].owner, first);
+    if (size === 2) assert.equal(match.phase, 'result');
+    assert.ok(match.log.some(line => line.includes('行动超时')));
+  }
+});
+
 function selectAll(match) {
   while (match.phase === 'act') {
     const player = match.player(match.active);
@@ -291,6 +352,149 @@ test('4 seats receive 7 cups, keep hidden information private, and rotate last s
   assert.deepEqual(match.roundOrder, [order[3], ...order.slice(0, 3)]);
 });
 
+test('bell levels show and roll the same per-opponent thresholds', () => {
+  for (const [level, chance] of [30, 40, 55, 70].entries()) {
+    const match = fixture({ cap: 94 });
+    const [id, a, b, c] = firstRound(match);
+    match.rules = [];
+    match.limitedCard = null;
+    const p = match.player(id);
+    p.intox = [10, 22, 34, 46][level];
+    p.hand = [match.card('bell')];
+    assert.equal(match.view(id).local.cards[0].details, '命中概率 ' + chance + '%。');
+    const rolls = [chance - 1, chance, 99];
+    match.rng = max => { assert.equal(max, 100); return rolls.shift(); };
+    match.act(id, { type: 'play', card: p.hand[0].uid });
+    assert.deepEqual([a, b, c].map(seat => match.player(seat).turn.need), [2, 1, 1]);
+    assert.equal(rolls.length, 0);
+  }
+});
+
+test('doping draws locked-rank passive cards per cup, stacks for two settlements and expires', () => {
+  for (const [level, value] of [1, 2, 3, 4].entries()) {
+    const match = fixture({ cap: 94 }, 2);
+    const [id, other] = firstRound(match);
+    const p = match.player(id);
+    match.rules = [];
+    match.limitedCard = null;
+    match.chooseRules = () => [];
+    p.intox = [1, 13, 25, 37][level];
+    p.hand = [match.card('doping')];
+    match.act(id, { type: 'play', card: p.hand[0].uid });
+    const serve = () => {
+      for (const cup of match.cups) { cup.abv = 9; cup.key = 'water'; }
+      selectAll(match);
+      return match.last.entries.find(e => e.id === id).delta;
+    };
+    p.turn.need = 2;
+    assert.equal(serve(), 18);
+    const receipt = match.view(id).local.rewards.cards.filter(c => c.id === 'liver');
+    assert.deepEqual(receipt.map(c => c.level), [level, level]);
+    assert.equal(match.view(other).local.cards.some(c => c.id === 'liver'), false);
+    assert.equal(match.canDraw('liver'), false);
+    assert.equal(p.status.length, 0);
+    for (const turns of [2, 1]) {
+      match.continue();
+      const cards = match.view(id).local.cards.filter(c => c.id === 'liver');
+      assert.equal(cards.length, 2);
+      assert.ok(cards.every(c => c.turns === turns && c.level === level && c.disabled));
+      assert.throws(() => match.play(p, { card: cards[0].uid }), /被动牌/);
+      assert.equal(serve(), 9 - 2 * value);
+    }
+    assert.equal(p.hand.some(c => c.id === 'liver'), false);
+    assert.equal(match.effects(p).length, 0);
+  }
+});
+
+test('hangover replaces one random card per nonempty hand with a fixed rank passive', () => {
+  for (const size of [2, 3, 4]) {
+    const match = fixture({ speed: size === 3 ? 'fast' : 'normal', cap: 94 }, size);
+    match.chooseRules = () => ['hangover'];
+    const before = match.players.map((p, i) => {
+      p.intox = 80;
+      p.hand = i === 0 ? [] : Array.from({length: i + 1}, () => match.card('cool'));
+      return p.hand.map(c => c.uid);
+    });
+    firstRound(match);
+    for (const [index, p] of match.players.entries()) {
+      const {cards} = match.view(p.id).local;
+      assert.equal(cards.length, before[index].length);
+      assert.equal(cards.filter((c, i) => c.uid !== before[index][i]).length, index ? 1 : 0);
+      const bad = cards.filter(c => c.id === 'badDrunk');
+      assert.equal(bad.length, index ? 1 : 0);
+      assert.equal(match.effects(p).length, bad.length);
+      if (!index) continue;
+      const [card] = bad;
+      assert.equal(card.name, '烂醉');
+      assert.ok(card.disabled && card.level === 0 && card.turns === 2 && card.target === 'passive');
+      assert.match(card.details, /[+]1，剩余 2/);
+      assert.throws(() => match.play(p, {card: card.uid}), /被动牌/);
+    }
+    assert.equal(match.canDraw('badDrunk'), false);
+  }
+});
+
+test('hangover applies from the first drink per cup, survives chaos, expires after two settlements', () => {
+  const match = fixture({cap: 94}, 2);
+  match.chooseRules = () => ['hangover'];
+  const [id] = firstRound(match);
+  const p = match.player(id);
+  const uid = p.hand.find(c => c.id === 'badDrunk').uid;
+  const drink = () => {
+    for (const cup of match.cups) { cup.key = 'hellmouth'; cup.abv = 1; }
+    selectAll(match);
+    return match.last.entries.find(e => e.id === id).delta;
+  };
+  p.turn.need = 2;
+  assert.equal(drink(), 4);
+  match.chooseRules = () => ['chaos'];
+  match.continue();
+  const retained = match.view(id).local.cards.find(c => c.uid === uid);
+  assert.equal(retained.turns, 1);
+  assert.match(retained.details, /剩余 1/);
+  assert.equal(drink(), 2);
+  assert.equal(match.effects(p).length, 0);
+  assert.ok(!p.hand.some(c => c.id === 'badDrunk'));
+  match.chooseRules = () => [];
+  match.continue();
+  assert.equal(drink(), 1);
+});
+
+test('hangover preserves overflow, stacks by hand slot, ends on discard and survives reset', () => {
+  const match = fixture({cap: 94}, 2);
+  const [id] = firstRound(match);
+  match.rules = ['hangover'];
+  match.rng = max => max - 1;
+  const p = match.player(id);
+  p.hand = Array.from({length: 7}, () => match.card('cool'));
+  p.hand[0] = { ...match.card('badDrunk'), level: 0, turns: 1 };
+  p.hand[1] = match.card('reset');
+  match.draw(p, [{ ...match.card('liver'), level: 3, turns: 2 }]);
+  match.beginActions();
+  const bad = p.hand[7];
+  assert.equal(bad.id, 'badDrunk');
+  assert.equal(match.view(id).local.discardNeed, 1);
+  assert.deepEqual(match.effects(p).map(e => e.amount), [1, 1]);
+  match.act(id, {type: 'discard', card: bad.uid});
+  assert.deepEqual(match.effects(p).map(e => e.amount), [1]);
+  p.intox = 14;
+  match.act(id, {type: 'play', card: p.hand[1].uid});
+  assert.deepEqual(match.effects(p).map(e => e.amount), [1]);
+});
+
+test('liver counts toward the hand limit and discarding it removes its effect immediately', () => {
+  const match = fixture({ cap: 94 }, 2);
+  const [id] = firstRound(match);
+  const p = match.player(id);
+  p.hand = Array.from({ length: 7 }, () => match.card('cool'));
+  const liver = { ...match.card('liver'), level: 3, turns: 2 };
+  match.draw(p, [liver]);
+  assert.equal(match.view(id).local.discardNeed, 1);
+  assert.equal(match.effects(p).at(-1).amount, -4);
+  match.act(id, { type: 'discard', card: liver.uid });
+  assert.equal(match.effects(p).some(e => e.name === '恶魔之肝'), false);
+});
+
 test('bell hits accumulate, skip cards, and the last available cup immediately ends actions', () => {
   const match = fixture({ cap: 94 });
   const [first, second, third] = firstRound(match);
@@ -299,6 +503,7 @@ test('bell hits accumulate, skip cards, and the last available cup immediately e
   match.limitedCard = null;
   p.intox = 50;
   p.hand = Array.from({ length: 6 }, () => match.card('bell'));
+  match.rng = () => 0; // Force consecutive hits even at the new 70% cap.
   while (p.hand.length) match.act(first, { type: 'play', card: p.hand[0].uid });
   match.act(first, { type: 'select', cup: 1 });
   assert.equal(match.player(second).turn.need, 7);
@@ -428,6 +633,107 @@ test('the round offer is public and stays independent of shuffled and modified c
   match.cups[0].abv = 99;
   match.cups[0].key = 'spirit';
   assert.deepEqual(match.view(first).offer, initial);
+});
+
+test('kiss checks all four current-cap thresholds and replaces the entire post-draw hand', () => {
+  for (const [level, offset] of [8, 6, 4, 2].entries()) {
+    const match = fixture({cap: 54}, 2);
+    match.chooseRules = () => [];
+    const [id, other] = firstRound(match);
+    const player = match.player(id);
+    player.capLoss = 3;
+    player.capBonus = 1;
+    const cap = match.cap(player);
+    player.hand = [match.card('kiss'), match.card('check'), match.card('cool')];
+    player.intox = cap - offset - 1;
+    assert.equal(match.cardLevel(player, 'kiss').level, level - 1);
+    player.intox++;
+    assert.equal(match.cardLevel(player, 'kiss').level, level);
+    assert.equal(match.view(id).local.cards[0].required, cap - offset);
+    match.rules = ['fog'];
+    assert.equal(match.cardLevel(player, 'kiss').level, -1);
+    match.rules = [];
+    match.act(id, { type: 'play', card: player.hand[0].uid, target: other });
+    for (const c of match.cups) Object.assign(c, {key: 'hellmouth', abv: 1});
+    selectAll(match);
+    assert.equal(player.intox, cap - offset);
+    assert.deepEqual(player.hand.map(c => c.id), Array(level + 2).fill('check'));
+    assert.equal(match.view(id).local.rewards.cards.length, level + 2);
+  }
+});
+
+test('reset replaces only its own slot and grants the exact number of checks', () => {
+  for (const [rank, gate] of [2, 14, 26, 38].entries()) {
+    const match = fixture({cap: 94}, 3);
+    match.chooseRules = () => [];
+    const [id] = firstRound(match);
+    const p = match.player(id);
+    p.intox = gate;
+    const liver = { ...match.card('liver'), level: 1, turns: 1 };
+    const other = match.card('bless');
+    const reset = match.card('reset');
+    p.hand = [other, reset, liver];
+    match.rng = () => 2;
+    match.act(id, {type: 'play', card: reset.uid});
+    assert.deepEqual(p.hand.map(c => c.id), ['bless', 'cool', 'liver', ...Array(rank).fill('check')]);
+    assert.equal(p.hand[0], other);
+    assert.equal(p.hand[2], liver);
+    assert.equal(liver.turns, 1);
+    assert.equal(new Set(p.hand.map(c => c.uid)).size, p.hand.length);
+    assert.ok(p.hand.every(c => c.uid !== reset.uid));
+  }
+});
+
+test('one ban applies across seats, all copies and newly granted cards, then clears', () => {
+  assert.ok(config.partyRulePool.includes('ban'));
+  for (const size of [2, 3, 4]) {
+    const match = fixture({cap:94}, size);
+    match.chooseRules = () => ['ban'];
+    match.randomCard = () => match.card('check');
+    const [first] = firstRound(match);
+    for (const p of match.players) {
+      p.intox = p.id === first ? 26 : 2;
+      p.hand = [match.card('check'), match.card('check'), match.card('reset')];
+      const state = match.view(p.id);
+      assert.equal(state.local.bannedCard.id, 'check');
+      assert.equal(state.local.bannedCard.level, p.id === first ? 2 : 0);
+      assert.equal(state.local.limitedCard, undefined);
+      assert.equal(state.roundBanCard, '查验');
+      assert.match(state.rules[0].description, /查验/);
+      assert.equal(match.cardProblem(p, 'reset'), '');
+      for (const card of p.hand.slice(0, 2)) assert.throws(() => match.play(p, {card: card.uid, cup:1}), /全桌禁用/);
+    }
+    const p = match.player(first);
+    match.act(first, {type:'play',card:p.hand[2].uid});
+    assert.equal(p.hand.length, 5);
+    assert.ok(match.view(first).local.cards.every(c => c.id === 'check' && c.disabled.includes('全桌禁用')));
+    match.beginRound([first], 'penalty');
+    assert.equal(match.view(first).local.bannedCard, undefined);
+    assert.equal(match.cardProblem(p, 'check'), '');
+  }
+});
+
+test('reset overflow allows manual discard or keeps original slots at timeout', () => {
+  for (const manual of [true,false]) {
+    const match = fixture({cap:94},2);
+    match.chooseRules = () => [];
+    const [first, second] = firstRound(match);
+    const p = match.player(first);
+    p.intox = 38;
+    p.hand = Array.from({length:7}, () => match.card('cool'));
+    p.hand[3] = match.card('reset');
+    match.randomCard = () => match.card('hammer');
+    match.act(first,{type:'play',card:p.hand[3].uid});
+    const kept = p.hand.slice(0,7);
+    assert.equal(match.view(first).local.discardNeed,3);
+    if (manual) match.act(first,{type:'discard-cards',cards: p.hand.slice(0,3).map(c=>c.uid)});
+    match.timeoutTurn(first);
+    assert.equal(match.active,second);
+    assert.equal(p.hand.length,7);
+    assert.equal(p.overflow,false);
+    if (!manual) assert.deepEqual(p.hand,kept);
+    else assert.ok(p.hand.slice(-3).every(c=>c.id==='check'));
+  }
 });
 
 test('mutual kiss transfers each drink gain once without relaying received gain', () => {

@@ -252,8 +252,9 @@ local function attach(title)
     duel.button:SetBackgroundColor({ R = 0.48, G = 0.48, B = 0.48, A = 1 })
     duel.label:SetColorAndOpacity({ ColorUseRule = 0, SpecifiedColor = { R = 0.68, G = 0.68, B = 0.68, A = 1 } })
     local join = option("加入房间")
-    local copyCode = option("复制 Steam 房间码")
-    local outfit = option("选择立绘")
+    local copyCode = option("复制房间码")
+    local invite = option("邀请好友")
+    local outfit = option("选择角色")
     local leave = option("离开房间")
     local begin = option("开始对局")
     local detail = construct("/Script/UMG.TextBlock", owner)
@@ -304,7 +305,7 @@ local function attach(title)
     end
     local menu = { title = title, canvas = canvas, owner = owner, template = template, controller = controller, panel = panel,
         position = position, entry = entry,
-        host = host, party = party, fast = fast, duel = duel, join = join, copyCode = copyCode, outfit = outfit, leave = leave,
+        host = host, party = party, fast = fast, duel = duel, join = join, copyCode = copyCode, invite = invite, outfit = outfit, leave = leave,
         begin = begin, options = options, labels = labels,
         preview = preview, previewSize = previewSize, previous = previous, nextPortrait = nextPortrait,
         confirmPortrait = confirmPortrait, back = back,
@@ -376,16 +377,19 @@ local function displayOptions()
     local lobby = current.open and not current.choosingMode and not picker and not current.codeDialog
     local modes = current.open and current.choosingMode
     current.detail:SetVisibility(current.open and 0 or 1)
-    for _, option in ipairs({ current.host, current.join, current.outfit, current.leave }) do option.size:SetVisibility(lobby and 0 or 1) end
+    local actions = rooms.lobbyActions(room)
+    for _, key in ipairs({ "host", "join", "copyCode", "invite", "outfit", "leave", "begin" }) do
+        local item = current[key]
+        local visible = lobby and actions[key]
+        item.size:SetVisibility(visible and 0 or 1)
+        if not visible then item.held, item.fired = false, false end
+    end
     for _, option in ipairs({ current.party, current.fast, current.duel }) do option.size:SetVisibility(modes and 0 or 1) end
     for _, option in ipairs({ current.previous, current.nextPortrait, current.confirmPortrait, current.back }) do
         option.size:SetVisibility(picker and 0 or 1)
     end
     current.previewSize:SetVisibility(picker and 4 or 1)
-    current.copyCode.size:SetVisibility(lobby and room and room.code and 0 or 1)
-    local canStart = lobby and room and room.mode == "host"
-    current.begin.size:SetVisibility(canStart and 0 or 1)
-    current.begin.button:SetIsEnabled(canStart and rooms.playerCount(room) >= 2 or false)
+    current.begin.button:SetIsEnabled(lobby and actions.begin and rooms.playerCount(room) >= 2 or false)
 end
 
 local function updatePortraitPicker()
@@ -446,11 +450,15 @@ local function showMatch(active)
     else
         originalScene.close(current.original)
         current.original = nil
+        local reveal = current.matchScreen.ruleReveal
+        if reveal and reveal.movie then pcall(reveal.movie, true); reveal.movie = nil end
         originalScene.stopTrick(current.matchScreen.movie, valid)
         for _, entry in ipairs(current.savedButtons or {}) do
             if valid(entry.button) then entry.button:SetIsEnabled(entry.enabled) end
         end
         current.savedButtons = nil
+        current.matchScreen.timer.layer:RemoveFromParent()
+        current.matchScreen.movieVote.display:RemoveFromParent()
         current.matchScreen.root:RemoveFromParent()
         current.matchScreen = nil
         displayOptions()
@@ -510,6 +518,11 @@ local function updateTrickMovie(screen, presentation, view)
             return true
         elseif not ok then log("Original cup effect unavailable: " .. tostring(shown)) end
     end
+    if screen.pendingCupEffect then
+        local cue = screen.pendingCupEffect
+        screen.pendingCupEffect = nil
+        if cupEffect(cue) then return "effect" end
+    end
     if screen.cardUse then
         if matchUI.tickCardUse(screen.cardUse, now) then return "card" end
         screen.cardUse = nil
@@ -524,7 +537,11 @@ local function updateTrickMovie(screen, presentation, view)
         screen.movie = nil
         screen.redraw = true
         matchUI.movieVote(screen)
-        if cupEffect(movie.cue) then return "effect" end
+        if movie.cue and movie.cue.cups and #movie.cue.cups > 0 then
+            -- Let Slate finish the movie's removal before drawing the new cup brushes.
+            screen.pendingCupEffect = movie.cue
+            return "effect"
+        end
     end
     while not screen.movie and #screen.tricks > 0 do
         local nextCue = screen.tricks[1]
@@ -622,11 +639,21 @@ local function updateMatch(presentation, useOriginal)
                 rewardPanel = function() return originalScene.createRewardPanel(presentation.controller, valid) end,
                 rewardSound = function(name) return originalScene.rewardSound(presentation.controller, name, valid) end,
                 scoreVisual = function() return originalScene.scoreVisual(presentation.controller, valid) end,
+                glassQuestion = function() return originalScene.glassQuestion(presentation.controller, valid) end,
                 glassLabel = function() return originalScene.glassLabel(presentation.controller, valid) end,
                 duelHand = function(root)
                     local layout = originalScene.duelHandLayout(presentation.controller, valid)
                     return originalScene.createDuelHand(presentation.controller, valid, root, layout, 3), layout
                 end,
+                ruleFallback = function()
+                    local movie = originalScene.startTrick(presentation.controller, { kind = "ruleFallback" }, valid)
+                    return function(cancel)
+                        if not cancel and not originalScene.trickFinished(movie, valid, os.clock()) then return true end
+                        originalScene.stopTrick(movie, valid)
+                        if not cancel then originalScene.takeInput(presentation) end
+                    end
+                end,
+                ruleMotion = function(view, event) originalScene.ruleMotion(presentation.original, view, event) end,
                 ruleVisual = function() return originalScene.ruleVisual(presentation.controller, valid) end,
                 currentRules = function() return originalScene.currentRules(presentation.controller, valid) end,
                 resultRow = function() return originalScene.resultRow(presentation.controller, valid) end,
@@ -635,12 +662,34 @@ local function updateMatch(presentation, useOriginal)
         screen.originalScene = useOriginal
         screen.meterReading = meterState.new()
         screen.playerClips = {}
+        if room.resume then
+            local resume = room.resume
+            -- A new process has no animation history. Do not replay old cards or
+            -- re-enter the same transition that may have caused the disconnect.
+            screen.lastTrick = resume.lastTrick
+            screen.shuffled = room.view.shuffleId
+            if screen.shuffled then
+                screen.cupSlots, screen.dealtRound, screen.dealtKind = {}, room.view.round, room.view.kind
+                for i, cup in ipairs(room.view.cups) do screen.cupSlots[cup.id] = cup.slot or i end
+            end
+            if resume.kind == "normal" then screen.ruleReveal.acceptedRound = resume.round end
+            if resume.performance then
+                screen.lastDrink = resume.round .. ":" .. resume.kind
+                screen.roundRewards.key = screen.lastDrink
+                screen.resumedPerformance = resume.performance
+            end
+            room.resume = nil
+            log("Steam seat restored from host snapshot: " .. room.seat)
+        end
         if useOriginal then screen.backdrop:SetVisibility(2) end
-        matchUI.loadArt(screen, netPath and netPath:match("^(.*[/\\])"))
+        matchUI.loadArt(screen)
         presentation.matchScreen = screen
         log("Original WB_ChoiseSimpleButton artwork attached to multiplayer controls")
     end
     screen.filteredClick = presentation.capturesMouse and matchUI.clickPoint(nativeInput.pollClick()) or nil
+    local landed = room.view.shuffleId == screen.shuffled and not screen.shuffle
+    matchUI.turnTimer(screen, landed and rooms.turnRemaining(room) or nil)
+    matchUI.reconnect(screen, rooms.reconnectNotice(room), room.code ~= nil, function() return rooms.copyCode(room) end)
     if useOriginal then
         local ok, point = pcall(originalScene.pointer, presentation.controller, valid)
         screen.pointer = ok and point or nil
@@ -648,7 +697,7 @@ local function updateMatch(presentation, useOriginal)
     if not useOriginal then showMatch(true) end
     if useOriginal and not presentation.original and tick >= (presentation.nextSceneRetry or 0) then
         local scene, reason = originalScene.open(presentation.surface, screen.root, room.view, valid, log,
-            screen.duelHand)
+            screen.duelHand, construct)
         presentation.original = scene
         presentation.nextSceneRetry = tick + 40
         if scene then
@@ -674,7 +723,10 @@ local function updateMatch(presentation, useOriginal)
         screen.famSeats = matchUI.famSeats(screen, room.view, scene and function(faces)
             return originalScene.mountPortraits(scene, faces)
         end)
-        if scene then originalScene.setPortraits(scene, screen.worldPortraits, screen.famSeats) end
+        if scene then
+            scene.customSeats = screen.customSeats
+            originalScene.setPortraits(scene, screen.worldPortraits, screen.famSeats)
+        end
     end
     if screen.view ~= room.view then
         if useOriginal and screen.view and screen.view.phase ~= room.view.phase then originalScene.takeInput(presentation) end
@@ -719,7 +771,7 @@ local function updateMatch(presentation, useOriginal)
         local rulesReady = view.kind == "penalty" or #view.rules == 0 or screen.ruleReveal.acceptedRound == view.round
         local cardTurn = view.phase == "act" and view.active == view.selfId and not screen.dice.roll and
             rulesReady and #view["local"].cards > 0
-        local cupTrick = screen.cupEffectCue ~= nil
+        local cupTrick = screen.cupEffectCue ~= nil or screen.pendingCupEffect ~= nil
         for _, cue in ipairs(view.trickQueue or {}) do
             if cue.sequence > (screen.lastTrick or 0) and cue.cups and #cue.cups > 0 then
                 cupTrick = true
@@ -745,6 +797,7 @@ local function updateMatch(presentation, useOriginal)
         local keepCupSpots = room.view.phase == "act" or screen.cardView
         local points, _, matEdge = originalScene.tableGlasses(presentation.original, room.view, keepCupSpots)
         screen.nativeMatEdge = matEdge
+        screen.headPoints = originalScene.portraitHeads(presentation.original)
         if points then screen.cupProjection = true end
         if projectedPositionsChanged(screen.nativeCupPoints, points) then
             screen.nativeCupPoints = points
@@ -772,6 +825,10 @@ local function updateMatch(presentation, useOriginal)
         return
     end
     if presentation.original then
+        if screen.resumedPerformance and screen.resumedPerformance == room.view.performanceVersion then
+            presentation.original.seatResult = screen.resumedPerformance
+            if room.view.phase == "ended" then presentation.original.winSeen = true end
+        end
         local playing = originalScene.updateSeatActions(presentation.original, room.view, screen.famSeats, os.clock())
         if playing ~= screen.seatPlayback then
             screen.seatPlayback, screen.redraw = playing, true
@@ -789,6 +846,10 @@ local function updateMatch(presentation, useOriginal)
     local performanceVersion = room.view.performanceVersion
     if performanceVersion and not room.view.resultRevealed then
         local now = os.clock()
+        if screen.resumedPerformance == performanceVersion then
+            screen.drunkVersion = performanceVersion
+            screen.meterReading.finished = true
+        end
         if presentation.original and not screen.meterShotAt then
             screen.meterShotAt = now
             originalScene.setMeterView(presentation.original, true)
@@ -838,6 +899,8 @@ local function updateMatch(presentation, useOriginal)
         matchUI.refresh(screen, room.view, function(kind, subject, target)
             if screen.waiting or screen.cupConfirmation then return end
             if kind == "confirm-cups" then
+                -- Do not spend the last second waiting for the glove animation.
+                if (rooms.turnRemaining(room) or 60) <= 2 then return submit(kind, subject, target) end
                 local view = room.view
                 screen.cupConfirmation = { at = os.clock() + 0.5, round = view.round, kind = view.kind, mask = subject }
                 matchUI.hideDuel(screen, true)
@@ -854,6 +917,11 @@ local function updateMatch(presentation, useOriginal)
     local showingRewards = useOriginal and matchUI.showRoundRewards(screen, room.view, os.clock())
     matchUI.updateMatchResult(screen, room.view, showingRewards)
     matchUI.tick(screen)
+    if room.view == screen.view and room.view and screen.shuffled and not screen.shuffle and
+        rooms.cupsReady(room, screen.shuffled) then
+        log("Turn landing reported " .. screen.shuffled)
+        matchUI.turnTimer(screen, rooms.turnRemaining(room))
+    end
     local resultVersion = room.view and room.view.resultVersion
     if resultVersion and not screen.seatPlayback and room.view.resultRevealed ~= false then
         local now = os.clock()
@@ -863,7 +931,7 @@ local function updateMatch(presentation, useOriginal)
         end
         if not showingRewards and screen.resultAcknowledged ~= resultVersion and now - screen.resultShownAt >= 2 then
             local ok, reason = rooms.play(room, "result-ready", resultVersion)
-            screen.resultAcknowledged = resultVersion
+            if ok then screen.resultAcknowledged = resultVersion end
             if ok then log("Round result presentation finished: " .. resultVersion)
             else log("Could not acknowledge the result: " .. tostring(reason)) end
         end
@@ -874,6 +942,8 @@ local function closeNativeMatch()
     local presentation = nativeSession.presentation
     if presentation then
         if presentation.matchScreen then
+            local reveal = presentation.matchScreen.ruleReveal
+            if reveal and reveal.movie then pcall(reveal.movie, true); reveal.movie = nil end
             originalScene.stopTrick(presentation.matchScreen.movie, valid)
             local clip = presentation.matchScreen.playerClip
             if clip and valid(clip.widget) then clip.widget:RemoveFromParent() end
@@ -998,6 +1068,23 @@ local function update()
         testStartSeats = nil
         beginMatch()
     end
+    -- Accept only explicit Steam join callbacks. Never displace another room
+    -- or an active match, and keep manual LAN test profiles independent.
+    if not testRole and nativeInput and nativeInput.pollSteamInvite and tick % 15 == 0 then
+        local code = rooms.invitationCode(nativeInput.pollSteamInvite())
+        if code and (not room or room.mode == "idle") then
+            local config = rooms.readConfig(root)
+            if config and config.transport == "steam" then
+                if current.codeDialog then closeCodeDialog(current) end
+                current.open, current.choosingMode, current.portraitIndex = true, false, nil
+                current.entry.label:SetText(FText("收起联机游戏"))
+                current.copyMessageUntil = nil
+                startRoom("join", nil, code)
+                displayOptions()
+                log("Accepted Steam friend invitation at title")
+            end
+        end
+    end
     local dialog = current.codeDialog
     if dialog then
         if singleClicksReady and nativeInput.captureRoomCode and not dialog.shortcuts then
@@ -1052,7 +1139,8 @@ local function update()
                 current.modeMessage = "尚未开发完全"
             end
         else
-            if clicked(current.outfit) then
+            local actions = rooms.lobbyActions(room)
+            if actions.outfit and clicked(current.outfit) then
                 current.portraitOptions = portraits.available(root)
                 current.portraitIndex = 1
                 for index, option in ipairs(current.portraitOptions) do
@@ -1062,8 +1150,8 @@ local function update()
                 displayOptions()
                 return
             end
-            if clicked(current.host) then current.choosingMode = true; displayOptions() end
-            if clicked(current.join) then
+            if actions.host and clicked(current.host) then current.choosingMode = true; displayOptions() end
+            if actions.join and clicked(current.join) then
                 local config, reason = rooms.readConfig(root)
                 if not config then failedRoom("join", reason)
                 elseif config.transport == "lan" or testRole then startRoom("join")
@@ -1078,13 +1166,19 @@ local function update()
                 current.copyMessage = rooms.copyCode(room) and "房间码已复制。" or "未能复制房间码，请再试一次。"
                 current.copyMessageUntil = os.time() + 3
             end
-            if clicked(current.leave) and room then
+            if actions.invite and clicked(current.invite) then
+                local opened, reason = rooms.invite(room)
+                current.copyMessage = opened and "请在 Steam 中选择好友。" or reason
+                current.copyMessageUntil = os.time() + 4
+            end
+            if actions.leave and clicked(current.leave) and room then
+                current.copyMessageUntil = nil
                 rooms.leave(room)
                 roomFailure = nil
                 current.open = true
                 current.panel:SetVisibility(0)
             end
-            if room and room.mode == "host" and rooms.playerCount(room) >= 2 and clicked(current.begin) then
+            if actions.begin and rooms.playerCount(room) >= 2 and clicked(current.begin) then
                 beginMatch()
             end
         end

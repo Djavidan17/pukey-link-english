@@ -168,7 +168,7 @@ assert(classes.BP_DrinkBoard_C.bHidden)
 assert(#spawned == 4 and spawned[1].position.Y == -132 and spawned[4].position.Y == 132)
 assert(spawned[1].position.X == -24 and spawned[1].position.Z == 71)
 assert(spawned[1].rotation.Yaw < -45 and spawned[4].rotation.Yaw == -spawned[1].rotation.Yaw)
-for _, layer in ipairs(spawned) do assert(layer.RenderComponent.loop and layer.RenderComponent.running) end
+for _, layer in ipairs(spawned) do assert(not layer.RenderComponent.asset and not layer.RenderComponent.running) end
 assert(cameraHook({ get = function() return classes.BP_Board_C end }) == 3)
 assert(module.setCardView(scene, true) and cameraHook({ get = function() return classes.BP_Board_C end }) == 4)
 assert(not module.setCardView(scene, true))
@@ -179,18 +179,18 @@ module.tick(scene, 12)
 module.tick(scene, 36)
 module.tick(scene, 48)
 for _, layer in ipairs(spawned) do
-    assert(layer.RenderComponent.asset.name:find("PF_FAM_STANDBY_A_TYPEC_02", 1, true) and
+    assert(not layer.RenderComponent.asset and
         layer.scale.X == 0.9 and layer.scale.Z == 0.81)
 end
 assert(classes.BP_GameplayCameraPlayerCameraManager_C.CameraPositionOffset.X == -78)
 assert(classes.BP_Board_C.bHidden)
 module.setPortraits(scene, { left = true, far = true })
-assert(classes.BP_BT0000_C.bHidden and not spawned[1].RenderComponent.visible and spawned[4].RenderComponent.visible)
+assert(classes.BP_BT0000_C.bHidden and not spawned[1].RenderComponent.visible and not spawned[4].RenderComponent.visible)
 module.setPortraits(scene, { right = true })
-assert(not classes.BP_BT0000_C.bHidden and spawned[1].RenderComponent.visible and not spawned[4].RenderComponent.visible)
+assert(not classes.BP_BT0000_C.bHidden and not spawned[1].RenderComponent.visible and not spawned[4].RenderComponent.visible)
 module.setPortraits(scene, {}, { [1] = "far" })
 assert(not spawned[1].RenderComponent.visible and not spawned[4].RenderComponent.visible)
-local tableView = { phase = "act", cups = { { id = 1 }, { id = 2 }, { id = 3, broken = true } } }
+local tableView = { phase = "act", players = view.players, selfId = 2, cups = { { id = 1 }, { id = 2 }, { id = 3, broken = true } } }
 local points = assert(module.tableGlasses(scene, tableView))
 assert(points[1].x < points[2].x and points[2].y > 540 and not points[3])
 assert(#spawned == 4, "Cups belong to the UI and must not spawn extra world actors")
@@ -222,6 +222,147 @@ tableView.phase = "dice"
 assert(not module.updateSeatActions(scene, tableView, famSeats, 11))
 tableView.phase = "ended"
 assert(not module.updateSeatActions(scene, tableView, famSeats, 12), "A final tiebreak cannot replay the last drink")
+tableView.last = { round = 2, kind = "normal", entries = {
+    { id = 4, animationCups = 0, status = "醉倒" },
+    { id = 3, animationCups = 0, status = "超醉", overkill = true }
+} }
+assert(module.updateSeatActions(scene, tableView, famSeats, 13))
+assert(scene.seatMovies.left.player.source.name:find("T_FAM_PUKE_A_04", 1, true))
+assert(scene.seatMovies.right.player.source.name:find("T_FAM_PUKE_A_06", 1, true))
+assert(module.updateSeatActions(scene, tableView, famSeats, 13.1))
+assert(module.updateSeatActions(scene, tableView, famSeats, 13.2))
+assert(not scene.seatMovies.left.actor.hidden and not scene.seatMovies.right.actor.hidden)
+local eliminated = { phase = "act", players = {
+    { id = 1, lives = 0 }, { id = 2, lives = 1 }, { id = 3, lives = 1 }, { id = 4, lives = 0 }
+} }
+assert(not module.updateSeatActions(scene, eliminated, famSeats, 23))
+module.tick(scene, 84)
+module.tick(scene, 96)
+for _, seat in ipairs({ "far", "left" }) do
+    local movie = scene.seatMovies[seat]
+    assert(movie.player.source.name:find("T_FAM_STANDBY_A_TYPEC_07", 1, true))
+    assert(movie.player:IsLooping() and movie.player:IsPlaying() and not movie.actor.hidden)
+end
+assert(classes.BP_BT0000_C.bHidden and not spawned[1].RenderComponent.visible)
+assert(scene.seatMovies.right.player.source.name:find("TYPEA_01", 1, true))
+local loop = scene.sideIdle.far
+module.tick(scene, 108)
+assert(scene.sideIdle.far == loop and not scene.seatActions.far)
+assert(not module.updateSeatActions(scene, { phase = "act", players = { { id = 1, departed = true, lives = 0 } } }, famSeats, 24))
+module.tick(scene, 120)
+assert(not scene.sideIdle.far and not scene.seatMovies.far.player:IsPlaying())
+local fam = require("fam_animations")
+local characters = require("character_animations")
+local function context(level, amount, round)
+    return fam.context({ settings = { mode = level == 5 and "party" or "duel", stage = level }, round = round or 1 }, amount)
+end
+local function choose(level, amount, round, event) return fam.select(event, context(level, amount, round)) end
+assert(choose(1, 9, 1, "Idle") == "I03" and choose(2, 26, 1, "Cheers") == "C01")
+assert(choose(2, 27, 1, "Drink.Strong") == "D07" and choose(3, 41, 2, "Result.Weak") == "R06")
+assert(choose(4, 25, 1, "Suggest.Yes") == "I24" and choose(4, 36, 1, "Idle") == "I20")
+assert(choose(5, 18, 1, "Idle") == "I01" and choose(5, 19, 1, "Idle") == "I03")
+assert(choose(5, 35, 2, "Drink.Weak") == "D02" and choose(5, 36, 2, "Drink.Weak") == "D06")
+assert(choose(5, 54, 2, "Result.Strong") == "R02" and choose(5, 55, 2, "Result.Strong") == "R03")
+assert(choose(5, 55, 2, "Drink.Strong") == "D07" and choose(5, 0, 10, "Drink.Strong") == "D05")
+assert(choose(5, 0, 10, "Cheers") == "C04" and choose(5, 0, 10, "Puke") == "I22")
+assert(choose(5, 20, 11, "Idle.Shy") == "I12" and choose(5, 0, 1, "Win.B") == "W01")
+assert(choose(5, 0, 1, "FinalCheers") == "C05" and choose(5, 0, 1, "FinalResult") == "I25")
+local count = 0
+for _ in pairs(fam.movies) do count = count + 1 end
+assert(count == 54)
+assert(choose(5, 34, 10, "Result.Weak") == "R06")
+for _, path in pairs(fam.layers) do assert(not path:find("STANDBY_A_TYPEC_02", 1, true)) end
+local path, at = fam.sound("Drink.Strong", "D03", context(5, 0))
+assert(path == "Voice/BATTLE_D-HIGH_PHASE000_000" and at == 2.2)
+assert(fam.sound("Cheers", "C04", context(5, 0, 10)):find("PHASE040"))
+local sources = {}
+for _, slot in ipairs({ "idle", "cheer", "drink", "strong", "drunk", "overkill", "eliminated" }) do
+    sources[slot] = "/Game/Characters/Demo/" .. slot
+end
+assert(not pcall(characters.register, "fam", "bad", sources))
+assert(not pcall(characters.register, "guest", "test", {}))
+sources.win = "/Game/Characters/Demo/win"
+assert(not pcall(characters.register, "guest", "bad", sources))
+sources.win = nil
+sources.drink = "../drink.mp4"
+assert(not pcall(characters.register, "guest", "bad", sources))
+sources.drink = "/Game/Characters/Demo/drink"
+characters.register("guest", "test", sources)
+assert(require("portraits").byId.guest and not require("portraits").byId.b01)
+local voices = {}
+local findObject = StaticFindObject
+function StaticFindObject(name)
+    if name == "/Script/Engine.Default__GameplayStatics" then
+        return { SpawnSound2D = function(_, _, sound)
+            assert(not voices[#voices] or voices[#voices].stopped)
+            local handle = { name = sound.name, Stop = function(self) self.stopped = true end }
+            voices[#voices + 1] = handle
+            return handle
+        end }
+    end
+    return findObject(name)
+end
+local mixed = { phase = "act", round = 1, settings = { mode = "party" }, players = {
+    { id = 1, lives = 1, portrait = "guest" }, { id = 3, lives = 3, portrait = "fam" },
+    { id = 4, lives = 1, portrait = "fam" } } }
+local stock = { [3] = "right", [4] = "left" }
+scene.customSeats = { [1] = "far" }
+module.setPortraits(scene, { far = true }, stock)
+assert(not module.updateSeatActions(scene, mixed, stock, 30))
+module.tick(scene, 132)
+module.tick(scene, 144)
+assert(scene.seatMovies.far.player.source.name:find("Demo/idle") and scene.seatMovies.far.player:IsLooping())
+assert(not module.playFamEvent(scene, "far", "Win.B"))
+mixed.rules = { { key = "water" } }
+module.ruleMotion(scene, mixed, "Suggest")
+assert(scene.seatActions.right.clips[1].code == "S01" and scene.seatActions.left.clips[1].code == "S01")
+assert(not scene.seatActions.far)
+assert(module.playFamEvent(scene, "left", "Idle.Smile").code == "I02")
+assert(not module.updateSeatActions(scene, mixed, stock, 30.5), "Background clips cannot block a turn")
+mixed.phase, mixed.performanceVersion = "result", 50
+mixed.last = { kind = "normal", round = 1, entries = {
+    { id = 1, animationCups = 2, cups = { { abv = 4 }, { abv = 5 } }, overkill = true, status = "淘汰" },
+    { id = 3, animationCups = 1, cups = { { abv = 5 } }, status = "" },
+    { id = 4, animationCups = 1, cups = { { abv = 4 } }, status = "醉倒" } } }
+local function play(t) return module.updateSeatActions(scene, mixed, stock, t) end
+assert(play(31) and scene.seatMovies.far.player.source.name:find("Demo/cheer"))
+assert(not scene.seatMovies.far.player:IsLooping())
+assert(play(31.1) and play(31.3) and #voices == 1 and voices[1].name:find("BATTLE_CHEERS"))
+local function advance(time)
+    for _, act in pairs(scene.seatActions) do
+        if act.movie then act.movie.player:Close() end
+    end
+    play(time)
+    play(time + 0.3)
+    play(time + 0.4)
+    play(time + 0.6)
+end
+advance(32)
+assert(scene.seatMovies.far.player.source.name:find("Demo/drink"))
+assert(#voices == 1)
+play(34.3)
+play(34.7)
+assert(#voices == 2 and voices[2].name:find("BATTLE_D%-LOW"))
+advance(35)
+assert(scene.seatMovies.far.player.source.name:find("Demo/strong"))
+assert(voices[3].name:find("BATTLE_WIN") and #voices == 3)
+advance(36)
+assert(scene.seatMovies.far.player.source.name:find("Demo/overkill"))
+advance(37)
+assert(not play(38) and #voices == 3)
+mixed = { phase = "act", players = { { id = 1, lives = 0, portrait = "guest" } } }
+assert(not play(39) and voices[3].stopped)
+module.tick(scene, 156)
+module.tick(scene, 168)
+assert(scene.seatMovies.far.player.source.name:find("Demo/eliminated") and scene.seatMovies.far.player:IsLooping())
+mixed = { phase = "ended", players = { { id = 3, lives = 1, portrait = "fam" } }, winner = 3 }
+assert(play(40) and scene.seatMovies.right.player.source.name:find("T_FAM_WIN_A_TYPEB"))
+assert(play(40.1) and play(40.3))
+advance(41)
+assert(not play(42))
+StaticFindObject = findObject
+print("Character slots, Fam chooser, mixed table, synchronized voice cues, loops and victory verified.")
+
 module.close(scene)
 assert(hidden.visibility == 0 and unregistered)
 assert(not classes.BP_Board_C.bHidden)
@@ -258,10 +399,14 @@ title.GetOwningPlayer = function() return nativeProjection end
 local projectedScene = assert(module.open(title, root, two, valid, log, matchHand))
 cameraHook({ get = function() return classes.BP_Board_C end })
 local facing = assert(module.tableGlasses(projectedScene, two))
+local head = assert(module.portraitHeads(projectedScene).far)
+assert(head.x == 960 and head.y == 372)
 assert(facing[2].footY == 872 and facing[2].x == 960)
 module.setCardView(projectedScene, true)
 nativeProjection.center = 362
 local leaning = assert(module.tableGlasses(projectedScene, two))
+local movedHead = assert(module.portraitHeads(projectedScene).far)
+assert(movedHead.x == head.x and movedHead.y - head.y == leaning[2].footY - facing[2].footY)
 assert(leaning[2].footY == 548 and leaning[2].x == facing[2].x)
 assert(leaning[2].height == facing[2].height and projectedScene.mat.Z == 44)
 module.close(projectedScene)
@@ -337,6 +482,8 @@ assert(square.row.halfDepth == 21 and squareEdge.y > middle.y)
 local custom = { texture = {}, aspect = 0.85 }
 assert(module.mountPortraits(squareScene, { left = custom }).left)
 local plane = squareScene.portraitPlanes.left.actor
+local customHead = assert(squareScene.portraitPlanes.left.head)
+assert(customHead.Z > plane.position.Z and customHead.X == plane.position.X and customHead.Y == plane.position.Y)
 assert(module.mountPortraits(squareScene, { left = custom }).left and squareScene.portraitPlanes.left.actor == plane)
 module.tick(squareScene, 48, { players = { 1, 2, 3 } })
 assert(squareScene.squareTable == square and stockMat.bHidden)
@@ -546,13 +693,14 @@ assert(module.startDrunkPlayback(blackoutScene, viewOfRound, 4) == "你醉倒了
 assert(spawnedEffects == 1 and effect.enabled and effect.level == 4)
 active, sway, fade = module.tickDrunkPlayback(blackoutScene, 4.5)
 assert(active and sway == 0.5 and fade == 0)
-assert(module.tickDrunkPlayback(blackoutScene, 5) and fades[3].to == 1)
-active, sway, fade = module.tickDrunkPlayback(blackoutScene, 5.7)
+assert(module.tickDrunkPlayback(blackoutScene, 5) and not fades[3])
+assert(module.tickDrunkPlayback(blackoutScene, 5.5) and fades[3].to == 1)
+active, sway, fade = module.tickDrunkPlayback(blackoutScene, 6.2)
 assert(active and sway > 0.9 and fade == 1)
-assert(module.tickDrunkPlayback(blackoutScene, 6) and effect.deleted and fades[4].to == 0)
-active, sway, fade = module.tickDrunkPlayback(blackoutScene, 6.325)
+assert(module.tickDrunkPlayback(blackoutScene, 6.5) and effect.deleted and fades[4].to == 0)
+active, sway, fade = module.tickDrunkPlayback(blackoutScene, 6.825)
 assert(active and not sway and math.abs(fade - 0.5) < 0.01)
-assert(not module.tickDrunkPlayback(blackoutScene, 7) and stopped == 2 and #fades == 4)
+assert(not module.tickDrunkPlayback(blackoutScene, 7.5) and stopped == 2 and #fades == 4)
 
 local dialogueWorld = { GetAddress = function() return 42 end }
 local dialogueWidget = {

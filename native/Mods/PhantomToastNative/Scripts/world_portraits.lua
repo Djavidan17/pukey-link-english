@@ -14,6 +14,7 @@ local function create(scene, seat, face, tableMat, load)
     local rotation = { Pitch = 0, Yaw = tableMat.yaw + (side and side.yaw or 0), Roll = 0 }
     local actor = scene.world:SpawnActor(StaticFindObject("/Script/Engine.StaticMeshActor"), base, rotation)
     if not valid(actor) then error("Could not spawn portrait plane") end
+    local head
     local ok, reason = pcall(function()
         actor:SetActorEnableCollision(false)
         actor.StaticMeshComponent:SetMobility(2)
@@ -27,6 +28,7 @@ local function create(scene, seat, face, tableMat, load)
         local height = math.min(side and 140 or 151, (side and 123 or 143) / face.aspect)
         local halfWidth = height * face.aspect / 2
         local top = math.min(height * 0.7, 102)
+        head = vector(base.X, base.Y, base.Z + top)
         local bottom = top - height
         local normal = vector(-1, 0, 0)
         mesh:CreateMeshSection_LinearColor(0,
@@ -45,7 +47,7 @@ local function create(scene, seat, face, tableMat, load)
         pcall(function() actor:K2_DestroyActor() end)
         error(reason)
     end
-    return actor
+    return actor, head
 end
 
 function portraits.sync(scene, faces, tableMat, load)
@@ -59,9 +61,9 @@ function portraits.sync(scene, faces, tableMat, load)
     end
     for seat, face in pairs(faces) do
         if not planes[seat] then
-            local ok, actor = pcall(create, scene, seat, face, tableMat, load)
+            local ok, actor, head = pcall(create, scene, seat, face, tableMat, load)
             if ok then
-                planes[seat] = { actor = actor, face = face }
+                planes[seat] = { actor = actor, face = face, head = head }
                 scene.log("Custom portrait mounted in the bar at " .. seat)
             elseif scene.portraitPlaneError ~= actor then
                 scene.portraitPlaneError = actor

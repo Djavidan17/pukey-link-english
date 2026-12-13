@@ -419,7 +419,7 @@ function original.startDrunkPlayback(scene, view, now)
         end
     end
     if not drunk then return end
-    scene.drunkPlayback = { since = now, stage = "lead-in" }
+    scene.drunkPlayback = { since = now, stage = "lead-in", swayAt = selfDrunk and now or nil }
     if not selfDrunk then return "有玩家醉倒了" end
 
     local ok, reason = pcall(function()
@@ -455,21 +455,62 @@ function original.tickDrunkPlayback(scene, now)
     local playback = scene.drunkPlayback
     if not playback then return false end
     local elapsed = now - playback.since
+    local fadeOut, fadeIn = 0.55, 0.65
     if playback.stage == "lead-in" and elapsed >= 0.9 then
         playback.stage, playback.since = "blackout", now
-        playback.fading = cameraFade(scene, 0, 1, 0.55, true)
+        playback.fading = cameraFade(scene, 0, 1, fadeOut, true)
         pcall(playSound, scene.controller, "Blackout", scene.valid)
         if playback.fading then scene.log("Original drunk blackout started") end
     elseif playback.stage == "blackout" and elapsed >= 0.9 then
         stopDrunkEffect(scene, playback)
         playback.stage, playback.since = "recover", now
-        if playback.fading then cameraFade(scene, 1, 0, 0.65, false) end
-    elseif playback.stage == "recover" and elapsed >= 0.65 then
+        if playback.fading then cameraFade(scene, 1, 0, fadeIn, false) end
+    elseif playback.stage == "recover" and elapsed >= fadeIn then
         if playback.fading and scene.valid(scene.camera) then pcall(function() scene.camera:StopCameraFade() end) end
         scene.drunkPlayback = nil
         return false
     end
-    return true
+    elapsed = now - playback.since
+    if playback.stage == "recover" then return true, nil, 1 - elapsed / fadeIn end
+    local sway = playback.swayAt and now - playback.swayAt
+    return true, sway, playback.stage == "blackout" and math.min(elapsed / fadeOut, 1) or 0
+end
+
+function original.setDrunkDialogue(scene, motion, fade)
+    fade = fade or 0
+    local active = motion ~= nil or fade > 0
+    local dialogue = scene.drunkDialogue
+    if not active and not dialogue then return end
+    if not dialogue then
+        dialogue = {}
+        for _, widget in ipairs(FindAllOf("WB_MainGame_DialogueText_C") or {}) do
+            if belongsToWorld(widget, scene.world, scene.valid) then
+                local transform = widget.RenderTransform
+                dialogue[#dialogue + 1] = { widget = widget, opacity = widget:GetRenderOpacity(), transform = {
+                    Translation = { X = transform.Translation.X, Y = transform.Translation.Y },
+                    Scale = { X = transform.Scale.X, Y = transform.Scale.Y },
+                    Shear = { X = transform.Shear.X, Y = transform.Shear.Y },
+                    Angle = transform.Angle
+                } }
+            end
+        end
+        scene.drunkDialogue = dialogue
+    end
+    for _, entry in ipairs(dialogue) do
+        local widget, base = entry.widget, entry.transform
+        if scene.valid(widget) then
+            if motion then
+                widget:SetRenderTransform({
+                    Translation = { X = base.Translation.X + motion.X, Y = base.Translation.Y + motion.Y },
+                    Scale = base.Scale, Shear = { X = base.Shear.X + motion.shear, Y = base.Shear.Y },
+                    Angle = base.Angle + motion.angle
+                })
+            elseif dialogue.moving then widget:SetRenderTransform(base) end
+            if fade ~= dialogue.fade then widget:SetRenderOpacity(entry.opacity * (1 - fade)) end
+        end
+    end
+    dialogue.moving, dialogue.fade = motion ~= nil, fade
+    if not active then scene.drunkDialogue = nil end
 end
 
 function original.startPlayerClip(controller, name, valid, now, canvas, handLayout)
@@ -1286,6 +1327,7 @@ end
 
 function original.close(scene)
     if not scene then return end
+    original.setDrunkDialogue(scene)
     if scene.drunkPlayback then
         stopDrunkEffect(scene, scene.drunkPlayback)
         if scene.drunkPlayback.fading and scene.valid(scene.camera) then

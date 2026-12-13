@@ -301,8 +301,15 @@ function matchUI.hit(control, point)
 end
 
 function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, log, originalWidgets)
+    local shell = widget("/Script/UMG.CanvasPanel", owner)
     local root = widget("/Script/UMG.CanvasPanel", owner)
-    local screen = { root = root, seats = {}, cups = {}, cards = {}, targets = {}, pendingCups = {}, faces = {},
+    local underFrame = widget("/Script/UMG.CanvasPanel", owner)
+    underFrame:SetVisibility(4)
+    root:SetVisibility(4)
+    put(shell, underFrame, 0, 0, 1920, 1080, 1)
+    put(shell, root, 0, 0, 1920, 1080, 3)
+    local screen = { root = shell, content = root, drunkLayers = { underFrame, root },
+        seats = {}, cups = {}, cards = {}, targets = {}, pendingCups = {}, faces = {},
         clicked = clicked, valid = valid, log = log, animations = {}, art = {}, cardTextureCache = {}, soulTextures = {},
         originalWidgets = originalWidgets,
         owner = owner, widget = widget }
@@ -368,7 +375,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
 
     local backdrop = widget("/Script/UMG.Border", owner)
     backdrop:SetBrushColor({ R = 0.037, G = 0.014, B = 0.03, A = 0.94 })
-    put(root, backdrop, 200, 144, 1520, 790, -10)
+    put(underFrame, backdrop, 200, 144, 1520, 790, -10)
     screen.backdrop = backdrop
     screen.state, screen.stateSlot = label(504, 680, 912, 46)
     local resultPanel = widget("/Script/UMG.CanvasPanel", owner)
@@ -588,7 +595,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
     local boardLayer = widget("/Script/UMG.CanvasPanel", owner)
     boardLayer:SetVisibility(2)
     -- The original RunSkill frame at Z 2 is drawn in front of the board's UI.
-    screen.boardSlot = put(root, boardLayer, 0, 0, 1920, 1080, 1)
+    put(underFrame, boardLayer, 0, 0, 1920, 1080, 1)
     local boardHit = widget("/Script/UMG.Button", owner)
     boardHit:SetBackgroundColor({ R = 0, G = 0, B = 0, A = 0 })
     boardHit:SetVisibility(2)
@@ -736,11 +743,11 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
         local art = widget("/Script/UMG.Image", owner)
         art:SetVisibility(4)
         art:SetRenderTransformPivot({ X = 0.5, Y = 1 })
-        local artSlot = put(root, art, 0, 0, 1, 1, 0)
+        local artSlot = put(underFrame, art, 0, 0, 1, 1, 0)
         local motion = widget("/Script/UMG.Image", owner)
         motion:SetVisibility(2)
         motion:SetRenderTransformPivot({ X = 0.5, Y = 1 })
-        local motionSlot = put(root, motion, 0, 0, 1, 1, 0)
+        local motionSlot = put(underFrame, motion, 0, 0, 1, 1, 0)
         local nameFit = widget("/Script/UMG.ScaleBox", owner)
         nameFit:SetStretch(2)
         nameFit:SetVisibility(2)
@@ -766,7 +773,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
 
     screen.cardFrame = widget("/Script/UMG.Image", owner)
     screen.cardFrame:SetVisibility(2)
-    screen.cardFrameSlot = put(root, screen.cardFrame, 0, 0, 1920, 1080, 2)
+    screen.cardFrameSlot = put(shell, screen.cardFrame, 0, 0, 1920, 1080, 2)
     for index = 1, 7 do
         local cup = control(0, 0, 108, 136, "glass")
         cup.placement:SetZOrder(2)
@@ -849,7 +856,8 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
     screen.useCard = control(1540, 714, 264, 57)
     screen.cancel.placement:SetZOrder(12)
     screen.useCard.placement:SetZOrder(12)
-    screen.leave = control(1611, 55, 246, 55)
+    screen.leave = control(1611, 55, 246, 55, nil, shell)
+    screen.leave.placement:SetZOrder(4)
     screen.status = control(1525, 162, 246, 55)
     local inspection, inspectionSlot = label(0, 0, 240, 38, 26)
     local inspectionFont = inspection.Font
@@ -881,8 +889,8 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
     screen.status.label:SetFont(leaveFont)
     screen.choices = { screen.cancel, screen.useCard, screen.confirm, screen.leave, screen.status, discardPrev, discardNext }
 
-    root:SetVisibility(2)
-    local slot = canvas:AddChildToCanvas(root)
+    shell:SetVisibility(2)
+    local slot = canvas:AddChildToCanvas(shell)
     slot:SetAnchors({ Minimum = { X = 0.0, Y = 0.0 }, Maximum = { X = 1.0, Y = 1.0 } })
     slot:SetOffsets({ Left = 0.0, Top = 0.0, Right = 0.0, Bottom = 0.0 })
     slot:SetZOrder(40)
@@ -1812,6 +1820,11 @@ function matchUI.setMeterCloseup(screen, enabled)
     else screen.redraw = true end
 end
 
+local function showCardFrame(screen)
+    local visible = screen.drunkFrame or (screen.cardView and not screen.meterCloseup)
+    screen.cardFrame:SetVisibility(screen.cardFrameReady and visible and 3 or 2)
+end
+
 function matchUI.syncTable(screen, view)
     for index, column in ipairs(screen.seats) do
         local player = view.players[index]
@@ -1827,7 +1840,7 @@ function matchUI.syncTable(screen, view)
             screen.stateX, screen.stateY = x, y
         end
     end
-    screen.cardFrame:SetVisibility(screen.cardFrameReady and screen.cardView and not screen.meterCloseup and 3 or 2)
+    showCardFrame(screen)
     for index, button in ipairs(screen.cups) do
         local cup = view.cups[index]
         if button.display:IsVisible() then
@@ -2318,6 +2331,36 @@ function matchUI.showRoundRewards(screen, view, now)
         return false
     end
     return true
+end
+
+function matchUI.setDrunkPresentation(screen, elapsed, fade)
+    fade = fade or 0
+    local showFrame = elapsed ~= nil or (screen.drunkFrame == true and fade > 0)
+    if showFrame ~= (screen.drunkFrame == true) then
+        screen.drunkFrame = showFrame
+        showCardFrame(screen)
+    end
+    local motion
+    if elapsed then
+        local amount = math.min(elapsed / 0.16, 1)
+        motion = {
+            X = math.sin(elapsed * 13) * 25 * amount, Y = math.sin(elapsed * 17) * 12 * amount,
+            angle = math.sin(elapsed * 9) * 1.9 * amount, shear = math.sin(elapsed * 12) * 0.065 * amount
+        }
+    end
+    if motion or screen.drunkMotion then
+        for _, layer in ipairs(screen.drunkLayers) do
+            layer:SetRenderTranslation({ X = motion and motion.X or 0, Y = motion and motion.Y or 0 })
+            layer:SetRenderTransformAngle(motion and motion.angle or 0)
+            layer:SetRenderShear({ X = motion and motion.shear or 0, Y = 0 })
+        end
+        screen.drunkMotion = motion ~= nil
+    end
+    if fade ~= (screen.drunkFade or 0) then
+        for _, layer in ipairs(screen.drunkLayers) do layer:SetRenderOpacity(1 - fade) end
+        screen.drunkFade = fade
+    end
+    return motion
 end
 
 function matchUI.waitForSettlement(screen, leave, message)

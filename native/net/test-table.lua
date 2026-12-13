@@ -7,7 +7,6 @@ local methods = {}
 local function create(kind)
     return setmetatable({ kind = kind, children = {}, visible = true, Font = {} }, { __index = methods })
 end
-function methods:AddChildToCanvas() return create() end
 local function addChild(self, child)
     self.children[#self.children + 1] = child
     local slot = create()
@@ -16,6 +15,7 @@ local function addChild(self, child)
     child.parent, child.Slot = self, slot
     return slot
 end
+methods.AddChildToCanvas = addChild
 methods.AddChildToVerticalBox, methods.AddChildToHorizontalBox, methods.AddChildToOverlay = addChild, addChild, addChild
 function methods:IsA(kind) return self.kind == kind end
 function methods:GetAddress() return self.address or self end
@@ -31,7 +31,7 @@ function methods:SetRenderTransformPivot(value) self.pivot = value end
 function methods:SetRenderTransformAngle(value) self.angle = value end
 function methods:SetRenderScale(value) self.scale = value end
 function methods:SetRenderShear(value) self.shear = value end
-function methods:SetRenderTranslation() end
+function methods:SetRenderTranslation(value) self.translation = value end
 function methods:SetRenderOpacity(value) self.opacity = value end
 function methods:SetAnchors() end
 function methods:SetOffsets() end
@@ -112,7 +112,22 @@ local nativeScreen = module.attach(create(), create(), { NavText = {} }, create,
 nativeScreen.originalScene = true
 assert(nativeScreen.ruleRail.heading == originalHeading and nativeScreen.ruleRail.entries[1].bar == originalBar)
 assert(nativeScreen.ruleRail.entries[1].name == originalName and originalHeading.text == "梵诡")
-assert(nativeScreen.cardFrameSlot.zOrder > nativeScreen.boardSlot.zOrder)
+local belowFrame, aboveFrame = table.unpack(nativeScreen.drunkLayers)
+assert(nativeScreen.drunkBoard.layer:GetParent() == belowFrame and nativeScreen.state:GetParent() == aboveFrame)
+assert(belowFrame.Slot.zOrder < nativeScreen.cardFrameSlot.zOrder and aboveFrame.Slot.zOrder > nativeScreen.cardFrameSlot.zOrder)
+assert(nativeScreen.cardFrame:GetParent() == nativeScreen.root and nativeScreen.leave.display:GetParent() == nativeScreen.root)
+nativeScreen.cardFrameReady = true
+module.setDrunkPresentation(nativeScreen, 0.4, 0.5)
+assert(belowFrame.translation.X ~= 0 and belowFrame.translation.X == aboveFrame.translation.X)
+assert(belowFrame.angle == aboveFrame.angle and belowFrame.shear.X == aboveFrame.shear.X)
+assert(belowFrame.opacity == 0.5 and aboveFrame.opacity == 0.5)
+assert(nativeScreen.cardFrame:IsVisible() and not nativeScreen.cardFrame.opacity and not nativeScreen.leave.display.opacity)
+assert(not nativeScreen.cardFrame.translation and not nativeScreen.leave.display.translation)
+module.setDrunkPresentation(nativeScreen, nil, 0.25)
+assert(belowFrame.translation.X == 0 and aboveFrame.shear.X == 0 and aboveFrame.opacity == 0.75)
+assert(nativeScreen.cardFrame:IsVisible())
+module.setDrunkPresentation(nativeScreen)
+assert(belowFrame.opacity == 1 and aboveFrame.opacity == 1 and not nativeScreen.cardFrame:IsVisible())
 assert(nativeScreen.cards[1].placement.zOrder > nativeScreen.cups[1].placement.zOrder)
 local ribbonClick = module.clickPoint(806, 344, 923, 520)
 assert(module.hit(nativeScreen.confirm, ribbonClick), "The visible 对决 ribbon must accept clicks")

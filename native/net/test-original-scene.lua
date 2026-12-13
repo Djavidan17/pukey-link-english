@@ -537,12 +537,43 @@ assert(not module.startDrunkPlayback(blackoutScene, viewOfRound, 0) and not modu
 viewOfRound.last.entries[2].status = "醉倒"
 assert(module.startDrunkPlayback(blackoutScene, viewOfRound, 0) == "有玩家醉倒了" and spawnedEffects == 0)
 assert(module.tickDrunkPlayback(blackoutScene, 1) and fades[1].to == 1 and fades[1].hold)
+local active, sway, fade = module.tickDrunkPlayback(blackoutScene, 1.275)
+assert(active and not sway and math.abs(fade - 0.5) < 0.01)
 assert(module.tickDrunkPlayback(blackoutScene, 2) and fades[2].from == 1 and fades[2].to == 0)
 assert(not module.tickDrunkPlayback(blackoutScene, 3) and stopped == 1 and #fades == 2)
 viewOfRound.selfId = 2
 assert(module.startDrunkPlayback(blackoutScene, viewOfRound, 4) == "你醉倒了")
 assert(spawnedEffects == 1 and effect.enabled and effect.level == 4)
+active, sway, fade = module.tickDrunkPlayback(blackoutScene, 4.5)
+assert(active and sway == 0.5 and fade == 0)
 assert(module.tickDrunkPlayback(blackoutScene, 5) and fades[3].to == 1)
+active, sway, fade = module.tickDrunkPlayback(blackoutScene, 5.7)
+assert(active and sway > 0.9 and fade == 1)
 assert(module.tickDrunkPlayback(blackoutScene, 6) and effect.deleted and fades[4].to == 0)
+active, sway, fade = module.tickDrunkPlayback(blackoutScene, 6.325)
+assert(active and not sway and math.abs(fade - 0.5) < 0.01)
 assert(not module.tickDrunkPlayback(blackoutScene, 7) and stopped == 2 and #fades == 4)
+
+local dialogueWorld = { GetAddress = function() return 42 end }
+local dialogueWidget = {
+    GetFullName = function() return "WB_MainGame_DialogueText_C Dialogue" end,
+    GetWorld = function() return dialogueWorld end,
+    GetRenderOpacity = function() return 0.8 end,
+    RenderTransform = { Translation = { X = 8, Y = 12 }, Scale = { X = 1, Y = 1 },
+        Shear = { X = 0, Y = 0 }, Angle = 2 },
+    SetRenderTransform = function(self, transform) self.shownTransform = transform end,
+    SetRenderOpacity = function(self, opacity) self.shownOpacity = opacity end
+}
+function FindAllOf(class)
+    assert(class == "WB_MainGame_DialogueText_C")
+    return { dialogueWidget }
+end
+blackoutScene.world = dialogueWorld
+module.setDrunkDialogue(blackoutScene, { X = 5, Y = -5, shear = 0.08, angle = -1 }, 0.5)
+assert(dialogueWidget.shownTransform.Translation.X == 13 and dialogueWidget.shownTransform.Angle == 1)
+assert(dialogueWidget.shownOpacity == 0.4)
+module.setDrunkDialogue(blackoutScene, nil, 1)
+assert(dialogueWidget.shownTransform.Translation.X == 8 and dialogueWidget.shownOpacity == 0)
+module.setDrunkDialogue(blackoutScene)
+assert(dialogueWidget.shownOpacity == 0.8 and not blackoutScene.drunkDialogue)
 print("Original-scene adapter: mirror turns and shared idle/action pose, rule dialogue, camera, and drinking glove verified.")

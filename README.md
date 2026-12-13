@@ -4,7 +4,7 @@
 
 ## 安装
 
-在 Releases 下载 `PhantomToast-Native-1.0.9.zip`，完整解压后启动 `together.exe`。需要安装并登录 Steam，支持原版 Build 27229662 和 27263398。进入主菜单后选择「联机游戏」。
+在 Releases 下载 `PhantomToast-Native-1.0.10.zip`，完整解压后启动 `together.exe`。需要安装并登录 Steam，支持原版 Build 27229662 和 27263398。进入主菜单后选择「联机游戏」。
 
 - [使用方法](native/使用方法.md)
 - [联机玩法规则](native/联机玩法规则.md)

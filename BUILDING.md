@@ -17,7 +17,7 @@ node native/net/make-match.mjs
 .\native\net\build.cmd 'C:\path\to\VC\Auxiliary\Build\vcvars64.bat'
 if ($LASTEXITCODE -ne 0) { throw '网络模块构建失败' }
 
-$out = Join-Path $PWD 'dist\PhantomToast-Native-1.0.9'
+$out = Join-Path $PWD 'dist\PhantomToast-Native-1.0.10'
 $scripts = Join-Path $out 'Mods\PhantomToastNative\Scripts'
 New-Item -ItemType Directory -Path $scripts -Force | Out-Null
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -30,7 +30,7 @@ Copy-Item -LiteralPath native\UE4SS_v4.0.0.zip,native\使用方法.md,native\联
 Copy-Item -LiteralPath Licenses -Destination $out -Recurse
 ```
 
-将 `dist/PhantomToast-Native-1.0.9` 内的文件压成 ZIP，使 `together.exe`、`Mods` 和 `UE4SS_v4.0.0.zip` 位于压缩包根目录。用已安装的 Steam 原版游戏测试。
+将 `dist/PhantomToast-Native-1.0.10` 内的文件压成 ZIP，使 `together.exe`、`Mods` 和 `UE4SS_v4.0.0.zip` 位于压缩包根目录。用已安装的 Steam 原版游戏测试。
 
 ## 回归测试
 

@@ -588,7 +588,7 @@ local function updatePlayerClips(screen, presentation, view, drinks)
     local nextClip = table.remove(screen.playerClips, 1)
     if not nextClip then return false end
     local ok, clip = pcall(originalScene.startPlayerClip, presentation.controller, nextClip, valid, now,
-        screen.root, screen.duelHandLayout)
+        screen.content, screen.duelHandLayout)
     if ok and clip then
         screen.playerClip, screen.playerClipKind = clip, nextClip
         if clip.attached and presentation.original then presentation.original.matchConfirm = clip.widget:GetAddress() end
@@ -806,7 +806,11 @@ local function updateMatch(presentation, useOriginal)
             screen.drunkVersion = performanceVersion
             screen.drunkStatus = originalScene.startDrunkPlayback(scene, room.view, now)
         end
-        if scene and originalScene.tickDrunkPlayback(scene, now) then
+        local playingDrunk, sway, fade
+        if scene then playingDrunk, sway, fade = originalScene.tickDrunkPlayback(scene, now) end
+        local motion = matchUI.setDrunkPresentation(screen, sway, fade)
+        if scene then originalScene.setDrunkDialogue(scene, motion, fade) end
+        if playingDrunk then
             matchUI.waitForSettlement(screen, function() rooms.returnToLobby(room) end, screen.drunkStatus)
             return
         end
@@ -821,6 +825,8 @@ local function updateMatch(presentation, useOriginal)
         matchUI.waitForSettlement(screen, function() rooms.returnToLobby(room) end)
         return
     end
+    matchUI.setDrunkPresentation(screen)
+    if presentation.original then originalScene.setDrunkDialogue(presentation.original) end
     if screen.meterShotAt and presentation.original then
         screen.meterShotAt = nil
         originalScene.setMeterView(presentation.original, false)

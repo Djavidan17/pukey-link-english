@@ -1,0 +1,151 @@
+local folder = ...
+package.path=folder.."/?.lua;"..package.path
+local bar, directory=require("tavern"),require("directory")
+local queue, response, token={},nil,0
+local hints={}
+local net={
+    directorySend=function(host,data) queue[#queue+1]=data; return true end,
+    directoryPoll=function()
+        if response then local r=response; response=nil; return table.unpack(r) end
+    end,
+    pingLocation=function(loc)
+        if not loc then return "self" end
+        return ({slow=220,near=23})[loc]
+    end,
+    randomToken=function(big) token=token+1; return string.rep(tostring(token),big and 64 or 32) end
+}
+local d=directory.new(net,"example.invalid")
+local r={mode="host",seat=1,seats={},gameMode="party",code="109775241000000005-ABCDEF0123456789"}
+bar.reset(r)
+r.listing={ready=true,poll=function() end,publish=function(_,cmd)
+    if cmd:match("^NET ") then hints[#hints+1]=cmd else queue[#queue+1]=cmd end
+    return true
+end}
+d:tick(r,false,1)
+assert(#queue==0)
+assert(not bar.visibility({mode="join",seat=2,code=r.code},true))
+assert(bar.visibility(r,true))
+d:tick(r,false,2)
+assert(not queue[1]:find("ABCDEF",1,true) and queue[1]:match("^PUT"))
+local public=r.publicPass
+response={204}
+d:tick(r,false,3)
+d:tick(r,false,26)
+assert(#queue==1)
+d:tick(r,false,28)
+assert(queue[2]:match("^BEAT"))
+assert(#hints==1 and hints[1]=="NET self")
+assert(bar.visibility(r,false) and r.publicPass==nil)
+response={204}
+d:tick(r,false,29)
+assert(queue[3]:match("^DROP"))
+response={204}
+d:tick(r,false,30)
+assert(#queue==3)
+assert(bar.visibility(r,true))
+d:tick(r,false,31)
+assert(public~=r.publicPass)
+r.match=true
+response={204}
+d:tick(r,false,32)
+assert(queue[5]:match("^DROP"))
+response={204}
+d:tick(nil,true,33)
+assert(queue[6]:match("^LIST"))
+local a,b=("A"):rep(8),("B"):rep(8)
+local page=("f"):rep(24).."\t0\t1\n"..a.."\tparty\t3\tFirst\tA\n"..b.."\tfast\t2\tSecond\tA"
+response={200,page,78}
+d:tick(nil,true,34)
+assert(d.rows[1].ms==78 and d.rows[2].ms==78)
+assert(#d.rows==2 and d.rows[2].route=="A")
+assert(d:request("QUICK"))
+d:tick(nil,true,35)
+response={200,page}
+d:tick(nil,true,36)
+assert(queue[#queue]=="OPEN\t"..a.."\tA")
+response={404}
+d:tick(nil,true,37)
+assert(queue[#queue]=="OPEN\t"..b.."\tA")
+d:cancel()
+response={200,"109775241000000001-"..a}
+d:tick(nil,false,38)
+assert(not d.joinCode)
+d:switch()
+d:tick(nil,true,39)
+assert(d.pool=="S" and not d.rows[1] and queue[#queue]:match("S$"))
+response={200,page}
+d:tick(nil,true,40)
+assert(#d.rows==0 and not d.joinCode and d.nextRead>40)
+response=nil
+local casual=("c"):rep(24).."\t0\t1\n"..a.."\tparty\t3\tCoffee\tS\n"..b.."\tfast\t2\tTea\tC"
+local function sent(text) assert(queue[#queue]==text,queue[#queue]) end
+assert(d:request("QUICK")); d:tick(nil,true,41); sent("QUICK\t0\t-\tS")
+response={200,casual};d:tick(nil,true,42);sent("OPEN\t"..a.."\tS")
+response={404};d:tick(nil,true,43);sent("OPEN\t"..b.."\tS")
+local relay="C20-"..("B"):rep(40)
+response={200,relay};d:tick(nil,true,44);assert(d.joinCode==relay)
+d:switch();d:tick(nil,true,45);sent("LIST\t0\t-\tA")
+-- A click while an automatic LIST is in flight must not disappear.
+assert(d:request("QUICK"));response={200,page};d:tick(nil,true,46);sent("QUICK\t0\t-\tA")
+response={200,page};d:tick(nil,true,47);sent("OPEN\t"..a.."\tA")
+local authority="A20-"..("A"):rep(40)
+-- A late OPEN from the old pool cannot join a room or continue the fallback list.
+d:switch();assert(d:request("QUICK"));response={200,authority};d:tick(nil,true,48)
+sent("QUICK\t0\t-\tS");assert(not d.joinCode and not d.candidates)
+response={200,casual};d:tick(nil,true,49);sent("OPEN\t"..a.."\tS")
+response={200,authority};d:tick(nil,true,50);assert(not d.joinCode and not d.candidates)
+d:switch();assert(d:request("QUICK"));d:tick(nil,true,51);sent("QUICK\t0\t-\tA")
+response={200,page};d:tick(nil,true,52);sent("OPEN\t"..a.."\tA")
+response={200,authority};d:tick(nil,true,53);assert(d.joinCode==authority)
+d:switch();assert(d:request("QUICK"));d:tick(nil,true,54);sent("QUICK\t0\t-\tS")
+response={200,casual};d:tick(nil,true,55);sent("OPEN\t"..a.."\tS")
+local steam="109775241000000001-"..("A"):rep(16)
+response={200,steam};d:tick(nil,true,56);assert(d.joinCode==steam)
+print("QUICK uses current pool for public, Steam and relay, ignores old pool and wrong OPEN")
+local latency=directory.new(net,"example.invalid")
+latency:switch();latency:tick(nil,true,1);sent("LIST\t0\tP-\tS")
+response={200,casual:gsub("\tS\n","\tS\tnear\n").."\t41",26}
+latency:tick(nil,true,2)
+assert(latency.rows[1].ms==23 and latency.rows[2].ms==67)
+latency:tick(nil,true,18);sent("LIST\t0\tP"..("c"):rep(24).."\tS")
+response={204,"",34};latency:tick(nil,true,19)
+assert(latency.rows[1].ms==23 and latency.rows[2].ms==75)
+latency:tick(nil,true,35);response={200,casual,19};latency:tick(nil,true,36)
+assert(not latency.rows[1].ms and not latency.rows[2].ms)
+latency:switch();latency:tick(nil,true,37);response={200,page,31};latency:tick(nil,true,38)
+assert(latency.rows[1].ms==31)
+latency:tick(nil,true,55);response={204,"",58};latency:tick(nil,true,56);assert(latency.rows[2].ms==58)
+print("Row latency: server response, Steam estimate, two relay legs, unknown, cached list refresh passed")
+local cold=directory.new(net,"example.invalid")
+cold:tick(nil,true,1)
+response={200,page,310,true};cold:tick(nil,true,2)
+assert(not cold.rows[1].ms and cold.nextRead==4)
+cold:tick(nil,true,3);assert(not cold.pending)
+cold:tick(nil,true,4);sent("LIST\t0\t"..("f"):rep(24).."\tA")
+response={204,"",63,false};cold:tick(nil,true,5)
+assert(cold.rows[1].ms==63 and cold.nextRead==20)
+cold:switch();cold:tick(nil,true,6)
+response={200,casual:gsub("\tS\n","\tS\tnear\n").."\t41",310,true}
+cold:tick(nil,true,7)
+assert(cold.rows[1].ms==23 and not cold.rows[2].ms and cold.nextRead==9)
+cold:tick(nil,true,9);response={204,"",62,false};cold:tick(nil,true,10)
+assert(cold.rows[1].ms==23 and cold.rows[2].ms==103)
+print("Cold connection passed: exclude startup, keep Steam estimate, recheck server and relay in 2 seconds")
+local out={}
+local host={mode="host",seat=1,seats={[12]=2},portraits={"fam","a01"},names={"a","b"},
+    socket={send=function(_,peer,data) out[#out+1]=data; return true end}}
+bar.reset(host)
+host.story="private"
+host.drinks=999
+bar.input(host,12,"W 999999 0 0",1)
+assert(not host.walkers[2])
+bar.input(host,12,"W -120 60 96",1)
+bar.tick(host,1,function() return "41" end)
+assert(#out==2 and not table.concat(out):find("private") and not table.concat(out):find("999"))
+assert(out[2]:find(" 2:-120:60:96",1,true))
+bar.tick(host,1.2,function() return "41" end)
+assert(#out==2)
+bar.input(host,12,"W 10 12 13",1.21)
+bar.tick(host,1.33,function() return "41" end)
+assert(#out==3 and not out[3]:find("1:",1,true) and out[3]:find("2:10:12:13",1,true))
+print("Room authority, rotation, heartbeat, quick sort, cancellation, bounds, idle and private fields passed")

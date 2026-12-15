@@ -72,7 +72,7 @@ function receive(frame) {
   if (frame === 'FINISH' || frame === 'ABORT' || frame === 'FULL' || frame === 'REJECT') socket.end();
 }
 
-socket.on('connect', () => send('HELLO 18 ' + key.toUpperCase() + ' ' + portrait + ' -'));
+socket.on('connect', () => send('HELLO 20 ' + key.toUpperCase() + ' ' + portrait + ' -'));
 socket.on('data', chunk => {
   pending = Buffer.concat([pending, chunk]);
   while (pending.length >= 2) {

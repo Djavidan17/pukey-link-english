@@ -101,6 +101,89 @@ function selectAll(match) {
   }
 }
 
+test('party combo thresholds use the original seats and normal rounds only', () => {
+  for (const speed of ['normal', 'fast']) for (const seats of [2, 3, 4]) {
+    const game = fixture({speed}, seats);
+    firstRound(game);
+    for (const [round, percent] of [[1,0],[5,0],[6,20],[10,20],[11,30],[15,30],[16,40],[20,40],[21,50],[26,50],[1000,50]]) {
+      game.round = round;
+      let combos = 0;
+      for (let hit = 0; hit < 100; hit++) {
+        game.rng = n => n === 100 ? hit : n - 1;
+        const drawn = game.chooseRules();
+        assert.equal(new Set(drawn).size, drawn.length);
+        assert.equal(drawn.length, seats >= 3 && hit < percent ? 2 : 1);
+        if (drawn.length === 2) {
+          combos++;
+          assert.ok(!config.partyRuleCombo.incompatible.some(pair => pair.every(k => drawn.includes(k))));
+        }
+      }
+      assert.equal(combos, seats === 2 ? 0 : percent);
+    }
+    game.round = 5;
+    game.rng = () => 0;
+    game.beginRound([game.order[0]], 'penalty');
+    assert.deepEqual(game.rules, []);
+    assert.equal(game.round, 5);
+    game.beginRound();
+    assert.equal(game.round, 6);
+    assert.equal(game.rules.length, seats > 2 ? 2 : 1);
+    for (const player of game.players) assert.deepEqual(game.view(player.id).rules.map(r => r.key), game.rules);
+  }
+});
+
+test('party combos stay enabled after an elimination or departure and omit favor with two survivors', () => {
+  const m = fixture({}, 4);
+  firstRound(m);
+  m.player('3').departed = true;
+  m.player('2').lives = 0;
+  m.round = 5;
+  m.rng = n => n === 100 ? 19 : n - 1;
+  m.beginRound(['0','1']);
+  assert.deepEqual(m.rules, ['double','triple']);
+  assert.equal(m.alcoholMultiplier(), 6);
+  assert.equal(m.living().length, 2);
+  for (let i = 0; i < 16; i++) {
+    m.rng = n => n === 100 ? 0 : Math.min(i,n - 1);
+    assert.ok(!m.chooseRules().includes('favor'));
+  }
+});
+
+test('double and triple combine to x6 for deal, inspection, conversion and settlement', () => {
+  for (const pair of [['double','triple'],['triple','double']]) {
+    const m = fixture({}, 3);
+    firstRound(m);
+    m.round = 5;
+    m.chooseRules = () => pair;
+    m.rng = () => 0;
+    m.beginRound();
+    const p = m.player(m.active);
+    p.known = [1,2,3];
+    p.intox = 3;
+    p.hand = [m.card('heaven'),m.card('heaven')];
+    assert.ok(m.view(p.id).offer.every(c => c.abv === 6));
+    assert.match(m.view(p.id).rules.find(r => r.key === 'triple').description,/六倍/);
+    m.act(p.id,{type:'play',card:p.hand[0].uid,cup:2});
+    m.rng = n => n-1;
+    m.act(p.id,{type:'play',card:p.hand[0].uid,cup:3});
+    assert.deepEqual(m.view(p.id).cups.slice(0,3).map(c=>c.visible.abv),[6,-18,54]);
+    selectAll(m);
+    const entry = m.last.entries.find(e => e.id === p.id);
+    assert.equal(entry.delta, 6);
+    assert.equal(entry.value, 9);
+  }
+});
+
+test('two guaranteed drinks occupy different cups and targeted rules share one seat', () => {
+  const m = fixture({}, 3);
+  m.chooseRules = () => ['water','spirit'];
+  firstRound(m);
+  for (const key of ['water','spirit']) assert.ok(m.cups.some(c => c.key === key));
+  m.chooseRules = () => ['decree','last'];
+  m.beginRound();
+  for (const {id} of m.players) assert.equal(m.view(id).ruleTarget, m.anchor);
+});
+
 test('Fam favor is available only while three or more party players remain', () => {
   const omit = config.partyRulePool.filter(rule => rule !== 'favor');
   for (const speed of ['normal', 'fast']) {
@@ -168,6 +251,10 @@ test('opening soul picks are private, stack once per drink, and boost the shared
   match.rng = random;
   assert.equal(match.phase, 'souls');
   assert.equal(match.dice.leader, '1');
+  // Force a shared sin option so the weight test is independent of the expanded draw pool.
+  for (const p of match.players.slice(0, 2)) {
+    p.soulOptions = ['lucifabsinthe', ...p.soulOptions.filter(key => key !== 'lucifabsinthe').slice(0, 2)];
+  }
   const offers = match.players.flatMap(({ id }) => {
     const state = match.view(id);
     const choices = state.local.soulOptions;
@@ -220,6 +307,205 @@ test('opening soul picks are private, stack once per drink, and boost the shared
   const duel = fixture({ mode: 'duel' }, 2);
   assert.equal(duel.view('0').local.soulOptions, undefined);
   assert.deepEqual(duel.view('0').activeSouls, []);
+});
+
+test('party deals three distinct options from all 19 opening souls in both speeds', () => {
+  const all = [...Object.keys(config.sinSouls), ...Object.keys(config.personalSouls)].sort();
+  assert.equal(all.length, 19);
+  for (const speed of ['normal', 'fast']) {
+    let seed = 8242;
+    const seen = new Set();
+    for (let n = 0; n < 60; n++) {
+      const match = new Match({ speed }, max => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return Math.floor((seed / 2 ** 32) * max);
+      });
+      for (let i = 0; i < 2 + n % 3; i++) match.addPlayer(String(i), 'seat ' + i);
+      match.act('0', { type: 'start' });
+      rolls(match);
+      for (const { id } of match.players) {
+        const options = match.view(id).local.soulOptions;
+        assert.equal(options.length, 3);
+        assert.equal(new Set(options.map(o => o.key)).size, 3);
+        for (const group of config.soulDraw.groups) {
+          assert.ok(options.filter(o => group.keys.includes(o.key)).length <= 1);
+        }
+        for (const o of options) {
+          assert.ok(o.name && (o.drink ? o.multiplier === 2 : o.effect && o.detail));
+          seen.add(o.key);
+        }
+      }
+    }
+    assert.deepEqual([...seen].sort(), all);
+  }
+});
+
+test('weighted opening souls remove the whole family and draw each member uniformly', () => {
+  const match = new Match({});
+  const singles = [...Object.keys(config.sinSouls), 'drunkard'];
+  const virtues = ['charity', 'hope', 'faith', 'prudence', 'justice', 'courage', 'order'];
+  const cursed = ['cursed1', 'cursed2', 'cursed3'];
+  const family = key => virtues.includes(key) ? 'virtue' : cursed.includes(key) ? 'cursed' : key;
+  for (let position = 0; position < 3; position++) {
+    const counts = new Map();
+    // Fill earlier slots with ordinary singletons, then visit every ticket of this slot.
+    const bound = 1250 - position * 100;
+    for (let ticket = 0; ticket < bound; ticket++) {
+      let index = 0;
+      match.rng = max => {
+        if (max === 3 || max === 7) return ticket % max;
+        if (index++ === position) {
+          assert.equal(max, bound);
+          return ticket;
+        }
+        return index <= position ? 0 : max - 1;
+      };
+      const options = match.drawSoulOptions().map(family);
+      assert.equal(new Set(options).size, 3);
+      const key = options[position];
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    for (const key of singles.slice(position)) assert.equal(counts.get(key), 100);
+    assert.equal(counts.get('virtue'), 100);
+    assert.equal(counts.get('cursed'), 50);
+    assert.equal(counts.get('blessed'), 300);
+  }
+  for (const [start, members, weight] of [[800, virtues, 100], [900, cursed, 50], [950, ['blessed'], 300]]) {
+    members.forEach((key, rank) => {
+      const bounds = [];
+      match.rng = max => {
+        if (max === 3 || max === 7) { assert.equal(max, members.length); return rank; }
+        bounds.push(max);
+        return bounds.length === 1 ? start : 0;
+      };
+      const options = match.drawSoulOptions();
+      assert.equal(options[0], key);
+      assert.equal(new Set(options.map(family)).size, 3);
+      assert.deepEqual(bounds, [1250, 1250 - weight, 1150 - weight]);
+    });
+  }
+});
+
+function selectedSouls(keys, settings = {}) {
+  const match = fixture(settings, keys.length);
+  rolls(match);
+  match.chooseRules = () => [];
+  for (const [seat, key] of keys.entries()) {
+    const player = match.players[seat];
+    if (key) player.soulOptions[0] = key;
+    const action = { type: 'choose-soul', choice: key ? 1 : 0 };
+    match.act(player.id, action);
+    assert.equal(match.act(player.id, action), false);
+  }
+  match.act(match.active, { type: 'direction', direction: 1 });
+  return match;
+}
+
+test('personal cap souls affect only their owner, once, across normal and penalty rounds', () => {
+  const bonuses = { drunkard: 6, charity: 5, hope: 5, faith: 5, prudence: 5, justice: 5, courage: 5,
+    order: 5, cursed1: 5, cursed2: 8, cursed3: 12 };
+  for (const [key, bonus] of Object.entries(bonuses)) {
+    const match = selectedSouls([key, null, key], { cap: 94 });
+    const view = match.view('1');
+    assert.deepEqual(view.players.map(p => p.cap), [94 + bonus, 94, 94 + bonus]);
+    assert.deepEqual(view.activeSouls.map(s => s.key), [key]);
+    assert.equal(view.activeSouls[0].effect, '醉酒上限 +' + bonus);
+    assert.ok(view.players.every(p => p.cards === 2));
+    match.player('0').capLoss += 2;
+    match.player('0').capBonus += 3;
+    for (const kind of ['penalty', 'normal']) {
+      match.beginRound(['0', '1', '2'], kind);
+      assert.deepEqual(match.view('0').players.map(p => p.cap), [95 + bonus, 94, 94 + bonus]);
+      assert.equal(!!match.view('0').local.canSwap, key.startsWith('cursed'));
+      assert.equal(match.view('2').local.canSwap, undefined);
+      const total = Object.values(config.drinks).reduce((sum, drink) => sum + drink.weight, 0);
+      const limits = [];
+      match.rng = max => { limits.push(max); return 0; };
+      match.makeCups();
+      assert.equal(limits[0], total);
+    }
+  }
+});
+
+test('blessing adds one opening basic draw and discounts each rank, including fog and relative gates', () => {
+  for (const speed of ['normal', 'fast']) {
+    const match = selectedSouls(['blessed', null, 'blessed'], { speed });
+    const [owner, other] = match.players;
+    assert.deepEqual(match.players.map(p => p.hand.length), [3, 2, 3]);
+    assert.ok(['check', 'double', 'cool'].includes(owner.hand[2].id));
+    assert.equal(match.kissUnlocked, speed === 'fast');
+    const ids = owner.hand.map(c => c.uid);
+    for (const kind of ['normal', 'penalty', 'normal']) {
+      match.beginRound(['0', '1', '2'], kind);
+      assert.deepEqual(owner.hand.map(c => c.uid), ids);
+      assert.equal(match.cardLevel(owner, 'check').gate, 0);
+      assert.equal(match.cardLevel(other, 'check').gate, 1);
+      for (const fog of [0, 20]) {
+        match.rules = fog ? ['fog'] : [];
+        for (const id of Object.keys(config.cardUnlocks)) {
+          for (const [level, gate] of config.cards[id].gate.entries()) {
+            const required = Math.max(0, (id === 'kiss' ? match.cap(owner) : 0) + gate + fog - 3);
+            owner.intox = required;
+            const card = match.describeCard(owner, id);
+            assert.equal(card.level, level);
+            assert.equal(card.required, required);
+            if (required > 0) {
+              owner.intox--;
+              assert.equal(match.cardLevel(owner, id).level, level - 1);
+            }
+          }
+        }
+      }
+    }
+  }
+});
+
+test('cursed exchange is private, once per turn, consumes the original slot and respects the draw pool', () => {
+  for (const key of ['cursed1', 'cursed2', 'cursed3']) {
+    const match = selectedSouls([key, null, key, null]);
+    const [p, other] = match.players;
+    match.beginRound(['0', '1', '2', '3']);
+    const swap = (card, id = '0') => match.act(id, { type: 'swap-card', card });
+    assert.throws(() => swap(other.hand[0].uid, '1'), /轮到/);
+    assert.throws(() => swap(other.hand[0].uid), /自己的手牌/);
+    p.hand = [{ ...match.card('badDrunk'), level: 0, turns: 2 }, match.card('cool')];
+    const keep = p.hand[1];
+    match.rules = ['tax', 'ban'];
+    match.bannedCard = 'check';
+    match.rng = () => 0;
+    const before = match.view('1');
+    const original = p.hand[0].uid;
+    swap(original);
+    assert.equal(p.hand[0].id, 'check');
+    assert.notEqual(p.hand[0].uid, original);
+    assert.equal(p.hand[1], keep);
+    assert.equal(match.effects(p).length, 0);
+    assert.equal(p.intox, 0);
+    assert.equal(match.totals.get('0').tricks, 0);
+    assert.match(match.view('0').local.cards[0].disabled, /全桌禁用/);
+    assert.equal(match.view('0').local.canSwap, undefined);
+    assert.deepEqual(match.view('1').local.cards, before.local.cards);
+    assert.equal(match.view('0').shuffleId, before.shuffleId);
+    assert.throws(() => swap(keep.uid), /不能免费换牌/);
+    match.beginRound(['1', '0']);
+    assert.throws(() => swap(other.hand[0].uid, '1'), /不能免费换牌/);
+    for (let index = 0; index < 9; index++) {
+      match.beginRound(['0'], 'penalty');
+      p.hand = [match.card('check')];
+      p.turn.selectOnly = true;
+      assert.throws(() => swap(p.hand[0].uid), /不能免费换牌/);
+      p.turn.selectOnly = false;
+      p.overflow = true;
+      assert.throws(() => swap(p.hand[0].uid), /弃至上限/);
+      p.overflow = false;
+      match.rng = max => index % max;
+      swap(p.hand[0].uid);
+      assert.notEqual(p.hand[0].id, 'check');
+      assert.notEqual(p.hand[0].id, 'kiss');
+    }
+    match.beginRound(['0', '1', '2', '3']);
+    assert.equal(match.view('0').local.canSwap, true);
+  }
 });
 
 test('all seats may skip opening souls and a vacant seat does not block the game', () => {
@@ -495,7 +781,7 @@ test('liver counts toward the hand limit and discarding it removes its effect im
   assert.equal(match.effects(p).some(e => e.name === '恶魔之肝'), false);
 });
 
-test('bell hits accumulate, skip cards, and the last available cup immediately ends actions', () => {
+test('bell hits accumulate without blocking play, and the last available cup ends actions', () => {
   const match = fixture({ cap: 94 });
   const [first, second, third] = firstRound(match);
   const p = match.player(first);
@@ -507,9 +793,11 @@ test('bell hits accumulate, skip cards, and the last available cup immediately e
   while (p.hand.length) match.act(first, { type: 'play', card: p.hand[0].uid });
   match.act(first, { type: 'select', cup: 1 });
   assert.equal(match.player(second).turn.need, 7);
-  assert.equal(match.player(second).turn.forbidden, true);
-  match.player(second).hand = [match.card('double')];
-  assert.throws(() => match.act(second, { type: 'play', card: match.player(second).hand[0].uid }), /跳过出牌/);
+  assert.equal(match.player(second).turn.forbidden, false);
+  match.player(second).intox = 2;
+  match.player(second).hand = [match.card('check')];
+  match.act(second, { type: 'play', card: match.player(second).hand[0].uid, cup: 2 });
+  assert.equal(match.player(second).turn.need, 7);
   match.cups.forEach(cup => { cup.abv = 1; });
   selectAll(match);
   assert.equal(match.phase, 'result');
@@ -518,6 +806,55 @@ test('bell hits accumulate, skip cards, and the last available cup immediately e
   assert.equal(summary.animationCups, 2);
   assert.equal(summary.delta, 6);
   assert.equal(match.last.entries.find(entry => entry.id === third).cups.length, 0);
+});
+
+test('each hammer replaces one cup, other cards lock and zero hands off exactly once', () => {
+  for (const finish of ['hammer', 'select', 'timeout']) {
+    const match = fixture({cap: 94});
+    const [first, second, third] = firstRound(match);
+    match.rules = [];
+    match.rng = () => 0;
+    const p = match.player(first), q = match.player(second);
+    p.intox = 50;
+    p.hand = [match.card('bell'), match.card('bell')];
+    while (p.hand.length) match.act(first, {type: 'play', card: p.hand[0].uid});
+    match.act(first, {type: 'select', cup: 1});
+    q.intox = 26;
+    q.hand = ['hammer','hammer','hammer','check'].map(k => match.card(k));
+    const smash = cup => match.act(second, {type: 'play', card: q.hand[0].uid, cup});
+    assert.equal(q.turn.need, 3);
+    smash(2);
+    assert.equal(match.active, second);
+    assert.equal(q.turn.need, 2);
+    assert.equal(match.view(second).local.cards[0].disabled, '');
+    assert.throws(() => match.act(second, {type: 'play', card: q.hand.at(-1).uid, cup: 3}), /碎杯/);
+    assert.throws(() => smash(2), /尚未被选/);
+    assert.equal(q.turn.need, 2);
+    smash(3);
+    assert.equal(q.turn.need, 1);
+    if (finish === 'hammer') smash(4);
+    else if (finish === 'timeout') match.timeoutTurn(second);
+    else match.act(second, {type: 'confirm-cups', cups: [4]});
+    assert.equal(q.turn.need, finish === 'hammer' ? 0 : 1);
+    assert.equal(q.turn.takes.length, q.turn.need);
+    assert.equal(match.active, third);
+    assert.equal(match.player(third).turn.forbidden, true);
+    assert.equal(q.turn.rewards, finish === 'hammer' ? 3 : 2);
+  }
+});
+
+test('hammer settles immediately when no cup remains despite a larger requirement', () => {
+  const match = fixture({cap: 94}, 2);
+  const [id] = firstRound(match);
+  match.rules = [];
+  const p = match.player(id);
+  p.turn.need = 3;
+  p.hand = [match.card('hammer')];
+  p.intox = 4;
+  match.cups.slice(1).forEach(cup => { cup.broken = true; });
+  match.act(id, {type:'play', card:p.hand[0].uid, cup:1});
+  assert.equal(match.phase,'result');
+  assert.equal(match.last.entries.find(e => e.id === id).cups.length,0);
 });
 
 test('cup confirmation validates the full selection before locking any cup', () => {

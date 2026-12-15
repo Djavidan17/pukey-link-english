@@ -1,6 +1,7 @@
 -- Only local definitions can provide paths. Network packets carry a portrait ID.
 local characters = { list = {}, byId = {} }
 local slots = { "idle", "cheer", "drink", "strong", "drunk", "overkill", "eliminated" }
+characters.slots = slots
 local allowed = {}
 for _, key in ipairs(slots) do allowed[key] = true end
 

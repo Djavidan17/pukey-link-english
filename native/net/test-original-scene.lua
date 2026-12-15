@@ -63,6 +63,7 @@ function world:SpawnActor(_, position, rotation)
             table.insert(self.components, mesh)
             return mesh
         end,
+        K2_GetActorLocation = function(self) return self.position end,
         K2_SetActorLocation = function(self, newPosition) self.position = newPosition end,
         K2_DestroyActor = function(self) self.deleted = true end
     }
@@ -123,6 +124,9 @@ function FindAllOf(name)
     return classes[name] and { classes[name] } or {}
 end
 function StaticFindObject(name)
+    if name:find("BaseM_UnLitMasked_RemovePostProcess",1,true) then
+        return { IsA = function(_,kind) return kind == "/Script/Engine.MaterialInterface" end }
+    end
     if nativeProjection and name == "/Script/Engine.Default__GameplayStatics" then
         return { ProjectWorldToScreen = function(_, controller, position, destination, relative)
             assert(controller == nativeProjection and relative == false)
@@ -194,6 +198,65 @@ local tableView = { phase = "act", players = view.players, selfId = 2, cups = { 
 local points = assert(module.tableGlasses(scene, tableView))
 assert(points[1].x < points[2].x and points[2].y > 540 and not points[3])
 assert(#spawned == 4, "Cups belong to the UI and must not spawn extra world actors")
+do
+    local created, active = 0, 0
+    local test = { world = {}, valid = valid, log = function(reason) error(reason) end }
+    function test.world:SpawnActor(class, pos)
+        assert(class.name == "/Script/Niagara.NiagaraActor")
+        created = created + 1
+        local fx = {}
+        function fx:SetAsset(asset) assert(asset.name:find("/NS_Glass.NS_Glass", 1, true)) end
+        function fx:Activate() active = active + 1 end
+        return { pos = pos, NiagaraComponent = fx, K2_DestroyActor = function() active = active - 1 end }
+    end
+    local display = { IsVisible = function(self) return not self.hidden end }
+    local a, b = { id = 8 }, { id = 3 }
+    local hand = { phase = "act", cups = {a, b}, trickQueue = {{ cups = {8} }} }
+    local ui = { nativeCupPoints = { [8] = points[1], [3] = points[2] },
+        cups = { {cupId=8, display=display}, {cupId=3, display=display, drinkName="水"} } }
+    local function expect(n)
+        module.syncGlassRings(test, hand, ui)
+        assert(active == n)
+    end
+    expect(0) -- Another player's check is not a reveal.
+    a.visible = {name="水"}
+    expect(0) -- Still playing the card animation.
+    ui.cups[1].drinkName = "水"
+    expect(1)
+    expect(1)
+    assert(created == 1)
+    b.visible = a.visible
+    expect(2)
+    ui.shuffle = true
+    expect(0)
+    ui.shuffle = nil
+    expect(2)
+    ui.nativeCupPoints[8], ui.nativeCupPoints[3] = points[2], points[1]
+    expect(2)
+    assert(test.glassRings[8].base == points[2].base)
+    for _, key in ipairs({"statusView", "movie", "meterCloseup"}) do
+        ui[key] = true
+        expect(0)
+        ui[key] = nil
+        expect(2)
+    end
+    display.hidden = true
+    expect(0)
+    display.hidden = false
+    expect(2)
+    a.selectedBy, b.broken = 1, true
+    expect(0)
+    a.selectedBy, b.broken = nil, nil
+    expect(2)
+    hand.phase = "result"
+    expect(0)
+    hand.phase, a.visible, b.visible = "act", nil, nil
+    expect(0)
+    b.visible = {name="水"}
+    expect(1)
+    module.syncGlassRings(test)
+    assert(active == 0)
+end
 tableView.cups[1].selectedBy = 1
 local claimed = assert(module.tableGlasses(scene, tableView))
 assert(not claimed[1] and claimed[2].x == points[2].x)
@@ -210,6 +273,14 @@ for seat, index in pairs({ left = 2, right = 4 }) do
     assert(movie.player:IsPlaying() and movie.player.source.name:find("T_FAM_STANDBY_A_TYPEA_01", 1, true))
     assert(movie.actor.rotation.Yaw == flipbook.rotation.Yaw and movie.actor.position.Y == flipbook.position.Y)
     assert(movie.actor.position.Z == flipbook.position.Z and not movie.actor.hidden and not flipbook.RenderComponent.visible)
+    local baseScale, baseZ = movie.actor.scale, movie.actor.position.Z
+    module.focusPortrait(scene, seat, 1)
+    assert(movie.actor.position.Z == baseZ + 2.5)
+    assert(movie.actor.scale.X > baseScale.X and movie.actor.scale.Z > baseScale.Z)
+    module.focusPortrait(scene, seat, 1)
+    assert(movie.actor.scale.X == baseScale.X * 1.065)
+    module.focusPortrait(scene, seat, 0)
+    assert(movie.actor.scale == baseScale and movie.actor.position.Z == baseZ)
 end
 tableView.last = { round = 1, kind = "normal", entries = {
     { id = 4, animationCups = 1, cups = { { abv = 3 } }, status = "" }
@@ -399,7 +470,8 @@ title.GetOwningPlayer = function() return nativeProjection end
 local projectedScene = assert(module.open(title, root, two, valid, log, matchHand))
 cameraHook({ get = function() return classes.BP_Board_C end })
 local facing = assert(module.tableGlasses(projectedScene, two))
-local head = assert(module.portraitHeads(projectedScene).far)
+local head = assert(module.portraitHeads(projectedScene, true).far)
+assert(head.height == 118 * 4 and head.width == head.height * 0.76)
 assert(head.x == 960 and head.y == 372)
 assert(facing[2].footY == 872 and facing[2].x == 960)
 module.setCardView(projectedScene, true)
@@ -484,6 +556,16 @@ assert(module.mountPortraits(squareScene, { left = custom }).left)
 local plane = squareScene.portraitPlanes.left.actor
 local customHead = assert(squareScene.portraitPlanes.left.head)
 assert(customHead.Z > plane.position.Z and customHead.X == plane.position.X and customHead.Y == plane.position.Y)
+module.focusPortrait(squareScene, "left", 1)
+assert(plane.scale.Z == 1.065)
+local oldIdle = squareScene.sideIdle.left
+local imported = world:SpawnActor(nil, { X = 1, Y = 2, Z = 3 }, {})
+squareScene.sideIdle.left = { visible = true, mediaPlane = imported, mediaHead = customHead }
+module.focusPortrait(squareScene, "left", 1)
+assert(plane.scale.Z == 1 and imported.scale.Z == 1.065 and imported.position.Z == 5.5)
+module.focusPortrait(squareScene, "left", 0)
+assert(imported.scale.Z == 1 and imported.position.Z == 3)
+squareScene.sideIdle.left = oldIdle
 assert(module.mountPortraits(squareScene, { left = custom }).left and squareScene.portraitPlanes.left.actor == plane)
 module.tick(squareScene, 48, { players = { 1, 2, 3 } })
 assert(squareScene.squareTable == square and stockMat.bHidden)
@@ -553,8 +635,8 @@ for _, field in ipairs(ruleFields) do
     ruleText[field] = { SetJustification = function(self, value) self.justification = value end }
 end
 ruleText["Change Manual"] = function(_, _, two, category, title, description, extra)
-    assert(two and category == "梵诡" and title == "双倍　脑雾")
-    assert(description == "双倍　酒的度数乘 2。" and extra == "脑雾　出牌门槛提高。")
+    assert(not two and category == "梵诡" and title == "双倍　脑雾")
+    assert(description == "双倍　酒的度数乘 2。\n脑雾　出牌门槛提高。" and extra == "")
 end
 ruleText["Request In"] = function(self)
     for _, field in ipairs(ruleFields) do assert(self[field].justification == 1) end
@@ -599,6 +681,43 @@ local function panel(children)
         SetRenderOpacity = function(self, value) self.opacity = value end
     }
 end
+do
+    local function part(name)
+        local w = object(originalPart(name))
+        function w:SetText(text) self.text = text end
+        return w
+    end
+    local menuButton, glyph = part("OpenButton"), part("KeyGlyph")
+    local key = panel({menuButton, glyph})
+    local statusList, solo, band = part("StatusList"), part("MenuButtons"), part("RoundBox")
+    local content = panel({solo, statusList, band})
+    content.GetFullName = function() return "Widget /Template:WidgetTree.Content" end
+    function content:AddChildToCanvas(child)
+        assert(child == band and child.detached)
+        return { SetPosition = function() end, SetSize = function() end }
+    end
+    local children = {content, part("WB_Common_Frame"), part("GameLevelRoundText"), part("ExitFade")}
+    for _, name in ipairs({"Label_Alcohol","Label_LP","Label_InitialHand","Label_HandLimit",
+        "AlcoholMaxValueText","LPValueText","InitialHandValueText","HandLimitValueText","LPBonusText"}) do
+        children[#children+1] = part(name)
+    end
+    local menu = panel(children)
+    local find = StaticFindObject
+    function StaticFindObject(path)
+        if path ~= "/Script/UMG.Default__WidgetBlueprintLibrary" then return find(path) end
+        return { Create = function(_, _, cls)
+            local roots = {WB_GameMenu_OpenButton_C=key, WB_GameMenu_C=menu}
+            return {WidgetTree={RootWidget=assert(roots[cls:match("[^.]+$")])}}
+        end }
+    end
+    local button = module.menuButton({}, valid)
+    assert(button.display == key and button.button == menuButton and button.label == glyph and glyph.text == "Esc")
+    local frame = module.matchMenu({}, valid)
+    assert(frame.layout == menu and frame.title == children[3] and frame.values.cap == children[12])
+    assert(solo.visibility == 1 and statusList.visibility ~= 1 and band.visibility == 3 and children[13].visibility == 1)
+    StaticFindObject = find
+end
+
 local currentParts = {}
 for _, name in ipairs({ "TextBlock_Round_1", "ImageBar", "TextBlock_SkillName", "ImageBar2", "TextBlock_SkillName2" }) do
     currentParts[#currentParts + 1] = originalPart(name)
@@ -661,6 +780,55 @@ local drink = assert(module.startPlayerClip({}, "drink", valid, 0))
 assert(drink.widget.pivot.X == 1 and math.abs(drink.widget.translation.X - 326.4) < 0.01 and drink.widget.translation.Y == 0)
 assert(drink.widget.Texture2DArray:find("T2DArray_Player_Drink", 1, true))
 
+do
+    local savedFind, latest, mode, nextEffect = StaticFindObject
+    local closed = 0
+    local player = { Close = function() closed = closed + 1 end, IsPlaying = function() return false end }
+    local library = { Create = function()
+        latest = {
+            AddToViewport = function(self)
+                self.visible = true
+                if mode ~= "late" then self["Spawned PPVolume"] = { PostProcess = nextEffect } end
+                if mode == "failure" then error("forced widget setup failure") end
+            end,
+            IsInViewport = function(self) return self.visible end,
+            RemoveFromParent = function(self)
+                self.visible = false
+                self["Spawned PPVolume"] = nil
+            end
+        }
+        return latest
+    end }
+    StaticFindObject = function(name)
+        if name == "/Script/UMG.Default__WidgetBlueprintLibrary" then return library end
+        if name:find("MP_MainGame_Runskill",1,true) then return player end
+        return savedFind(name)
+    end
+    local function start(kind, how)
+        mode, nextEffect = how, { bEnabled = true, BlendWeight = 1 }
+        return module.startTrick({}, {kind = kind}, valid, log), nextEffect
+    end
+    local skip, first = start("doping")
+    assert(first.bEnabled and first.BlendWeight == 1 and latest.visible)
+    module.stopTrick(skip,valid)
+    assert(not first.bEnabled and first.BlendWeight == 0 and not latest.visible and closed == 1)
+    local follow, second = start("check")
+    module.stopTrick(skip,valid)
+    assert(second.bEnabled and second.BlendWeight == 1 and latest.visible and closed == 1)
+    latest:RemoveFromParent()
+    assert(module.trickFinished(follow,valid,follow.since+5))
+    module.stopTrick(follow,valid)
+    assert(not second.bEnabled and second.BlendWeight == 0 and closed == 2)
+    local timeout, late = start("double","late")
+    latest["Spawned PPVolume"] = { PostProcess = late }
+    assert(module.trickFinished(timeout,valid,timeout.since+5))
+    module.stopTrick(timeout,valid)
+    assert(not late.bEnabled and late.BlendWeight == 0 and closed == 3)
+    assert(not pcall(start,"ruleFallback","failure"))
+    assert(not nextEffect.bEnabled and nextEffect.BlendWeight == 0 and not latest.visible and closed == 4)
+    StaticFindObject = savedFind
+end
+
 local viewOfRound = { selfId = 1, last = { entries = { { id = 1, status = "" }, { id = 2, status = "" } } } }
 local effect = {
     ChobiSetDrunkEnabled = function(self, enabled) self.enabled = enabled end,
@@ -701,6 +869,43 @@ assert(module.tickDrunkPlayback(blackoutScene, 6.5) and effect.deleted and fades
 active, sway, fade = module.tickDrunkPlayback(blackoutScene, 6.825)
 assert(active and not sway and math.abs(fade - 0.5) < 0.01)
 assert(not module.tickDrunkPlayback(blackoutScene, 7.5) and stopped == 2 and #fades == 4)
+
+local me = { id = 2, intox = 2, cap = 10 }
+local selfView = { selfId = 2, players = { { id = 1, intox = 9, cap = 10 }, me } }
+module.syncAlcohol(blackoutScene, selfView)
+assert(not blackoutScene.drunkActor)
+for _, v in ipairs({{3,1},{6,1},{7,2},{5,1},{0,0}}) do
+    me.intox = v[1]
+    module.syncAlcohol(blackoutScene, selfView)
+    assert(blackoutScene.drunkLevel == v[2])
+end
+assert(spawnedEffects == 2 and not blackoutScene.drunkActor)
+do
+    local before = FindAllOf
+    local pulse = {
+        GetFullName = function() return "BCS_NegaPulseSubsystem test" end,
+        GetWorld = function() return world end,
+        ArmForDrinkAnimation = function(self, amount, bust)
+            assert(amount == 6 and not bust)
+            self.pending = true
+            return true
+        end,
+        NotifyDrinkAnimationFinished = function(self) self.pending, self.playing = false, true end,
+        IsPendingForResult = function(self) return self.pending end,
+        IsPlaying = function(self) return self.playing end,
+        Stop = function(self) self.pending, self.playing = false, false end
+    }
+    FindAllOf = function(name) assert(name == "BCS_NegaPulseSubsystem"); return {pulse} end
+    local scene = { world = world, valid = valid, log = log }
+    local entry = { cups = {{abv=3},{abv=3}}, status = "" }
+    module.armDrinkPulse(scene,entry,1)
+    assert(module.drinkPulsePlaying(scene,2,true) and pulse.playing)
+    pulse.playing = false
+    assert(not module.drinkPulsePlaying(scene,3) and not scene.drinkPulse)
+    module.armDrinkPulse(scene,entry,4)
+    assert(not module.drinkPulsePlaying(scene,11) and not pulse.pending)
+    FindAllOf = before
+end
 
 local dialogueWorld = { GetAddress = function() return 42 end }
 local dialogueWidget = {

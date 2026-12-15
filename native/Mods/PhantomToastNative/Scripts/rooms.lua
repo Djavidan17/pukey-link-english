@@ -1,18 +1,20 @@
 local rooms = {}
 local maxSlot = 32
 local maxTurn = 2147483647
-local protocolVersion = "18"
+local protocolVersion = "20"
+local bar = require("tavern")
+local cloud = require("cloud")
 local resultTimeout = 36
-local turnSeconds = 60
+local turnSeconds = 80
 local reconnectSeconds = 180
 local actionTypes = {
     roll = true, direction = true, ["choose-soul"] = true, play = true, ["confirm-cups"] = true, ["skip-trick"] = true,
-    discard = true, ["discard-cards"] = true, continue = true, ["result-ready"] = true,
+    ["swap-card"] = true, discard = true, ["discard-cards"] = true, continue = true, ["result-ready"] = true,
     ["performance-ready"] = true
 }
 local gameModes = {
-    party = { label = "酒客 · 普通模式", capacity = 4 },
-    fast = { label = "酒客 · 极速模式", capacity = 4 },
+    party = { label = "酒客 · 常规模式", capacity = 4 },
+    fast = { label = "酒客 · 快速模式", capacity = 4 },
     duel = { label = "梵·醺儿 · 1v1", capacity = 2 }
 }
 
@@ -40,6 +42,22 @@ end
 local portraitIds = require("portraits").byId
 local function validPortrait(id)
     return type(id) == "string" and portraitIds[id] ~= nil
+end
+
+function rooms.casual(room)
+    local route=room.config and room.config.transport
+    return not room.authority and (route=="steam" or route=="relay")
+end
+function rooms.displayPortrait(room,id)
+    if not validPortrait(id) or (portraitIds[id].imported and not rooms.casual(room)) then return "fam" end
+    return id
+end
+
+-- Remote IDs are opaque. A missing local character pack must not block the roster.
+local function validRemotePortrait(id)
+    if type(id) ~= "string" or #id > 24 or not id:match("^[a-z][a-z0-9]*$") then return false end
+    if id:match("^[ab]%d%d$") then return validPortrait(id) end
+    return true
 end
 
 local function selectionSlots(slots)
@@ -132,8 +150,13 @@ function rooms.readConfig(root)
         return nil, "请检查 Room.ini\n地址、端口或口令格式有误"
     end
     config.key = config.key:upper()
-    config.transport = config.transport == "lan" and "lan" or "steam"
+    config.transport = config.transport=="lan" and "lan" or "server"
+    if config.transport=="lan" and config.address~="127.0.0.1" then
+        return nil,"仅允许本机隔离测试。"
+    end
+    if config.transport=="lan" then config.bind="127.0.0.1" end
     config.scene = config.scene or "original"
+    if config.transport ~= "lan" then config.directory = cloud.host end
     for _, key in ipairs({ "cap", "stage", "bout" }) do
         if config[key] then
             config[key] = tonumber(config[key])
@@ -143,20 +166,21 @@ function rooms.readConfig(root)
     return config
 end
 
-function rooms.create(binary)
+function rooms.create(binary, timingLog)
     if not binary or binary == "" then return nil, "未配置游戏内网络模块" end
     local load, errorMessage = package.loadlib(binary, "luaopen_phantomnet")
     if not load then return nil, tostring(errorMessage) end
     local net = load()
     local socket, socketError = net.new()
     if not socket then return nil, socketError end
-    return { socket = socket, lanSocket = socket, steamFactory = net.steamTransport, runtime = net.rules, persona = net.steamPersona,
+    return { socket = socket, lanSocket = socket, steamFactory = net.steamTransport, runtime = net.rules, persona = net.steamPersona, random = net.randomToken,
         mode = "idle", status = "创建房间，或加入同一网络的房主。", seats = {},
-        selectionCounter = 0 }
+        relayOpen = net.relayOpen, wire=net.wire, protect=net.protect, copyRoomCode = net.copyRoomCode,
+        selectionCounter = 0, timingLog = timingLog }
 end
 
 local function clearReconnect(room)
-    room.turnClock = nil
+    room.turnClock, room.pendingTiming = nil, nil
     for _, hold in pairs(room.holds or {}) do
         room.names[hold.seat], room.portraits[hold.seat] = nil, nil
     end
@@ -165,8 +189,12 @@ local function clearReconnect(room)
 end
 
 function rooms.leave(room)
+    if room.listing then room.listing:close();room.listing=nil end
     room.socket:close()
+    room.authority,room.playerId,room.reconnecting,room.beginPending,room.posted,room.listRetry=nil,nil,nil,nil,nil,nil
+    room.awaitRoster,room.syncAt=nil,nil
     clearReconnect(room)
+    bar.reset(room)
     room.mode = "idle"
     room.seats = {}
     room.portraits = {}
@@ -176,11 +204,13 @@ function rooms.leave(room)
     room.hostPeer = nil
     room.port = nil
     room.code = nil
+    room.relayCode,room.encrypted = nil,nil
     room.secret = nil
     room.handshakeDeadline = nil
     room.selectionCounter = 0
     room.selection = nil
     room.offer = nil
+    room.peerViews,room.wireView={},nil
     room.match = nil
     room.view = nil
     room.decoder = nil
@@ -218,12 +248,13 @@ local function announce(room)
             room.socket:send(peer, ("READY %s %s %d %d"):format(protocolVersion, room.gameMode, number, seat))
         end
     end
-    room.status = room.code and ("%s\n%d/%d 在席 · Steam"):format(rules.label, number, rules.capacity) or
+    room.status = (room.code or room.relayCode) and ("%s\n%d/%d 在席 · %s"):format(
+        rules.label, number, rules.capacity, room.relayCode and "云中继" or "Steam") or
         ("%s\n%d/%d 在席 · 端口 %d"):format(rules.label, number, rules.capacity, room.port)
 end
 
 local function updateAdmission(room)
-    if room.mode ~= "host" or not room.code then return end
+    if room.mode ~= "host" or not (room.code or room.relayCode) then return end
     local open = not room.match or next(room.holds) ~= nil
     room.joinableRetry = nil
     if not room.socket:joinable(open) then room.joinableRetry = os.time() + 2 end
@@ -231,7 +262,8 @@ end
 
 function rooms.reconnectNotice(room)
     local seats, now = {}, os.time()
-    for seat = 2, 4 do
+    if room.reconnecting then return "正在自动重连…" end
+    for seat = 1, 4 do
         local deadline = room.missing[seat]
         if deadline then
             seats[#seats + 1] = ("%d 号席 · %d 秒"):format(seat, math.max(0, deadline - now))
@@ -247,12 +279,35 @@ local function registerHost(room)
     announce(room)
 end
 
-function rooms.start(room, mode, config, gameMode, portrait, code)
+local function beginRelay(room, mode, gameMode, key, reason,cipher)
+    local cfg = room.config
+    if not cfg.directory or not room.relayOpen then
+        return nil, reason or "云中继不可用。"
+    end
+    if reason and room.timingLog then room.timingLog("Steam creation failed, trying relay: "..reason) end
+    local socket, problem = cloud.open(room,"C",key and ("C20-"..key))
+    if not socket then return nil,problem end
+    socket.cipherKey=cipher
+    -- Only the current attempt uses the relay. Leave the persistent preference untouched.
+    local active = {}
+    for k,v in pairs(cfg) do active[k]=v end
+    active.transport = "relay"
+    room.config, room.socket, room.mode, room.gameMode = active, socket, mode, gameMode
+    room.secret, room.relayCode = key, key and (cipher and ("E20-"..key.."-"..cipher) or ("C20-"..key))
+    room.status = key and "正在加入云中继房间……" or "Steam 建房失败，正在连接云中继……"
+    return true
+end
+
+function rooms.start(room, mode, config, gameMode, portrait, code, creation)
     if mode == "host" then
         gameMode = gameMode or "party"
         if not gameModes[gameMode] then return nil, "无法识别房间玩法" end
     end
     local previous = room.config
+    if mode == "host" and room.mode == "host" and previous.transport == "relay" and
+        config.transport == "steam" and room.gameMode == gameMode then
+        return rooms.setPortrait(room, portrait or room.portrait)
+    end
     if room.mode == mode and (mode ~= "host" or room.gameMode == gameMode) and
         previous.transport == config.transport and room.inputCode == code and
         previous.port == config.port and previous.key == config.key and
@@ -260,30 +315,71 @@ function rooms.start(room, mode, config, gameMode, portrait, code)
         return rooms.setPortrait(room, portrait or room.portrait)
     end
     rooms.leave(room)
+    if mode=="host" and creation then
+        local kind=creation.roomType
+        if not (kind=="public" and config.transport=="server" or
+            (kind=="casual" or kind=="private") and config.transport=="steam") then
+            return nil,"房间类型与分区不匹配。"
+        end
+        room.roomType,room.roomName=kind,creation.name
+        room.public,room.wantPublic=kind~="private",kind~="private"
+    end
     room.portrait = validPortrait(portrait) and portrait or "fam"
     room.config, room.inputCode, room.secret = config, code, config.key
+    if config.transport=="server" then
+        local route,invite=cloud.parse(code)
+        if mode=="host" or route=="A" then
+            if gameMode=="duel" then return nil,"梵·醺儿模式尚未开放。" end
+            room.authority,room.mode,room.gameMode,room.awaitRoster=true,mode,gameMode,true
+            room.portrait=rooms.displayPortrait(room,room.portrait)
+            local socket,problem=cloud.open(room,"A",invite)
+            if not socket then rooms.leave(room);return nil,problem end
+            room.socket,room.hostPeer,room.relayCode=socket,1,invite
+            room.status=mode=="host" and "正在创建公开房…" or "正在加入公开房…"
+            return true
+        end
+        if mode=="join" and not require("steam_rooms").parseCode(code or "") and route~="C" then return nil,"请输入完整的房间码。" end
+        local opt={}
+        for k,v in pairs(config) do opt[k]=v end
+        opt.transport="steam"
+        config,room.config=opt,opt
+    end
     if config.transport == "steam" then
         local steam = require("steam_rooms")
+        if mode == "host" then
+            room.secret = room.random()
+            if not room.secret then return nil, "无法生成安全房间码" end
+        end
         local lobby, key
         if mode == "join" then
+            local route,relayKey,cipher = cloud.parse(code)
+            if route=="C" then
+                if not room.steamSocket and not (room.steamFactory and room.steamFactory()) then return nil,"休闲模式需登录 Steam。" end
+                return beginRelay(room,mode,nil,relayKey:sub(5),nil,cipher)
+            end
             lobby, key = steam.parseCode(code or "")
-            if not lobby then return nil, "请输入完整的 Steam 房间码。" end
+            if not lobby then return nil, "请输入完整的房间码。" end
             room.secret = key
         end
         if not room.steamSocket then
             room.steamAPI = room.steamFactory and room.steamFactory()
-            if not room.steamAPI then return nil, "Steam 联机不可用，请确认 Steam 已在线。" end
+            if not room.steamAPI then
+                local unavailable = "Steam 联机不可用，请确认 Steam 已在线。"
+                return nil,unavailable
+            end
             room.steamSocket = steam.create(room.steamAPI)
         end
         room.socket = room.steamSocket
         local ok, reason
         if mode == "host" then ok, reason = room.socket:host(gameModes[gameMode].capacity)
         else ok, reason = room.socket:join(lobby) end
+        if not ok and mode == "host" then return beginRelay(room,mode,gameMode,nil,reason) end
         if not ok then return nil, reason end
         room.mode, room.gameMode = mode, gameMode
         room.status = mode == "host" and "正在创建 Steam 房间……" or "正在加入 Steam 房间……"
         return true
     end
+    room.portrait=rooms.displayPortrait(room,room.portrait)
     room.socket = room.lanSocket
     if mode == "host" then
         local port, reason, code = room.socket:host(config.bind, config.port)
@@ -311,13 +407,14 @@ function rooms.lobbyActions(room)
     if not room.seat then return { leave = true } end
     if room.mode == "join" then return { outfit = true, leave = true } end
     local steam = room.code ~= nil
-    return { copyCode = steam, invite = steam, outfit = true, leave = true, begin = true }
+    return { copyCode = steam or room.relayCode ~= nil, invite = steam, outfit = true, leave = true, begin = true }
 end
 
 function rooms.invite(room)
-    if not room or room.mode ~= "host" or not room.code or room.match then return false end
-    if rooms.playerCount(room) >= gameModes[room.gameMode].capacity then return false, "房间已满。" end
-    if room.steamAPI and room.steamAPI.invite and room.steamAPI.invite("+phantom_join " .. room.code) then
+    local code = room and (room.code or room.share)
+    if not code or not room.seat or room.match or room.view then return false end
+    if room.mode == "host" and rooms.playerCount(room) >= gameModes[room.gameMode].capacity then return false, "房间已满。" end
+    if room.steamAPI and room.steamAPI.invite and room.steamAPI.invite("+phantom_join " .. code) then
         return true
     end
     return false, "请启用 Steam 游戏内界面，或复制房间码。"
@@ -330,13 +427,17 @@ function rooms.invitationCode(value)
 end
 
 function rooms.copyCode(room)
-    return room and room.code and room.steamAPI and room.steamAPI.copyCode(room.code)
+    if room and room.relayCode and room.seat then
+        return room.copyRoomCode and room.copyRoomCode(room.relayCode)
+    end
+    local code = room and (room.code or room.share)
+    return room and room.seat and code and room.steamAPI and room.steamAPI.copyCode(code)
 end
 
 function rooms.setPortrait(room, id)
-    if room.view or room.match or not validPortrait(id) then return nil, "当前无法更换立绘" end
+    if room.view or room.match or rooms.displayPortrait(room,id)~=id then return nil, "当前无法更换立绘" end
     if room.portrait == id then return true end
-    if room.mode == "join" and room.hostPeer then
+    if (room.authority or room.mode == "join") and room.hostPeer then
         local ok, reason = room.socket:send(room.hostPeer, "PORTRAIT " .. id)
         if not ok then return nil, reason end
     elseif room.mode == "host" then
@@ -347,7 +448,7 @@ function rooms.setPortrait(room, id)
 end
 
 local function closeMatch(room, message)
-    if room.mode == "host" then
+    if room.mode == "host" and not room.authority then
         for peer in pairs(room.seats) do room.socket:send(peer, "ABORT") end
     end
     room.match = nil
@@ -359,6 +460,9 @@ local function closeMatch(room, message)
 end
 
 local function releaseSeat(room, seat)
+    bar.depart(room,seat)
+    room.lastRoster, room.lastPositions = nil, nil
+    room.walkers[seat], room.walkRate[seat] = nil, nil
     room.names[seat], room.portraits[seat], room.missing[seat] = nil, nil, nil
     if room.match then
         local version, reason = room.match:call("disconnect", seat)
@@ -369,6 +473,7 @@ end
 
 local function removePeer(room, peer, steamId)
     local seat = room.seats[peer]
+    room.peerViews[peer]=nil
     room.seats[peer], room.resuming[peer] = nil, nil
     if room.selection and room.selection.peer == peer then room.selection = nil end
     if room.match and room.code and steamId then
@@ -384,7 +489,7 @@ local function removePeer(room, peer, steamId)
 end
 
 -- A handoff changes shuffleId. Card use, skip votes, reconnects and resends
--- can all change a snapshot without giving the player another minute.
+-- can all change a snapshot without resetting the turn deadline.
 local function syncTurn(room, view)
     local key = view.shuffleId
     if not key then
@@ -394,7 +499,7 @@ local function syncTurn(room, view)
     end
 end
 
--- Integer milliseconds avoid showing 61 at a fractional start time.
+-- Integer milliseconds avoid rounding the initial count up by one.
 local function turnTimeMs()
     return math.floor(os.clock() * 1000 + 0.5)
 end
@@ -413,7 +518,7 @@ end
 local function broadcastClock(room, clock, now)
     local packet = ("CLOCK %s %d"):format(clock.key, remainingMs(clock, now))
     for peer in pairs(room.seats) do room.socket:send(peer, packet) end
-    clock.nextSync = now + 2000
+    clock.nextSync = now + (remainingMs(clock,now)<=10000 and 1000 or 5000)
 end
 
 local function startClock(room, seat, key)
@@ -430,10 +535,11 @@ function rooms.cupsReady(room, key)
     local clock = room.turnClock
     if not clock or clock.key ~= key or clock.deadline or clock.seat ~= room.seat or
         room.view["local"].overflow then return end
-    if room.mode == "host" then return startClock(room, room.seat, key) end
+    if room.mode == "host" and not room.authority then return startClock(room, room.seat, key) end
     local now = os.clock()
     if clock.nextReport and now < clock.nextReport then return end
-    clock.nextReport = now + 1
+    clock.reportDelay=math.min(8,(clock.reportDelay or .5)*2)
+    clock.nextReport = now + clock.reportDelay
     return room.socket:send(room.hostPeer, "LANDED " .. key)
 end
 
@@ -472,7 +578,15 @@ local function publishMatch(room)
         local resume = room.resuming[peer]
         local ready = not resume or room.socket:send(peer, ("READY %s %s %d %d"):format(
             protocolVersion, room.gameMode, rooms.playerCount(room), seat))
-        if ready and room.socket:send(peer, (resume and "RESUME " or "MATCH ") .. view) then
+        local payload=view
+        local compact=room.config.transport=="relay" or room.config.transport=="steam"
+        if compact then
+            payload=room.wire(resume and 4 or 3,room.peerViews[peer] or "",view)
+                or room.wire(3,"",view)
+            if not payload then closeMatch(room,"对局消息超出限制。");return nil,"对局消息超出限制。" end
+        end
+        if ready and room.socket:send(peer, (resume and "RESUME " or "MATCH ") .. payload) then
+            if compact then room.peerViews[peer]=view end
             room.resuming[peer] = nil
         else
             if room.config.transport == "steam" then room.retryMatchAt = os.time() + 1
@@ -495,6 +609,12 @@ function rooms.beginMatch(room, rulesPath, settings)
     if room.mode ~= "host" or room.match or rooms.playerCount(room) < 2 then
         return nil, "需要至少两名玩家才能开始对局"
     end
+    if room.authority then
+        if room.view or room.beginPending then return nil,"正在等待服务器开局。" end
+        local ok,reason=room.socket:send(1,"BEGIN")
+        room.beginPending=ok
+        return ok,reason
+    end
     settings = settings or {}
     local file = io.open(rulesPath, "rb")
     if not file then return nil, "缺少联机对局规则文件" end
@@ -514,6 +634,7 @@ function rooms.beginMatch(room, rulesPath, settings)
     local started, startError = runtime:call("start", room.gameMode, "[" .. table.concat(roster, ",") .. "]",
         settings.cap, settings.stage, settings.bout)
     if not started then return nil, startError end
+    room.peerViews={}
     room.match = runtime
     room.matchError = nil
     updateAdmission(room)
@@ -534,9 +655,22 @@ local function expireTurn(room)
     if now >= clock.nextSync then broadcastClock(room, clock, now) end
 end
 
+local measured = { play = true, ["swap-card"] = true, ["confirm-cups"] = true }
+
+-- Starts at dispatch, after the local glove delay. A newer snapshot is an
+-- observation of progress, not an acknowledgement or a raw network ping.
+local function finishTiming(room, result)
+    local pending = room.pendingTiming
+    if not pending then return end
+    room.pendingTiming = nil
+    room.timingLog(("Input timing guest %s rev=%d %s=%dms"):format(
+        pending.kind, pending.revision, result, turnTimeMs() - pending.sent))
+end
+
 local function applyAction(room, seat, revision, kind, subject, target)
     if room.match and expireTurn(room) then return nil, "行动超时，已自动选杯。" end
     if not room.match or not actionTypes[kind] then return nil, "当前无法执行该操作" end
+    local start = room.timingLog and measured[kind] and turnTimeMs()
     local applied, errorMessage = room.match:call("act", seat, revision, kind, subject, target)
     if not applied then return nil, errorMessage end
     room.matchError = nil
@@ -547,7 +681,12 @@ local function applyAction(room, seat, revision, kind, subject, target)
         end
         return true
     end
-    return publishMatch(room)
+    local ok, reason = publishMatch(room)
+    if start and ok then
+        room.timingLog(("Input timing host %s seat=%d rev=%d process=%dms"):format(
+            kind, seat, revision, turnTimeMs() - start))
+    end
+    return ok, reason
 end
 
 function rooms.play(room, kind, subject, target)
@@ -557,12 +696,21 @@ function rooms.play(room, kind, subject, target)
     end
     local revision = room.view.version
     room.matchError = nil
-    if room.mode == "host" then return applyAction(room, room.seat, revision, kind, subject, target) end
-    return room.socket:send(room.hostPeer,
+    if room.mode == "host" and not room.authority then return applyAction(room, room.seat, revision, kind, subject, target) end
+    local start = room.timingLog and measured[kind] and turnTimeMs()
+    local ok, reason = room.socket:send(room.hostPeer,
         ("ACT %d %s %d %d"):format(revision, kind, subject or 0, target or 0))
+    if ok and start then room.pendingTiming = { kind = kind, revision = revision, sent = start } end
+    return ok, reason
 end
 
 function rooms.returnToLobby(room)
+    if room.authority then
+        if room.mode=="host" and room.view and room.view.phase=="ended" then
+            room.socket:send(1,"FINISH")
+        else rooms.leave(room) end
+        return
+    end
     if room.mode == "host" and room.view and room.view.phase == "ended" then
         for peer in pairs(room.seats) do room.socket:send(peer, "FINISH") end
         room.match = nil
@@ -598,21 +746,37 @@ local function receiveMatch(room, data)
     local resume = data:match("^RESUME (.+)$")
     local payload = resume or data:match("^MATCH (.+)$")
     if payload then
+        if not room.authority and (room.config.transport=="relay" or room.config.transport=="steam") then
+            payload=room.wire(1,room.wireView or "",payload)
+            if not payload then
+                if not room.syncAt or room.syncAt<os.time() then room.socket:send(1,"SYNC");room.syncAt=os.time()+2 end
+                return
+            end
+            room.wireView=payload
+        end
         if not room.decoder then room.decoder = room.runtime() end
         local view = room.decoder and room.decoder:decode(payload)
         if type(view) == "table" and view.selfId == room.seat and positiveInteger(view.version, maxTurn) then
             if room.view and view.version < room.view.version then return end
-            room.missing = {}
-            for seat, seconds in pairs(view.waitingSeats or {}) do
-                local id = tonumber(seat)
-                if positiveInteger(id, 4) and positiveInteger(seconds, reconnectSeconds) then
-                    room.missing[id] = os.time() + seconds
+            -- Server rooms update disconnects separately via WAIT. A normal
+            -- MATCH patch must not clear another player's pending reconnect.
+            if not room.authority then
+                room.missing = {}
+                for seat, seconds in pairs(view.waitingSeats or {}) do
+                    local id = tonumber(seat)
+                    if positiveInteger(id, 4) and positiveInteger(seconds, reconnectSeconds) then
+                        room.missing[id] = os.time() + seconds
+                    end
                 end
             end
             if resume then
                 local queue = view.trickQueue or {}
                 room.resume = { lastTrick = queue[#queue] and queue[#queue].sequence or 0,
                     performance = view.performanceVersion, round = view.round, kind = view.kind }
+            end
+            if resume then room.pendingTiming = nil
+            elseif room.pendingTiming and view.version > room.pendingTiming.revision then
+                finishTiming(room, "nextView")
             end
             room.view = view
             syncTurn(room, view)
@@ -629,7 +793,7 @@ local function receiveMatch(room, data)
         local key, ms = data:match("^CLOCK (%d+:%a+:%d+) (%d+)$")
         if key then receiveClock(room, key, tonumber(ms)); return end
         local reason = data:match("^RULE_ERROR (.+)$")
-        if reason then room.matchError = reason end
+        if reason then finishTiming(room, "error"); room.matchError = reason end
     end
 end
 
@@ -650,11 +814,14 @@ local function expireHolds(room)
 end
 
 local function receiveHello(room, peer, data)
+    if #data > 370 then return end
     local key, portrait, name = data:match("^HELLO " .. protocolVersion .. " (%x+) ([a-z%d]+) ([%x%-]+)$")
     local steamId = room.code and room.socket:identity(peer)
     local hold = steamId and room.holds[steamId]
     local existing = room.seats[peer]
-    if key ~= room.secret or not validPortrait(portrait) then
+    local publicEntry = not room.match and room.public and room.roomType~="private" and
+        ((room.publicPass and key == room.publicPass) or (room.config.transport=="relay" and key and #key==40))
+    if (key ~= room.secret and not publicEntry) or not validRemotePortrait(portrait) then
         if existing then return end
         room.socket:send(peer, "REJECT")
     elseif room.match and steamId and (hold or existing) then
@@ -673,6 +840,8 @@ local function receiveHello(room, peer, data)
         if seat then
             room.seats[peer], room.portraits[seat] = seat, portrait
             room.names[seat] = decodePersona(name)
+            room.lastRoster = nil
+            if room.code then room.socket:send(peer, "SHARE " .. room.code) end
             announce(room)
             return
         end
@@ -681,7 +850,40 @@ local function receiveHello(room, peer, data)
     room.socket:drop(peer)
 end
 
+local function serverStep(room)
+    for _=1,16 do
+        local event,_,data=room.socket:poll()
+        if not event then break end
+        if event=="error" then
+            rooms.leave(room);room.status=data;return
+        end
+        local mode,count,seat=data:match("^READY 20 (%a+) ([1-4]) ([1-4])$")
+        if mode and gameModes[mode] and mode~="duel" then
+            room.gameMode,room.seat,room.hostPeer=mode,tonumber(seat),1
+            room.mode=seat=="1" and "host" or "join"
+            room.status="公开房 · "..count.."/4 在席"
+        elseif data:sub(1,4)=="SIP " then
+            bar.snapshot(room,data)
+        elseif data:sub(1,4)=="BAR " or data:sub(1,2)=="W " then
+            bar.receive(room,data,decodePersona,validRemotePortrait)
+            if room.portraits[room.seat] then room.awaitRoster=nil end
+            if room.mode=="host" and room.wantPublic~=nil then room.public=room.wantPublic end
+            room.seats={}
+            for i=2,4 do if room.portraits[i] then room.seats[i]=i end end
+        elseif data:sub(1,4)=="WAIT" then
+            room.missing={}
+            for id,n in data:gmatch(" ([1-4]):(%d+)") do room.missing[tonumber(id)]=os.time()+tonumber(n) end
+        else
+            if data:sub(1,6)~="CLOCK " then room.beginPending=nil end
+            receiveMatch(room,data)
+            if room.view then room.awaitRoster=nil end
+        end
+    end
+    if not room.awaitRoster then bar.tick(room,os.clock(),encodePersona) end
+end
+
 function rooms.step(room)
+    if room.authority then return serverStep(room) end
     if room.steamSocket and room.socket ~= room.steamSocket then room.steamSocket:poll() end
     if room.mode == "host" and next(room.holds) then expireHolds(room) end
     if room.joinableRetry and os.time() >= room.joinableRetry then updateAdmission(room) end
@@ -689,13 +891,22 @@ function rooms.step(room)
     for _ = 1, 12 do
         local event, peer, data = room.socket:poll()
         if not event then break end
-        if event == "error" or event == "lost" then
+        if (event == "error" or event == "lost") and room.mode == "host" and
+            room.config.transport == "steam" and not room.seat and not room.code then
+            -- Steam may still complete a timed-out request. The abandoned lobby is
+            -- drained by steamSocket:poll(), independently of the relay.
+            room.socket:close()
+            local ok,reason=beginRelay(room,"host",room.gameMode,nil,data or "Steam 建房失败。")
+            if not ok then rooms.leave(room); room.status=reason end
+        elseif event == "error" or event == "lost" then
             local notice = data or (room.mode == "join" and "房主已离开，房间已解散。" or "Steam 房间连接已断开。")
             rooms.leave(room)
             room.status = notice
         elseif room.mode == "host" then
             if event == "hosted" then
-                room.code = tostring(data) .. "-" .. room.secret
+                if room.config.transport=="relay" then
+                    room.secret,room.relayCode=data,room.encrypted and ("E20-"..data.."-"..room.socket.cipherKey) or ("C20-"..data)
+                else room.code = tostring(data) .. "-" .. room.secret end
                 registerHost(room)
             elseif event == "closed" and room.seats[peer] then
                 local removed = removePeer(room, peer, room.code and data)
@@ -704,6 +915,13 @@ function rooms.step(room)
             elseif event == "data" then
                 if not room.seats[peer] or data:sub(1, 6) == "HELLO " then
                     receiveHello(room, peer, data)
+                elseif not room.match and data:sub(1,4)=="SIP " then
+                    bar.service(room,peer,data)
+                elseif not room.match and data:sub(1,2) == "W " then
+                    bar.input(room,peer,data,os.clock())
+                elseif room.match and data=="SYNC" and room.peerViews[peer] then
+                    local full=room.wire(4,"",room.peerViews[peer])
+                    if full then room.socket:send(peer,"RESUME "..full) end
                 elseif data:sub(1, 7) == "LANDED " then
                     startClock(room, room.seats[peer], data:sub(8))
                 elseif data == "LEAVE" and room.code then
@@ -715,7 +933,7 @@ function rooms.step(room)
                 else
                     local id = data:match("^PORTRAIT ([a-z%d]+)$")
                     if id then
-                        if not room.match and validPortrait(id) then room.portraits[room.seats[peer]] = id end
+                        if not room.match and validRemotePortrait(id) then room.portraits[room.seats[peer]] = id end
                     else
                         receivePick(room, peer, data)
                         receiveAction(room, peer, data)
@@ -731,7 +949,9 @@ function rooms.step(room)
                 local ok = room.socket:send(peer, ("HELLO %s %s %s %s"):format(
                     protocolVersion, room.secret, room.portrait, encodePersona(name)))
                 if not ok then rooms.leave(room); room.status = "无法联系房主。"
-                elseif room.config.transport == "steam" then room.handshakeDeadline = os.time() + 22 end
+                elseif room.config.transport == "steam" or room.config.transport == "relay" then
+                    room.handshakeDeadline = os.time() + 22
+                end
             elseif event == "data" then
                 local gameMode, players, seat = data:match("^READY " .. protocolVersion .. " (%a+) ([2-4]) ([2-4])$")
                 local rules = gameModes[gameMode]
@@ -741,6 +961,13 @@ function rooms.step(room)
                     room.handshakeDeadline = nil
                     room.status = ("%s\n席位 %s · %s/%d 在席"):format(
                         gameMode == "duel" and "1v1 · 酒客" or rules.label, seat, players, rules.capacity)
+                elseif data:sub(1,6) == "SHARE " and not room.view and room.config.transport == "steam" then
+                    local code = data:sub(7)
+                    if require("steam_rooms").parseCode(code) == room.socket.lobby then room.share = code end
+                elseif data:sub(1,4)=="SIP " then
+                    bar.snapshot(room,data)
+                elseif data:sub(1,4) == "BAR " or data:sub(1,2) == "W " then
+                    bar.receive(room,data,decodePersona,validRemotePortrait)
                 elseif data == "REJECT" then
                     rooms.leave(room)
                     room.status = "房间口令或版本不匹配。"
@@ -749,7 +976,8 @@ function rooms.step(room)
                     room.status = "房间已满。"
                 elseif data == "BUSY" then
                     rooms.leave(room)
-                    room.status = "对局已开始，仅原 Steam 账号可在保留时间内重连。"
+                    room.status = room.config.transport=="relay" and "该房间已开局。" or
+                        "对局已开始，仅原 Steam 账号可在保留时间内重连。"
                 elseif room.offer and data == ("END %d"):format(room.offer.id) then
                     room.offer = nil
                 else
@@ -763,9 +991,11 @@ function rooms.step(room)
             end
         end
     end
+    bar.tick(room,os.clock(),encodePersona)
     if room.handshakeDeadline and os.time() >= room.handshakeDeadline then
         rooms.leave(room)
-        room.status = "房主没有响应。请检查房间码和双方的 Steam 连接。"
+        room.status = room.config.transport=="relay" and "中继已连接，但房主没有响应。" or
+            "房主没有响应。请检查房间码和双方的 Steam 连接。"
     end
     if room.mode == "host" and room.match then expireTurn(room) end
     if room.mode == "host" and room.match and room.retryMatchAt and os.time() >= room.retryMatchAt then

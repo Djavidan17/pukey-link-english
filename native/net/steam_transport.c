@@ -18,7 +18,7 @@ typedef struct { SteamId lobby; uint32_t permissions; bool locked; uint32_t resp
 _Static_assert(sizeof(Identity) == 136 && offsetof(Message, sender) == 16, "Steam networking ABI");
 _Static_assert(sizeof(LobbyCreated) == 16 && sizeof(LobbyEntered) == 24, "Windows Steam callback ABI");
 
-enum { InvisibleLobby = 3, ResultOK = 1, ChatRoomSuccess = 1, Reliable = 8,
+enum { InvisibleLobby = 3, ResultOK = 1, ChatRoomSuccess = 1, Reliable = 8, NoNagle = 1,
        LobbyCreatedCallback = 513, LobbyEnteredCallback = 504, Channel = 7431, MaxFrame = 16416 };
 
 #define STEAM_FUNCTIONS(X) \
@@ -163,7 +163,9 @@ static int send_peer(lua_State *L) {
     size_t size;
     const char *data = luaL_checklstring(L, 2, &size);
     luaL_argcheck(L, size > 0 && size <= MaxFrame, 2, "invalid Steam message length");
-    int result = api.send(api.networking(), &peer, data, (uint32_t)size, Reliable, Channel);
+    // The last packet of an action/response can flush without changing reliable ordering.
+    int flags = Reliable | (lua_toboolean(L, 3) ? NoNagle : 0);
+    int result = api.send(api.networking(), &peer, data, (uint32_t)size, flags, Channel);
     lua_pushboolean(L, result == ResultOK);
     return 1;
 }

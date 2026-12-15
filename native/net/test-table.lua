@@ -1,4 +1,4 @@
-local source = ...
+local source, assetRoot = ...
 package.path = (source:match("^(.*[/\\])") or "./") .. "?.lua;" .. package.path
 local module = assert(loadfile(source))()
 
@@ -26,6 +26,12 @@ function methods:RemoveFromParent() end
 function methods:ClearChildren() self.children = {} end
 function methods:SetContent(value) self.content = value end
 function methods:SetFont() end
+function methods:ForceLayoutPrepass() end
+function methods:GetDesiredSize()
+    if self.text then return {X=utf8.len(self.text)*self.Font.Size} end
+    local mark, name = self.children[1], self.children[2]
+    return { X = (mark:IsVisible() and mark.widthOverride or 0) + utf8.len(name.text) * name.Font.Size }
+end
 function methods:SetJustification(value) self.justification = value end
 function methods:SetRenderTransformPivot(value) self.pivot = value end
 function methods:SetRenderTransformAngle(value) self.angle = value end
@@ -128,19 +134,19 @@ do
 end
 assert(nativeScreen.drunkBoard.layer:GetParent() == belowFrame and nativeScreen.state:GetParent() == aboveFrame)
 assert(belowFrame.Slot.zOrder < nativeScreen.cardFrameSlot.zOrder and aboveFrame.Slot.zOrder > nativeScreen.cardFrameSlot.zOrder)
-assert(nativeScreen.cardFrame:GetParent() == nativeScreen.root and nativeScreen.leave.display:GetParent() == nativeScreen.root)
+assert(nativeScreen.cardFrame:GetParent() == nativeScreen.root and nativeScreen.matchMenu.key.display:GetParent() == nativeScreen.root)
 do
     local timer, finder = nativeScreen.timer, StaticFindObject
     local x, y, w, h = timer.slot.position.X, timer.slot.position.Y, timer.slot.size.X, timer.slot.size.Y
     assert(x > 1500 and y > 145 and x + w < 1780 and y + h < 935)
-    for _, control in ipairs({ nativeScreen.leave, nativeScreen.status, nativeScreen.reconnectCopy }) do
+    for _, control in ipairs({ nativeScreen.matchMenu.key, nativeScreen.status, nativeScreen.reconnectCopy }) do
         assert(x + w < control.x or control.x + control.width < x or y + h < control.y or control.y + control.height < y)
     end
     assert(timer.layer:GetParent() == nativeScreen.movieVote.display:GetParent() and not timer.layer:IsVisible())
     StaticFindObject = function(path) if path:find("_Number_blackborder") then return path end end
-    module.turnTimer(nativeScreen, 60)
+    module.turnTimer(nativeScreen, 80)
     assert(timer.layer:IsVisible() and not timer.text:IsVisible() and timer.digits[1].cell.heightOverride == 73)
-    assert(timer.digits[1].key == "N2_6_Number_blackborder" and timer.digits[2].key == "N2_0_Number_blackborder")
+    assert(timer.digits[1].key == "N2_8_Number_blackborder" and timer.digits[2].key == "N2_0_Number_blackborder")
     assert(timer.digits[1].image.color.G > .8)
     module.turnTimer(nativeScreen, 10)
     assert(timer.digits[1].image.color.G < .2)
@@ -151,6 +157,96 @@ do
     assert(timer.text:IsVisible() and timer.text.text == "8")
     module.turnTimer(nativeScreen, nil)
     assert(not timer.layer:IsVisible())
+end
+do
+    local click, fired
+    local sample = module.attach(create(), create(), { NavText = {} }, create, createButton,
+        function(value) return value ~= nil end, function(control)
+            if control == click then click = nil; return true end
+            return false
+        end, function() end)
+    local v, menu = makeView(4, 1), sample.matchMenu
+    v.hostId = 1
+    local function update(target, key)
+        click = target
+        local quit = module.updateMenu(sample, v, key)
+        module.refresh(sample, v, function() fired = true end, function() fired = true end)
+        module.tick(sample)
+        return quit
+    end
+    assert(not update() and not sample.leave and not menu.key.display:IsVisible())
+    sample.pointer = { x = 950, y = 535 }
+    assert(not update(menu.key) and not menu.layer:IsVisible() and not menu.key.display:IsVisible())
+    for _, point in ipairs({{0,0,true}, {70,110,true}, {155,149,true}, {220,175,true},
+        {335,213,true}, {340,219,false}, {-1,18,false}, {356,42,false}, {2,-1,false}}) do
+        sample.pointer = { x = point[1], y = point[2] }
+        assert(not update() and menu.key.display:IsVisible() == point[3] and not menu.layer:IsVisible())
+    end
+    sample.pointer = { x = 220, y = 175 }
+    sample.movie = {}
+    assert(not module.updateMenu(sample, v, true) and not menu.key.display:IsVisible() and not menu.layer:IsVisible())
+    sample.movie = nil
+    sample.pointer = { x = 220, y = 175 }
+    assert(not update() and menu.key.display:IsVisible())
+    assert(not menu.layer:IsVisible() and menu.key.label.text == "Esc")
+    assert(menu.key.x >= 145 and menu.key.x + menu.key.width < 400 and menu.key.y >= 145)
+    assert(menu.key.y + menu.key.height < sample.ruleRail.entries[1].rail.Slot.position.Y)
+    assert(not update(menu.key) and menu.layer:IsVisible() and menu.warning.text:find("解散"))
+    assert(not menu.key.display:IsVisible())
+    assert(not update(sample.cups[1]) and not sample.pendingCups[1] and not fired)
+    assert(not update(menu.back) and not menu.layer:IsVisible())
+    assert(not module.updateMenu(sample, v, true, true) and menu.layer:IsVisible())
+    assert(menu.warning.text:find("重新加入") and not menu.warning.text:find("解散"))
+    assert(not module.updateMenu(sample, v, true, true) and not menu.layer:IsVisible())
+    assert(not update(nil, true) and menu.layer:IsVisible())
+    module.turnTimer(sample, 59)
+    module.turnTimer(sample, 58)
+    assert(sample.timer.seconds == 58 and menu.layer:IsVisible())
+    assert(not update(nil, true) and not menu.layer:IsVisible())
+    assert(not update(sample.cups[1]) and sample.pendingCups[1])
+    v.hostId = 2
+    sample.filteredClick = { x = 229, y = 175 }
+    assert(not update(menu.key) and menu.warning.text:find("重新加入"))
+    assert(update(menu.quit) and not menu.layer:IsVisible() and not fired)
+    assert(not update(nil, true) and not menu.layer:IsVisible() and not next(sample.pendingCups))
+    sample.targetCard = { target="glass" }
+    assert(not update(nil, true) and not menu.layer:IsVisible() and not sample.targetCard)
+    sample.swapping, sample.swapUid = true, 9
+    assert(not update(nil, true) and not menu.layer:IsVisible() and not sample.swapping and not sample.swapUid)
+    sample.statusView = true
+    assert(not update(nil, true) and not menu.layer:IsVisible() and not sample.statusView)
+    assert(not update(nil, true) and menu.layer:IsVisible())
+    v.phase = "ended"
+    assert(not module.updateMenu(sample, v, true) and not menu.layer:IsVisible() and not menu.key.display:IsVisible())
+    v.phase = "result"
+    module.waitForSettlement(sample, "正在结算醉酒值")
+    assert(not module.updateMenu(sample, v, true) and menu.layer:IsVisible())
+    assert(not module.updateMenu(sample, v, true) and not menu.layer:IsVisible())
+    local timer, status = sample.timer.slot, sample.status
+    assert(timer.position.X + timer.size.X / 2 == status.x + status.width / 2)
+    assert(timer.position.Y + timer.size.Y < status.y and status.x + status.width < 1775)
+    assert(timer.position.X + timer.size.X < 1775 and timer.position.Y > 145)
+    assert(sample.reconnectCopy.x + sample.reconnectCopy.width < timer.position.X)
+end
+do
+    local layout = create()
+    local native = { layout = create(), title = create(), values = { intox=create(), cap=create(), lives=create(), cards=create() } }
+    local sample = module.attach(create(), create(), { NavText = {} }, create, createButton,
+        function(value) return value ~= nil end, function() return false end, function() end, {
+            menuButton = function() return { display=layout, button=create(), label=create() } end,
+            matchMenu = function() return native end
+        })
+    local v = makeView(3, 2)
+    v.settings.speed = "fast"
+    v.players[2].cards = 4
+    assert(sample.matchMenu.key.display == layout and not layout:IsVisible())
+    assert(sample.matchMenu.native == native and native.layout:GetParent() == sample.matchMenu.layer)
+    assert(not module.updateMenu(sample, v, true) and not layout:IsVisible())
+    assert(native.title.text:find("快速模式") and native.values.intox.text == "2" and native.values.cards.text == "4")
+    v = makeView(3, 2)
+    v.round, v.players[2].lives = 2, 0
+    assert(not module.updateMenu(sample, v) and native.title.text:find("第 2 轮") and native.values.lives.text == "0")
+    assert(not module.updateMenu(sample, v, true) and not sample.matchMenu.layer:IsVisible())
 end
 nativeScreen.cardFrameReady = true
 local oldFinder = StaticFindObject
@@ -168,8 +264,8 @@ StaticFindObject = oldFinder
 assert(belowFrame.translation.X ~= 0 and belowFrame.translation.X == aboveFrame.translation.X)
 assert(belowFrame.angle == aboveFrame.angle and belowFrame.shear.X == aboveFrame.shear.X)
 assert(belowFrame.opacity == 0.5 and aboveFrame.opacity == 0.5)
-assert(nativeScreen.cardFrame:IsVisible() and not nativeScreen.cardFrame.opacity and not nativeScreen.leave.display.opacity)
-assert(not nativeScreen.cardFrame.translation and not nativeScreen.leave.display.translation)
+assert(nativeScreen.cardFrame:IsVisible() and not nativeScreen.cardFrame.opacity and not nativeScreen.matchMenu.key.display.opacity)
+assert(not nativeScreen.cardFrame.translation and not nativeScreen.matchMenu.key.display.translation)
 module.setDrunkPresentation(nativeScreen, nil, 0.25)
 assert(not nativeScreen.drunkIndex and not nativeScreen.drunkFrames[3]:IsVisible())
 assert(belowFrame.translation.X == 0 and aboveFrame.shear.X == 0 and aboveFrame.opacity == 0.75)
@@ -234,9 +330,15 @@ assert(nativeScreen.stateSlot.position.X == 484 and nativeScreen.stateSlot.posit
 nativeScreen.nativeMatEdge = { x = 940, y = 618 }
 module.syncTable(nativeScreen, nativeView)
 assert(nativeScreen.stateSlot.position.Y == 626)
+nativeScreen.swapping = true
+module.syncTable(nativeScreen, nativeView)
+assert(nativeScreen.stateSlot.position.Y + nativeScreen.stateSlot.size.Y < 648)
+nativeScreen.swapping = nil
+module.syncTable(nativeScreen, nativeView)
+assert(nativeScreen.stateSlot.position.Y == 626)
 module.setMeterCloseup(nativeScreen, true)
 module.syncTable(nativeScreen, nativeView)
-assert(nativeScreen.stateSlot.position.Y == 958)
+assert(nativeScreen.stateSlot.position.Y == 912)
 module.setMeterCloseup(nativeScreen, false)
 nativeScreen.nativeCupPoints = { [1] = { x = 690, y = 695, height = 110 } }
 nativeScreen.cupProjection = true
@@ -291,30 +393,109 @@ do
     module.tick(nativeScreen)
 end
 do
+    local heads = {
+        left = { x = 340, y = 358, width = 354, height = 478 },
+        far = { x = 960, y = 285, width = 358, height = 460 },
+        right = { x = 1610, y = 350, width = 360, height = 490 }
+    }
+    local previousHeads, clicked = nativeScreen.headPoints, nativeScreen.clicked
+    nativeScreen.headPoints = heads
+    nativeScreen.clicked = function(control)
+        if not module.hit(control, nativeScreen.filteredClick) then return false end
+        nativeScreen.filteredClick = nil
+        return true
+    end
     for count = 2, 4 do
         for own = 1, count do
             local game = makeView(count, own)
-            local kiss = { uid = 31, id = "kiss", name = "呕吐之吻", target = "player", level = 3, disabled = "" }
+            local kiss = { uid = 31, id = "kiss", name = "呕吐之吻", target = "player", level = 3, gate = 32, disabled = "" }
             game["local"].cards = {kiss}
             nativeScreen.targetCard = kiss
             local picked
             module.refresh(nativeScreen, game, function(kind, uid, id)
-                assert(kind == "play" and uid == 31)
+                assert(kind == "play" and uid == 31 and not picked)
                 picked = id
+                return true
             end, function() end)
             assert(#nativeScreen.targets == count - 1)
+            assert(not nativeScreen.cups[1].display:IsVisible() and nativeScreen.state.text:find("点击对手立绘"))
+            nativeScreen.filteredClick = { x = 960, y = 245 }
+            module.tick(nativeScreen)
+            assert(not picked and not nativeScreen.cardInfo.panel:IsVisible())
             for index = 1, count do
-                local btn = nativeScreen.seats[index].target
+                local column = nativeScreen.seats[index]
+                local btn = column.target
                 if index == own then assert(not btn.run)
                 else
-                    assert(btn.x > 92 and btn.x + btn.width < 1828 and btn.height >= 56)
-                    assert(btn.y + btn.height < 375 or btn.x + btn.width < 520 or btn.x > 1400)
-                    btn.run()
+                    local head = heads[column.position]
+                    assert(btn.display.opacity == 0 and btn.label.text == "")
+                    assert(btn.x + btn.width / 2 == head.x and btn.y == head.y)
+                    local point = module.clickPoint(120 + head.x / 2, (head.y + 150) / 2, 1200, 540)
+                    nativeScreen.pointer = point
+                    module.updatePortraitFocus(nativeScreen, 1)
+                    module.updatePortraitFocus(nativeScreen, 1.14)
+                    assert(column.focusAmount == 1 and not picked and nativeScreen.hasPortraitFocus)
+                    assert(column.nameFit.translation.Y < 0)
+                    nativeScreen.pointer = nil
+                    module.updatePortraitFocus(nativeScreen, 1.3)
+                    assert(not column.focusAmount)
+                    nativeScreen.filteredClick = point
+                    module.tick(nativeScreen)
                     assert(picked == index)
+                    local start = nativeScreen.portraitPress.since
+                    nativeScreen.filteredClick = point
+                    module.tick(nativeScreen) -- no double submit
+                    nativeScreen.targetCard = nil
+                    module.updatePortraitFocus(nativeScreen, start + 0.02)
+                    assert(column.focusAmount < 0)
+                    module.syncTable(nativeScreen, game)
+                    assert(nativeScreen.stateSlot.position.Y > 845, "keep prompt clear during the rebound")
+                    module.updatePortraitFocus(nativeScreen, start + 0.17)
+                    assert(column.focusAmount > 1)
+                    module.updatePortraitFocus(nativeScreen, start + 0.32)
+                    assert(not nativeScreen.portraitPress and not column.focusAmount and not nativeScreen.hasPortraitFocus)
+                    assert(column.nameFit.translation.Y == 0)
+                    nativeScreen.targetCard, picked = kiss, nil
                 end
             end
         end
     end
+    local game = makeView(4, 1)
+    game["local"].cards = {nativeScreen.targetCard}
+    game.players[2].departed, game.players[3].lives = true, 0
+    local function refresh()
+        module.refresh(nativeScreen, game, function() error("invalid portrait pick") end, function() end)
+    end
+    refresh()
+    assert(#nativeScreen.targets == 1 and nativeScreen.seats[4].target.run)
+    heads.right.x = 1570
+    module.syncTable(nativeScreen, game)
+    local target = nativeScreen.seats[4].target
+    assert(target.x + target.width / 2 == 1570)
+    nativeScreen.waiting = true
+    refresh()
+    assert(#nativeScreen.targets == 0)
+    nativeScreen.waiting = false
+    nativeScreen.statusView = true
+    refresh()
+    assert(#nativeScreen.targets == 0)
+    nativeScreen.statusView = nil
+    game.order = {1, 2, 3}
+    refresh()
+    assert(#nativeScreen.targets == 0)
+    game.order[4] = 4
+    refresh()
+    assert(nativeScreen.status.y > target.y + target.height)
+    assert(nativeScreen.stateSlot.position.Y > target.y + target.height)
+    nativeScreen.filteredClick = { x = nativeScreen.cancel.x + 50, y = nativeScreen.cancel.y + 20 }
+    assert(not module.hit(target, nativeScreen.filteredClick))
+    module.tick(nativeScreen)
+    assert(not nativeScreen.targetCard)
+    refresh()
+    assert(#nativeScreen.targets == 0 and nativeScreen.cups[1].display:IsVisible())
+    assert(nativeScreen.status.y == 252 and nativeScreen.cancel.y == 785)
+    nativeScreen.headPoints, nativeScreen.clicked = previousHeads, clicked
+    print("Portrait selection: all viewer seats, projection, hover, click rebound, invalid seats and return verified.")
     nativeScreen.targetCard = nil
     local full = makeView(4, 1)
     for i=1,7 do full["local"].cards[i] = { uid=i, id="check", name="查验", level=0, target="glass", disabled="" } end
@@ -324,6 +505,37 @@ do
         local radians = math.abs(math.rad(c.angle))
         assert(c.y + (c.height * (1 + math.cos(radians)) + c.width * math.sin(radians)) / 2 < 1080)
     end
+    for count = 1, 7 do
+        local hand = full["local"]
+        hand.canSwap, hand.cards = true, {}
+        for i = 1, count do
+            hand.cards[i] = { uid=i, id="check", name="查验", level=0, target="glass", disabled="", gate=0 }
+        end
+        local function redraw() module.refresh(nativeScreen, full, function() end, function() end) end
+        redraw()
+        local start, accept = nativeScreen.cancel, nativeScreen.useCard
+        local right = nativeScreen.cards[count]
+        local radians = math.abs(math.rad(right.angle))
+        local edge = right.x + right.width / 2 + math.cos(radians) * right.width / 2 +
+            math.sin(radians) * (right.height / 2 + 50)
+        assert(edge < start.x and start.x + start.width < nativeScreen.confirm.x)
+        assert(start.placement.position.X == start.x and start.placement.size.X == start.width)
+        assert(960 + nativeScreen.cardInfo.slot.position.X + 528 < start.x)
+        assert(module.hit(start, {x=1296, y=814}) and not module.hit(start, {x=1660, y=814}))
+        start.run()
+        redraw()
+        right.run()
+        redraw()
+        assert(accept.x == start.x and accept.width == start.width and accept.y + accept.height < start.y)
+        assert(accept.run and module.hit(accept, {x=1296, y=744}))
+        start.run()
+        redraw()
+        assert(not nativeScreen.swapping and start.label.text == "免费换牌")
+    end
+    nativeScreen.targetCard = { uid=1, id="cool", name="降温", level=0, target="none" }
+    module.refresh(nativeScreen, full, function() end, function() end)
+    assert(nativeScreen.cancel.x == 1540 and nativeScreen.useCard.x == 1540 and nativeScreen.cardInfo.slot.position.X == 0)
+    nativeScreen.targetCard = nil
     refreshCheckView()
 end
 local aimed = { uid = 12, name = "查验", target = "glass", level = 0 }
@@ -359,6 +571,46 @@ local function refresh(view)
     module.refresh(screen, view, function(kind, subject) action = { kind, subject }; return true end, function() end)
 end
 
+do
+    local v = makeView(3, 2)
+    local hand = v["local"]
+    hand.cards = {
+        { uid = 11, id = "badDrunk", name = "烂醉", level = 0, target = "passive", disabled = "被动牌" },
+        { uid = 12, id = "check", name = "查验", level = -1, gate = 1, target = "glass", disabled = "门槛" }
+    }
+    refresh(v)
+    assert(not screen.cancel.run and not screen.cards[1].run)
+    hand.canSwap = true
+    refresh(v)
+    assert(screen.cancel.run and screen.cancel.label.text == "免费换牌")
+    screen.cancel.run()
+    refresh(v)
+    assert(screen.cancel.label.text == "取消换牌" and not screen.confirm.run and not screen.cups[1].run)
+    assert(not screen.useCard.run and screen.cards[1].run and screen.cards[2].run)
+    screen.cards[1].run()
+    refresh(v)
+    assert(screen.swapUid == 11 and screen.useCard.label.text == "确认更换")
+    screen.cancel.run()
+    refresh(v)
+    assert(not screen.swapping and not screen.swapUid and not screen.useCard.run and screen.cups[1].run)
+    screen.cancel.run()
+    refresh(v)
+    screen.cards[2].run()
+    refresh(v)
+    screen.useCard.run()
+    assert(action[1] == "swap-card" and action[2] == 12 and not screen.swapUid)
+    hand.canSwap = nil
+    refresh(v)
+    assert(not screen.cancel.run and not screen.cards[2].run)
+    hand.canSwap = true
+    refresh(v)
+    screen.cancel.run()
+    refresh(v)
+    v.active = 1
+    refresh(v)
+    assert(not screen.swapping and not screen.useCard.run and not screen.cancel.run)
+end
+
 local view = makeView(4, 3)
 view.cups[3].selectedBy = 2
 view.cups[4].broken = true
@@ -392,9 +644,10 @@ assert(self.artSlot.position.Y > left.artSlot.position.Y and self.artSlot.positi
 assert(left.artSlot.position.X < far.artSlot.position.X and far.artSlot.position.X < right.artSlot.position.X)
 assert(far.artSlot.position.Y < left.artSlot.position.Y and far.artSlot.position.Y < right.artSlot.position.Y)
 view.order = { 3, 1, 4, 2 }
-local beforeOrderChange = screen.seats[1].scoreX
+local beforeOrderChange = screen.seats[1].artSlot.position
 refresh(view)
-assert(screen.seats[1].scoreX == beforeOrderChange)
+assert(screen.seats[1].artSlot.position.X == beforeOrderChange.X and
+       screen.seats[1].artSlot.position.Y == beforeOrderChange.Y)
 assert(screen.cups[1].placement.position.Y == screen.cups[7].placement.position.Y)
 assert(module.hit(screen.cups[1], module.clickPoint(screen.cups[1].x / 2 + 140,
     screen.cups[1].y / 2 + 1, 1240, 540)))
@@ -445,7 +698,8 @@ assert(nativeFar.position == "right" and nativeFar.art.shear.Y > 0 and not nativ
 local twoSeats = makeView(2, 1)
 nativeScreen.faces[2] = nil
 module.refresh(nativeScreen, twoSeats, function() end, function() end)
-assert(nativeLeft.scoreX == module.barPositions.far.scoreX and nativeLeft.nameSlot.size.Y == 42)
+assert(nativeLeft.artSlot.position.X == module.barPositions.far.x and nativeLeft.nameSlot.size.Y == 42)
+assert(nativeLeft.flatY == module.barPositions.far.headY)
 
 view["local"].need = 2
 refresh(view)
@@ -523,6 +777,89 @@ assert(screen.drinkInfo.reward.text == "整局全桌生效，同魂只计一次"
 soulUI.choices[1].button.hovered = false
 module.tick(screen)
 assert(not screen.drinkInfo.panel:IsVisible())
+do
+    local oldFind, previous, tick = StaticFindObject, view["local"].soulOptions, 100
+    local paths, clips, calls = {}, {}, 0
+    local function verifyPath(path)
+        if not assetRoot then return end
+        local file = assetRoot .. path:gsub("^/Game/Bacchus", ""):gsub("%.[^/]+$", ".uasset")
+        local handle = assert(io.open(file, "rb"))
+        handle:close()
+        paths[file] = true
+    end
+    local function asset(path)
+        local stem = path:match("Animation_Menu/PF_(GHOST_A[%w_]+)%.")
+        if not stem then return oldFind(path) end
+        verifyPath(path)
+        if not clips[stem] then
+            local clip = { GetTotalDuration = function() return 1 end }
+            function clip:GetSpriteAtTime(t, clamp)
+                assert(clamp and t >= 0 and t < 1)
+                calls = calls + 1
+                return { BakedSourceTexture = stem .. ":" .. math.floor(t * 8) }
+            end
+            clips[stem] = clip
+        end
+        return clips[stem]
+    end
+    os.clock = function() return tick end
+    StaticFindObject = asset
+    local common, normal, special = "GHOST_A_Menu", "GHOST_A_02_PassiveNormal_Menu", "GHOST_A_02_PassiveSpecial_Menu"
+    local names = { drunkard = common, blessed = common, charity = normal, hope = normal, faith = normal,
+        prudence = normal, justice = normal, courage = normal, order = normal,
+        cursed1 = special, cursed2 = special, cursed3 = special }
+    for i, key in ipairs({ "lucifabsinthe", "belphemead", "asmoretto", "satavodka",
+        "mammotreau", "leviavit", "beelzebourbon" }) do
+        names[key] = ("GHOST_A_01_SpecialTrick_%03d_Menu"):format(i * 10 + 40)
+    end
+    local function deal(options)
+        view["local"].soulOptions = nil
+        refresh(view)
+        view["local"].soulOptions = options
+        refresh(view)
+    end
+    local offer = {
+        { key = "cursed3", name = "受诅咒之魂Ⅲ", effect = "醉酒上限 +12", detail = "每回合可免费换一张手牌" },
+        { key = "cursed1", name = "受诅咒之魂Ⅰ", effect = "醉酒上限 +5", detail = "每回合可免费换一张手牌" },
+        { key = "blessed", name = "受祝福之魂", effect = "开局手牌 +1", detail = "整局酒诡要求 −3" }
+    }
+    deal(offer)
+    assert(calls == 2 and soulUI.icons[1].caption.text ~= soulUI.icons[2].caption.text)
+    soulUI.choices[1].button.hovered = true
+    module.tick(screen)
+    assert(screen.drinkInfo.degree.text == offer[1].effect and screen.drinkInfo.reward.text == offer[1].detail)
+    assert(calls == 2)
+    soulUI.choices[1].button.hovered = false
+    for key, stem in pairs(names) do
+        deal({{ key = key, name = key }})
+        assert(soulUI.icons[1].caption.text == key)
+        for i = 0, 8 do
+            tick = soulUI.since + i / 8
+            module.tick(screen)
+            assert(soulUI.icons[1].widget.texture == stem .. ":" .. (i % 8), key)
+        end
+    end
+    StaticFindObject = function(path)
+        if path:find("/Ghost/Texture_Menu/", 1, true) then verifyPath(path); return path end
+        if not path:find("/Ghost/Animation_Menu/", 1, true) then return oldFind(path) end
+    end
+    for key, stem in pairs(names) do
+        deal({{ key = key, name = key }})
+        for i = 0, 7 do
+            tick = soulUI.since + i / 8
+            module.tick(screen)
+            assert(soulUI.icons[1].widget.texture:find(("T_%s_%04d."):format(stem, 1 + i * 3), 1, true))
+        end
+    end
+    if assetRoot then
+        local count = 0
+        for _ in pairs(paths) do count = count + 1 end
+        assert(count == 90)
+        print("All 19 soul choices load 10 original menu flipbooks and 80 source textures.")
+    end
+    StaticFindObject, os.clock = oldFind, time
+    deal(previous)
+end
 soulUI.choices[1].run()
 assert(action[1] == "choose-soul" and action[2] == 1)
 soulUI.skip.run()
@@ -552,9 +889,9 @@ local customView = makeView(4, 2)
 module.refresh(customScreen, customView, function() end, function() end)
 assert(customScreen.seats[1].art.texture == "b12" and customScreen.seats[1].art:IsVisible())
 local illustrated = customScreen.seats[1]
-assert(illustrated.scoreX ==
-    math.min(1774, illustrated.artSlot.position.X + illustrated.artSlot.size.X + 10))
-assert(illustrated.scoreY == math.max(82, illustrated.artSlot.position.Y + 10))
+assert(illustrated.flatX == illustrated.artSlot.position.X + illustrated.artSlot.size.X / 2)
+assert(illustrated.flatY == illustrated.artSlot.position.Y - 38)
+assert(math.abs(illustrated.artSlot.size.X / illustrated.artSlot.size.Y - 1.05) < 0.0001)
 customView.players[1].portrait, customView.players[2].portrait, customView.players[4].portrait = "fam", "fam", "a06"
 local actorSeats = module.famSeats(customScreen, customView)
 assert(actorSeats[1] == "right" and actorSeats[3] == "left" and not actorSeats[2] and not actorSeats[4])
@@ -570,17 +907,20 @@ assert(customScreen.movieVote.button.enabled and customScreen.movieVote.label.te
 module.movieVote(customScreen, { votes = { 1, 2 } }, 2, 4, function() end)
 assert(not customScreen.movieVote.button.enabled and customScreen.movieVote.label.text == "已投跳过  2/4")
 local played, secondPlayed, astaMark = {}, {}, {}
+local markLoadAttempts = 0
 function StaticFindObject(path)
+    if path:find("KismetRenderingLibrary",1,true) then
+        return {ImportFileAsTexture2D=function(_,context,file)
+            assert(context and file:find("status\\",1,true))
+            if not file:find("asta.png",1,true) then return file end
+            markLoadAttempts = markLoadAttempts+1
+            if markLoadAttempts>1 then return astaMark end
+        end}
+    end
     if path:find("T_CARD_I_00_Check_010_LEVEL2", 1, true) then return played end
     if path:find("T_CARD_I_01_Cooldown_030_LEVEL1", 1, true) then return secondPlayed end
 end
-local markLoadAttempts = 0
-function LoadAsset(path)
-    if path:find("RuleIcon_06.RuleIcon_06", 1, true) then
-        markLoadAttempts = markLoadAttempts + 1
-        if markLoadAttempts > 1 then return astaMark end
-    end
-end
+function LoadAsset() end
 local shown = makeView(2, 1)
 shown.kind = "normal"
 shown.players[2].name, shown.players[2].intox, shown.players[2].cap = '酒客 "☕"', 17, 34
@@ -592,32 +932,88 @@ shown.players[2].played = {
 refresh(shown)
 local opponent = screen.seats[2]
 assert(opponent.nameFit:IsVisible() and opponent.name.text == '酒客 "☕"' and not screen.seats[1].nameFit:IsVisible())
-shown.ruleTarget = 2
+shown.rules, shown.ruleTarget = {{key="asta"}}, 2
 local markClock, markTime = os.clock, 10
 os.clock = function() return markTime end
 module.syncTable(screen, shown)
 assert(not opponent.ruleMark.box:IsVisible() and markLoadAttempts == 1)
 markTime = 11.1
 module.syncTable(screen, shown)
-assert(opponent.ruleMark.box:IsVisible() and opponent.ruleMark.art.texture == astaMark)
+assert(opponent.ruleMark.box:IsVisible() and opponent.ruleMark.items[1].art.texture == astaMark)
 assert(opponent.ruleMark.box.heightOverride == opponent.name.Font.Size)
 assert(opponent.ruleMark.row.children[1] == opponent.ruleMark.box and opponent.ruleMark.row.children[2] == opponent.name)
 shown.ruleTarget = nil
 module.syncTable(screen, shown)
 assert(not opponent.ruleMark.box:IsVisible())
-local originalSlot, originalValid = opponent.ruleMark.slot, screen.valid
+local originalSlot, originalValid = opponent.ruleMark.items[1].slot, screen.valid
 local expiredSlot = { SetPadding = function() error("An expired rule mark slot was accessed") end }
-opponent.ruleMark.slot = expiredSlot
+opponent.ruleMark.items[1].slot = expiredSlot
 screen.valid = function(value) return value ~= expiredSlot and originalValid(value) end
 shown.ruleTarget = 2
 module.syncTable(screen, shown)
 assert(not opponent.ruleMark.box:IsVisible())
-opponent.ruleMark.slot, screen.valid = originalSlot, originalValid
+opponent.ruleMark.items[1].slot, screen.valid = originalSlot, originalValid
 module.syncTable(screen, shown)
 assert(opponent.ruleMark.box:IsVisible())
-shown.ruleTarget = nil
+shown.rules, shown.ruleTarget = {}, nil
 module.syncTable(screen, shown)
 os.clock = markClock
+do
+    local v=makeView(4,1)
+    local p=v.players[2]
+    v.kind="normal"
+    local function check(expected)
+        module.syncTable(screen,v)
+        local mark=opponent.ruleMark
+        assert(mark.key==expected and mark.box:IsVisible()==(expected~=nil),tostring(mark.key))
+        local count=0
+        for id in (expected or ""):gmatch("[^/]+") do
+            count=count+1
+            local item=mark.items[count]
+            assert(item.art:IsVisible() and item.art.texture:find(id..".png",1,true))
+        end
+        if expected then
+            for i=count+1,#mark.items do assert(not mark.items[i].art:IsVisible()) end
+        end
+    end
+    v.ruleTarget,v.rules=2,{{key="decree"},{key="last"}}
+    check("decree/last")
+    v.phase,v.ruleTarget="result",nil
+    check("decree/last")
+    v.round=2
+    check(nil)
+    v.phase,v.round,v.ruleTarget="act",1,2
+    check("decree/last")
+    v.phase,v.kind,v.ruleTarget="result","penalty",nil
+    check(nil)
+    v.phase,v.kind,v.ruleTarget="act","normal",2
+    v.rules={{key="favor"}}
+    check("favor1")
+    v.ruleTarget=nil
+    p.meterStatuses={{key="cups",detail="本轮需要选择 2 杯。"}}
+    check(nil) -- double alone
+    p.meterStatuses={{key="bell",count=2}}
+    check("bell/bell")
+    p.forbidden=true
+    check("bell/bell/hammer")
+    p.meterStatuses={{key="cups",detail="本轮需要选择 2 杯。"}}
+    p.forbidden=true
+    check("bell")
+    p.meterStatuses[1].detail="本轮需要选择 4 杯。"
+    check("bell/bell/bell")
+    v.trickQueue={{kind="hammer",player=1,round=1,roundKind="normal"}}
+    check("bell/bell/bell/hammer")
+    v.trickQueue[1].round=0
+    check("bell/bell/bell")
+    p.meterStatuses=nil
+    check("hammer")
+    p.departed=true
+    check(nil)
+    p.departed=false
+    v.phase="result"
+    check(nil)
+    module.syncTable(screen,shown)
+end
 assert(opponent.nameSlot.position.Y < opponent.artSlot.position.Y)
 assert(opponent.played:IsVisible() and opponent.playedCards[1].art.texture == played)
 assert(opponent.playedCards[2].art.texture == secondPlayed and opponent.playedCards[2].hit.tooltip == "冷静 Lv.1")
@@ -692,21 +1088,20 @@ module.paintBoard(nativeScreen, meterFrame, rewardView, meterReading)
 local nativeLane = nativeScreen.drunkBoard.lanes[1]
 assert(nativeLane.visual.widget.content == nativeLane.size and nativeLane.size.content == nativeLane.layout)
 assert(nativeLane.heading.text == "酒客 2")
+assert(nativeLane.heading.Font.Size == 50 and nativeLane.current.Font.Size == 124 and nativeLane.limit.Font.Size == 78)
 assert(nativeLane.current.text == "17" and nativeLane.limit.text == "41")
 local ownLane = nativeScreen.drunkBoard.lanes[2]
 assert(ownLane.layout.children[1].Slot.Padding.Top == 11)
 assert(ownLane.layout.children[2] == ownLane.current and ownLane.layout.children[3] == ownLane.limit)
-rewardView.ruleTarget = 1
+rewardView.rules, rewardView.ruleTarget = {{key="asta"}}, 1
 module.paintBoard(nativeScreen, meterFrame, rewardView, meterReading)
-assert(ownLane.ruleMark.box:IsVisible() and ownLane.ruleMark.art.texture == astaMark and not nativeLane.ruleMark.box:IsVisible())
-assert(ownLane.ruleMark.box.heightOverride == ownLane.heading.Font.Size and ownLane.heading.text == "YOU")
+assert(not ownLane.ruleMark and not nativeLane.ruleMark and ownLane.heading.text == "YOU")
+assert(ownLane.heading.scale.X == 1 and ownLane.heading.scale.Y == 1)
 module.paintBoard(nativeScreen, { hit = bounds, lanes = {}, menu = bounds }, rewardView, {})
-assert(not ownLane.ruleMark.box:IsVisible())
+assert(not ownLane.visual.widget:IsVisible())
+rewardView.rules, rewardView.ruleTarget = {}, nil
 module.paintBoard(nativeScreen, meterFrame, rewardView, meterReading)
-assert(ownLane.ruleMark.box:IsVisible())
-rewardView.ruleTarget = nil
-module.paintBoard(nativeScreen, meterFrame, rewardView, meterReading)
-assert(not ownLane.ruleMark.box:IsVisible())
+assert(ownLane.heading.scale.X == 1)
 assert(nativeLane.visual.h == ownLane.visual.h and nativeLane.visual.h == 140)
 assert(nativeLane.visual.w == ownLane.visual.w and nativeLane.visual.w == 110)
 assert(nativeLane.size.widthOverride == ownLane.size.widthOverride and nativeLane.size.heightOverride == ownLane.size.heightOverride)
@@ -744,8 +1139,11 @@ for _, count in ipairs({ 3, 4 }) do
         for index = 1, count do
             local lane = nativeScreen.drunkBoard.lanes[index]
             assert(lane.visual.w == 99 and lane.visual.h == 185)
-            assert(lane.size.widthOverride == 194 and lane.size.heightOverride == 240)
+            assert(lane.size.widthOverride == 194 and lane.size.heightOverride == 342)
+            assert(lane.layout.children[1].heightOverride == 88)
+            assert(lane.current.Font.Size == 124 and lane.limit.Font.Size == 78)
         end
+        assert((nativeLane.heading.scale.X < 1) == (value ~= 9))
         assert(nativeLane.current.text == tostring(value) and nativeLane.limit.text == tostring(value+1))
     end
 end
@@ -760,6 +1158,20 @@ for _, soul in ipairs({ soul1, soul2 }) do
     module.tick(nativeScreen)
     assert(boardInfo.panel:IsVisible() and boardInfo.panel.visibility == 3 and boardInfo.name.text == "贪婪之魂Ⅴ")
     assert(boardInfo.degree.text == "玛门君度抽取权重 ×2" and boardInfo.reward.text == "整局全桌生效，同魂只计一次")
+end
+do
+    local finder, texture = StaticFindObject, {}
+    StaticFindObject = function(path)
+        if path:find("T_GHOST_A_02_PassiveNormal_Menu_0001.", 1, true) then return texture end
+        return finder(path)
+    end
+    rewardView.players[1].soulKey = "hope"
+    table.insert(rewardView.activeSouls, { key = "hope", name = "希望之魂", effect = "醉酒上限 +5", detail = "整局仅自己生效" })
+    module.paintBoard(nativeScreen, meterFrame, rewardView, meterReading)
+    assert(ownLane.soul.content.texture == texture and boardInfo.name.text == "希望之魂")
+    assert(boardInfo.degree.text == "醉酒上限 +5" and boardInfo.reward.text == "整局仅自己生效")
+    table.remove(rewardView.activeSouls)
+    StaticFindObject = finder
 end
 rewardView.players[1].soulKey = "beelzebourbon"
 module.paintBoard(nativeScreen, meterFrame, rewardView, meterReading)
@@ -867,6 +1279,8 @@ rewardView.summary = { winner = second, leaders = {
 module.refresh(resultScreen, rewardView, function() end, function() returned = true end)
 pressed = result.ok
 module.updateMatchResult(resultScreen, rewardView, false)
+assert(not module.updateMenu(resultScreen, rewardView, true))
+module.updateMenu(resultScreen, rewardView)
 module.tick(resultScreen)
 assert(not result.panel:IsVisible() and not returned)
 rewardView.resultRevealed = true
@@ -877,6 +1291,8 @@ for _, time in ipairs({ 10.7, 11.5, 12.4, 14, 14.8 }) do
     module.updateMatchResult(resultScreen, rewardView, module.showRoundRewards(resultScreen, rewardView, time))
 end
 assert(result.panel:IsVisible() and result.ok.label.text == "OK")
+assert(module.updateMenu(resultScreen, rewardView, true))
+module.updateMenu(resultScreen, rewardView)
 assert(result.winner.text == "胜者：酒客 2 #2")
 assert(result.rows[1].players.text == "酒客 1 #1、酒客 2 #2" and result.rows[1].count.text == "2 杯")
 assert(result.rows[2].players.text == "—" and result.rows[2].count.text == "0 张")
@@ -981,7 +1397,7 @@ refresh(shown)
 local rule = screen.ruleReveal
 assert(module.hit(rule.accept, { x = 960, y = 850 }))
 assert(not module.hit(rule.accept, { x = 960, y = 125 }), "The previous top button cannot receive clicks")
-assert(rule.panel:IsVisible() and rule.accept.run and #screen.controls == 2)
+assert(rule.panel:IsVisible() and rule.accept.run and #screen.controls == 1)
 assert(not screen.ruleRail.entries[1].rail:IsVisible())
 assert(rule.title.text == "梵诡　双倍　脑雾" and rule.effect.text:find("出牌门槛提高20。", 1, true))
 assert(not screen.confirm.display:IsVisible() and not screen.cards[1].display:IsVisible())
@@ -996,11 +1412,22 @@ shown.rules[1].name = "地狱生命之水"
 refresh(shown)
 assert(rail.entries[1].name.text == "地狱生命之水")
 local help = rail.entries[2].help
-assert(rail.entries[1].help.hitArea.y == 187 + 28)
+assert(rail.entries[1].help.hitArea.y == 215 + 28)
+do
+    local seat = screen.seats[2]
+    screen.headPoints = { [seat.position] = { x = 302, y = 316 } }
+    module.syncTable(screen, shown)
+    assert(seat.nameY >= 215 + 46 + 68 and rail.entries[1].rail.Slot.position.X == 50)
+    screen.headPoints[seat.position] = { x = 318, y = 470 }
+    module.syncTable(screen, shown)
+    assert(seat.nameY == 422 and rail.entries[1].rail.Slot.position.Y == 215)
+    screen.headPoints = nil
+end
 assert(help.hitArea.y == rail.entries[1].help.hitArea.y + 46)
-assert(module.hit(help, { x = 488, y = 282 }) and not module.hit(help, { x = 310, y = 282 }))
+local helpY = help.hitArea.y + 20
+assert(module.hit(help, { x = 488, y = helpY }) and not module.hit(help, { x = 310, y = helpY }))
 assert(screen.controls[2] == help)
-screen.pointer = { x = 488, y = 282 }
+screen.pointer = { x = 488, y = helpY }
 module.tick(screen)
 assert(not rule.panel:IsVisible(), "Hovering the question mark must not open the guide")
 local clickHandler = screen.clicked
@@ -1010,7 +1437,8 @@ screen.clicked = clickHandler
 refresh(shown)
 assert(rule.panel:IsVisible() and rule.title.text == "梵诡　脑雾" and rule.effect.text == shown.rules[2].description)
 assert(#screen.controls == 1 and screen.controls[1] == rule.accept and rule.accept.label.text == "OK")
-rule.accept.run()
+assert(not module.updateMenu(screen, shown, true) and not screen.matchMenu.open and not rule.help)
+module.updateMenu(screen,shown)
 refresh(shown)
 assert(not rule.panel:IsVisible() and action == nil and rule.acceptedRound == shown.round)
 screen.pointer = nil
@@ -1022,6 +1450,36 @@ end
 assert(cardAt and cupAt and cardAt < cupAt, "Cards must take clicks before the glasses behind them")
 refresh(shown)
 assert(not rule.panel:IsVisible(), "Network revisions must not repeat the same rule reveal")
+do
+    local oldRules,oldHeads=shown.rules,screen.headPoints
+    screen.headPoints={}
+    for _,key in ipairs({"decree","favor","last","asta"}) do
+        local effect={key=key, name="梵诡",description="指定一名玩家。"}
+        shown.rules,shown.ruleTarget={effect,oldRules[2]},2
+        refresh(shown)
+        module.syncTable(screen,shown)
+        assert(opponent.nameFit:IsVisible() and opponent.ruleMark.box:IsVisible() and not opponent.played:IsVisible())
+        assert(opponent.nameY + 42 < rail.entries[1].rail.Slot.position.Y)
+        rail.entries[1].help.run()
+        refresh(shown)
+        assert(rule.effect.text=="指定一名玩家。\n本局指定玩家："..shown.players[2].name)
+        assert(effect.description=="指定一名玩家。")
+        shown.ruleTarget=1
+        refresh(shown)
+        assert(rule.effect.text=="指定一名玩家。\n本局指定玩家："..shown.players[1].name.."（你）")
+        rule.accept.run()
+        refresh(shown)
+        module.syncTable(screen,shown)
+        assert(screen.seats[1].nameFit:IsVisible() and screen.seats[1].ruleMark.box:IsVisible())
+        assert(not opponent.nameFit:IsVisible())
+        rail.entries[2].help.run()
+        refresh(shown)
+        assert(rule.effect.text==oldRules[2].description)
+        rule.accept.run()
+    end
+    shown.rules,shown.ruleTarget,screen.headPoints=oldRules,nil,oldHeads
+    refresh(shown)
+end
 shown.kind = "penalty"
 rail.entries[1].help.run()
 refresh(shown)
@@ -1162,7 +1620,7 @@ overlay.ruleReveal.accept.run()
 announce()
 local limited = overlay.ruleRail.limited
 assert(#announcement["local"].cards == 0 and limited.display:IsVisible() and limited.image.texture == allowedTexture)
-assert(limited.placement.position.Y > 187 + 67 and limited.height < 112)
+assert(limited.placement.position.Y > 215 + 67 and limited.height < 112)
 overlay.pointer = { x = limited.x + 5, y = limited.y + 5 }
 module.tick(overlay)
 assert(overlay.cardInfo.panel:IsVisible() and overlay.cardInfo.title.text == "错乱之钟 Lv.2")

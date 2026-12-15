@@ -20,6 +20,28 @@
     "leviavit": "嫉妒之魂Ⅴ",
     "beelzebourbon": "暴食之魂Ⅴ"
   },
+  "soulDraw": {
+    "defaultWeight": 1,
+    "groups": [
+      { "weight": 1, "keys": ["charity", "hope", "faith", "prudence", "justice", "courage", "order"] },
+      { "weight": 0.5, "keys": ["cursed1", "cursed2", "cursed3"] },
+      { "weight": 3, "keys": ["blessed"] }
+    ]
+  },
+  "personalSouls": {
+    "drunkard": { "name": "醉鬼之魂", "cap": 6 },
+    "blessed": { "name": "受祝福之魂", "startingCards": 1, "gateDiscount": 3 },
+    "charity": { "name": "慈爱之魂", "cap": 5 },
+    "hope": { "name": "希望之魂", "cap": 5 },
+    "faith": { "name": "信仰之魂", "cap": 5 },
+    "prudence": { "name": "深思之魂", "cap": 5 },
+    "justice": { "name": "正义之魂", "cap": 5 },
+    "courage": { "name": "勇气之魂", "cap": 5 },
+    "order": { "name": "秩序之魂", "cap": 5 },
+    "cursed1": { "name": "受诅咒之魂Ⅰ", "cap": 5, "swap": true },
+    "cursed2": { "name": "受诅咒之魂Ⅱ", "cap": 8, "swap": true },
+    "cursed3": { "name": "受诅咒之魂Ⅲ", "cap": 12, "swap": true }
+  },
   "glasses": { "2": 3, "3": 5, "4": 7 },
   "cardUnlocks": {
     "check": 4, "double": 4, "cool": 4, "bless": 4, "bell": 4,
@@ -31,14 +53,22 @@
     "3": [66, 72, 78],
     "4": [108, 138, 168]
   },
+  "partyRuleCombo": {
+    "firstRound": 6, "interval": 5, "initialPercent": 20, "stepPercent": 10, "maxPercent": 50,
+    "incompatible": [
+      ["limit", "ban"],
+      ["sudden", "water"], ["sudden", "asta"], ["sudden", "armageddon"],
+      ["armageddon", "asta"], ["armageddon", "water"], ["armageddon", "spirit"]
+    ]
+  },
   "partyRulePool": ["double", "triple", "water", "spirit", "asta", "chaos", "sudden", "fog", "armageddon", "limit", "ban", "decree", "last", "hangover", "favor", "tax"],
   "cards": {
     "check":  { "name": "查验", "symbol": "◉", "gate": [1, 13, 25, 37], "values": [0, 30, 60, 90], "target": "glass", "description": "私下查看一杯酒的类型和实际度数，高等级可能额外查验一杯。" },
     "double": { "name": "双杯双饮", "symbol": "Ⅱ", "gate": [2, 14, 26, 38], "values": [0, 10, 25, 50], "target": "none", "description": "立即进入双杯选酒。高等级有机会将醉意增量减半。" },
     "cool":   { "name": "冷静", "symbol": "❄", "gate": [2, 14, 26, 38], "values": [[8, 3], [8, 2], [8, 1], [10, 1]], "target": "none", "description": "降低当前醉酒值，同时降低上限。" },
     "bless":  { "name": "恶魔的祝福", "symbol": "✦", "gate": [10, 22, 34, 46], "values": [2, 3, 4, 5], "target": "glass", "description": "将指定余杯的度数乘以卡牌倍率。" },
-    "bell":   { "name": "错乱之钟", "symbol": "♧", "gate": [10, 22, 34, 46], "values": [30, 40, 55, 70], "target": "none", "description": "分别判定尚未行动的其他玩家。命中禁牌并多选一杯，每次命中累加。" },
-    "hammer": { "name": "碎杯破局", "symbol": "⚒", "gate": [2, 14, 26, 38], "values": [0, 50, 1, 2], "target": "glass", "description": "砸掉余杯并免喝。多人模式封锁下一位出牌，自罚时禁用。" },
+    "bell":   { "name": "错乱之钟", "symbol": "♧", "gate": [10, 22, 34, 46], "values": [30, 40, 55, 70], "target": "none", "description": "分别判定尚未行动的其他玩家。每次命中多选一杯，可叠加，不禁牌。" },
+    "hammer": { "name": "碎杯破局", "symbol": "⚒", "gate": [2, 14, 26, 38], "values": [0, 50, 1, 2], "target": "glass", "description": "砸掉一杯，应选杯数减一，归零自动结束行动。之后只能再用碎杯破局或选杯。多人模式禁止下一位出牌，自罚禁用。" },
     "doping": { "name": "兴奋剂", "symbol": "✚", "gate": [1, 13, 25, 37], "values": [1, 2, 3, 4], "target": "none", "description": "本轮每喝一杯，抽牌时获得一张同等级的「恶魔之肝」。" },
     "liver": { "name": "恶魔之肝", "symbol": "♥", "target": "passive", "description": "持有时自动生效。每杯减醉，可叠加，两回合后消失。" },
     "badDrunk": { "name": "烂醉", "symbol": "☠", "target": "passive", "values": [1, 2, 3, 4], "description": "持有时自动生效。每杯增加醉酒值，两回合后消失。" },

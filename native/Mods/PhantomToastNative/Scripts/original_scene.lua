@@ -23,6 +23,8 @@ local tableMatPath = "/Game/Bacchus/Art/Enviroment/Prop/Mesh/SM_TableMat.SM_Tabl
 local barTablePath = "/Game/Bacchus/Art/Enviroment/Prop/Mesh/SM_Table01.SM_Table01"
 local ruleDialogClass = "/Game/Bacchus/Art/UI/MainGame/FamRule/WB_MainGame_FamTrickHelpDialog.WB_MainGame_FamTrickHelpDialog_C"
 local currentRuleClass = "/Game/Bacchus/Art/UI/MainGame/FamRule/WB_MainGame_CurrentFamRule.WB_MainGame_CurrentFamRule_C"
+local gameMenuClass = "/Game/Bacchus/Art/UI/GameMenu/WB_GameMenu.WB_GameMenu_C"
+local gameMenuButtonClass = "/Game/Bacchus/Art/UI/GameMenu/WB_GameMenu_OpenButton.WB_GameMenu_OpenButton_C"
 local resultRowClass = "/Game/Bacchus/Art/UI/GameOver/WB_GameOver_StatusUp.WB_GameOver_StatusUp_C"
 local resultOkClass = "/Game/Bacchus/Art/UI/GameOver/WB_LevelUpOk.WB_LevelUpOk_C"
 local playerAnimationClass = "/Game/Bacchus/Art/UI/PlayerAnimation/WB_PlayerAnimation.WB_PlayerAnimation_C"
@@ -282,14 +284,15 @@ function original.ruleVisual(controller, valid)
         reveal = function(rules)
             local first, second = rules[1], rules[2]
             local title = second and first.name .. "　" .. second.name or first.name
-            local description = second and first.name .. "　" .. first.description or first.description
-            local extra = second and second.name .. "　" .. second.description or ""
+            -- The help dialog renders only its main body in manual mode.
+            local description = second and (first.name .. "　" .. first.description .. "\n" ..
+                second.name .. "　" .. second.description) or first.description
             widget:SetVisibility(4)
             accept:SetVisibility(2)
             suggest:SetVisibility(3)
             dialogue:SetVisibility(3)
-            dialogue["Change Manual"](dialogue, true, second ~= nil, FText("梵诡"), FText(title),
-                FText(description), FText(extra))
+            dialogue["Change Manual"](dialogue, true, false, FText("梵诡"), FText(title),
+                FText(description), FText(""))
             for _, field in ipairs({ "Text_Type", "Text_Heading", "00_Text_Main", "00_Text_NeedValue_00", "00_Text_NeedValue_01" }) do
                 local text = dialogue[field]
                 if valid(text) then text:SetJustification(1) end
@@ -327,6 +330,53 @@ local function detachParts(template, named, valid, fields)
         parts[index] = part
     end
     return table.unpack(parts)
+end
+
+-- Reuse the stock widget trees without running the solo OpenMenu/quit handlers.
+-- The native button keeps its image, keyboard glyph, padding and hover brushes.
+function original.menuButton(controller, valid)
+    local _, layout, named = widgetParts(controller, valid, gameMenuButtonClass)
+    if not valid(layout) or not valid(named.OpenButton) or not valid(named.KeyGlyph) then
+        error("Missing original Esc button")
+    end
+    named.KeyGlyph:SetText(FText("Esc"))
+    return { display = layout, button = named.OpenButton, label = named.KeyGlyph }
+end
+
+function original.matchMenu(controller, valid)
+    local _, layout, named = widgetParts(controller, valid, gameMenuClass)
+    local content = named.Content
+    if not valid(layout) or not valid(content) or not valid(named.WB_Common_Frame) or
+        not valid(named.StatusList) or not valid(named.RoundBox) or not valid(named.GameLevelRoundText) then
+        error("Missing original game menu layout")
+    end
+    -- Content includes solo progress, coins, navigation and action buttons.
+    -- Retain the original frame, blur, round ribbon and four status rows.
+    for i = 0, content:GetChildrenCount() - 1 do
+        local child = content:GetChildAt(i)
+        if valid(child) and child:GetAddress() ~= named.StatusList:GetAddress() then child:SetVisibility(1) end
+    end
+    if valid(named.ExitFade) then named.ExitFade:SetVisibility(1) end
+    named.RoundBox:RemoveFromParent()
+    local band = content:AddChildToCanvas(named.RoundBox)
+    band:SetPosition({ X = 150, Y = 223 })
+    band:SetSize({ X = 600, Y = 49 })
+    named.RoundBox:SetVisibility(3)
+    local fields = {
+        { "Alcohol", "AlcoholMax", "醉酒值", "intox" }, { "LP", "LP", "剩余生命", "lives" },
+        { "InitialHand", "InitialHand", "当前手牌", "cards" }, { "HandLimit", "HandLimit", "醉酒值上限", "cap" }
+    }
+    local values = {}
+    for _, spec in ipairs(fields) do
+        local label, value = named["Label_" .. spec[1]], named[spec[2] .. "ValueText"]
+        if not valid(label) or not valid(value) then error("Missing original menu row: " .. spec[1]) end
+        label:SetText(FText(spec[3]))
+        values[spec[4]] = value
+        local bonus = named[spec[2] .. "BonusText"]
+        if valid(bonus) then bonus:SetVisibility(1) end
+    end
+    layout:SetRenderOpacity(1)
+    return { layout = layout, title = named.GameLevelRoundText, values = values }
 end
 
 function original.currentRules(controller, valid)
@@ -425,6 +475,72 @@ function original.cupEffectSound(controller, kind, valid)
     if name then pcall(playSound, controller, name, valid) end
 end
 
+-- GA_MainGameState_Cheer arms one pulse for the player's combined drink.
+-- The stock subsystem decides the threshold, strength and bust suppression.
+function original.armDrinkPulse(scene, entry, now)
+    if not scene or not entry then return end
+    local alcohol = 0
+    for _, cup in ipairs(entry.cups) do alcohol = alcohol + cup.abv end
+    local pulse = inWorld("BCS_NegaPulseSubsystem", scene.world, scene.valid)
+    if not pulse then return end
+    local ok, armed = pcall(function() return pulse:ArmForDrinkAnimation(alcohol, entry.status ~= "") end)
+    if ok and armed then
+        scene.drinkPulse, scene.pulseDeadline = pulse, now + 6
+        scene.log("Original drink pulse armed: " .. alcohol)
+    elseif not ok then scene.log("Original drink pulse unavailable: " .. tostring(armed)) end
+end
+
+function original.drinkPulsePlaying(scene, now, finished)
+    if not scene or not scene.drinkPulse then return false end
+    local pulse = scene.drinkPulse
+    local ok, playing = pcall(function()
+        if not scene.valid(pulse) then return false end
+        if now >= scene.pulseDeadline then pulse:Stop(); return false end
+        if finished then pulse:NotifyDrinkAnimationFinished() end
+        return pulse:IsPendingForResult() or pulse:IsPlaying()
+    end)
+    if ok and playing then return true end
+    scene.drinkPulse, scene.pulseDeadline = nil, nil
+    return false
+end
+
+local function drunkLevel(scene, level)
+    if level == (scene.drunkLevel or 0) then return end
+    local ok, reason = pcall(function()
+        local actor = scene.drunkActor
+        if level == 0 then
+            if scene.valid(actor) then actor:K2_DestroyActor() end
+            scene.drunkActor = nil
+        else
+            if not scene.valid(actor) then
+                local class = loadObject(drunkEffectClass, scene.valid)
+                actor = scene.world:SpawnActor(class, { X = 0, Y = 0, Z = 0 }, { Pitch = 0, Yaw = 0, Roll = 0 })
+                if not scene.valid(actor) then error("Original drunk post-process actor unavailable") end
+                scene.drunkActor = actor
+                actor:ChobiSetDrunkEnabled(true)
+            end
+            actor:ChobiSetDrunkLevel(level)
+        end
+    end)
+    scene.drunkLevel = level
+    if ok then scene.log("Original drunk post-process level " .. level)
+    else scene.log("Original drunk post-process unavailable: " .. tostring(reason)) end
+end
+
+-- GA_MainGame_UpdateDrunkEffect uses strict greater-than comparisons.
+function original.syncAlcohol(scene, view)
+    if scene.drunkPlayback then return end
+    for _, player in ipairs(view.players) do
+        if player.id == view.selfId then
+            local value, cap = player.intox or 0, player.cap or 0
+            local ratio = cap > 0 and value < cap and value / cap or 0
+            drunkLevel(scene, ratio > .6 and 2 or ratio > .2 and 1 or 0)
+            return
+        end
+    end
+    drunkLevel(scene, 0)
+end
+
 function original.startDrunkPlayback(scene, view, now)
     local drunk, selfDrunk = false, nil
     for _, entry in ipairs(view.last.entries) do
@@ -438,24 +554,8 @@ function original.startDrunkPlayback(scene, view, now)
     if not selfDrunk then return "有玩家醉倒了" end
     pcall(playSound, scene.controller, "PlayerVomit", scene.valid)
 
-    local ok, reason = pcall(function()
-        local class = loadObject(drunkEffectClass, scene.valid)
-        local actor = scene.world:SpawnActor(class, { X = 0, Y = 0, Z = 0 }, { Pitch = 0, Yaw = 0, Roll = 0 })
-        if not scene.valid(actor) then error("Original drunk post-process actor unavailable") end
-        scene.drunkPlayback.actor = actor
-        actor:ChobiSetDrunkEnabled(true)
-        actor:ChobiSetDrunkLevel(4)
-    end)
-    if ok then scene.log("Original drunk post-process started")
-    else scene.log("Original drunk post-process unavailable: " .. tostring(reason)) end
+    drunkLevel(scene, 4)
     return selfDrunk.overkill and "你超醉了" or "你醉倒了"
-end
-
-local function stopDrunkEffect(scene, playback)
-    if scene.valid(playback.actor) then
-        pcall(function() playback.actor:K2_DestroyActor() end)
-    end
-    playback.actor = nil
 end
 
 local function cameraFade(scene, from, to, duration, hold)
@@ -478,7 +578,7 @@ function original.tickDrunkPlayback(scene, now)
         pcall(playSound, scene.controller, "Blackout", scene.valid)
         if playback.fading then scene.log("Original drunk blackout started") end
     elseif playback.stage == "blackout" and elapsed >= 0.9 then
-        stopDrunkEffect(scene, playback)
+        if playback.swayAt then drunkLevel(scene, 0) end
         playback.stage, playback.since = "recover", now
         if playback.fading then cameraFade(scene, 1, 0, fadeIn, false) end
     elseif playback.stage == "recover" and elapsed >= fadeIn then
@@ -582,7 +682,38 @@ function original.tickPlayerClip(clip, valid, now)
     return false
 end
 
-function original.startTrick(controller, cue, valid)
+-- WB_MainGame_RunSkill animates a separate world-space post process. Unmounting
+-- the movie mid-fade skips the final strength keyframe. Only touch its own volume.
+local function moviePostProcess(movie, valid)
+    if valid(movie.postProcess) then return movie.postProcess end
+    if not valid(movie.surface) then return end
+    local volume = movie.surface["Spawned PPVolume"]
+    if valid(volume) and valid(volume.PostProcess) then
+        movie.postProcess = volume.PostProcess
+        return movie.postProcess
+    end
+end
+
+function original.stopTrick(movie, valid)
+    if not movie or movie.stopped then return end
+    movie.stopped = true
+    local ok, reset = pcall(function()
+        local effect = moviePostProcess(movie, valid)
+        if not effect then return false end
+        effect.BlendWeight = 0
+        effect.bEnabled = false
+        return true
+    end)
+    movie.postProcess = nil
+    if valid(movie.surface) then pcall(function() movie.surface:RemoveFromParent() end) end
+    if valid(movie.player) then pcall(function() movie.player:Close() end) end
+    if movie.log and (not ok or not reset) then
+        movie.log("RunSkill post-process " .. (ok and "already detached" or "reset failed: " .. tostring(reset)) ..
+            " (" .. movie.kind .. ")")
+    end
+end
+
+function original.startTrick(controller, cue, valid, log)
     local media = trickMedia[cue.kind]
     local path = media and "/Game/Bacchus/Movie/Player/T_PLAYER_" .. media
     if cue.kind == "ruleFallback" then path = famArt.movies.T01 end
@@ -591,19 +722,20 @@ function original.startTrick(controller, cue, valid)
     local widget = createWidget(controller, loadObject(trickMovieClass, valid), valid)
     if not valid(widget) then error("Original trick movie widget unavailable") end
     local player = readAsset("/Game/Bacchus/Art/UI/MainGame/RunSkill/MP_MainGame_Runskill", valid)
-    widget["Media Source"] = source
-    widget:AddToViewport(85)
-    if valid(widget.SkipButton) then
-        widget.SkipButton:SetIsEnabled(false)
-        widget.SkipButton:SetVisibility(1)
-    end
-    return { surface = widget, player = player, since = os.clock(), kind = cue.kind, sequence = cue.sequence }
-end
-
-function original.stopTrick(movie, valid)
-    if not movie then return end
-    if valid(movie.surface) then pcall(function() movie.surface:RemoveFromParent() end) end
-    if valid(movie.player) then pcall(function() movie.player:Close() end) end
+    local movie = { surface = widget, player = player, kind = cue.kind, sequence = cue.sequence, log = log }
+    local ok, reason = pcall(function()
+        widget["Media Source"] = source
+        widget:AddToViewport(85)
+        -- Retain the component while the widget is live, even if it detaches itself later.
+        pcall(moviePostProcess, movie, valid)
+        if valid(widget.SkipButton) then
+            widget.SkipButton:SetIsEnabled(false)
+            widget.SkipButton:SetVisibility(1)
+        end
+        movie.since = os.clock()
+    end)
+    if not ok then original.stopTrick(movie, valid); error(reason) end
+    return movie
 end
 
 function original.trickFinished(movie, valid, now)
@@ -619,7 +751,7 @@ function original.trickFinished(movie, valid, now)
     return elapsed > (movie.played and 30 or 4)
 end
 
-function original.mount(controller, construct, valid, modalZ)
+function original.mount(controller, construct, valid, modalZ, opaque)
     local library = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
     if not valid(library) then error("Original widget library unavailable") end
     local surface = library:Create(controller, loadObject(guideClass, valid), controller)
@@ -644,6 +776,14 @@ function original.mount(controller, construct, valid, modalZ)
                 if not valid(guide) and child:IsA("/Script/UMG.TextBlock") then guide = child end
                 child:SetVisibility(1)
             end
+        end
+        if opaque then
+            -- Fill the letterbox/pillarbox area too, including between the lobby and title menus.
+            local backdrop = construct("/Script/UMG.Border", owner)
+            backdrop:SetBrushColor({ R=0, G=0, B=0, A=1 })
+            local base = root:AddChildToOverlay(backdrop)
+            base:SetHorizontalAlignment(0)
+            base:SetVerticalAlignment(0)
         end
         local slot = root:AddChildToOverlay(scaled)
         if not valid(slot) then error("Original scene controls could not be placed in the viewport") end
@@ -874,7 +1014,7 @@ local function makeSeatMovie(scene, seat)
     brush:SetScalarParameterValue(FName("UseTexture01"), 0)
     brush:SetScalarParameterValue(FName("UseMouthOverlay"), 0)
     brush:SetTextureParameterValue(FName("Texture00"), texture)
-    local movie = { actor = actor, player = player, looping = player:IsLooping(), autoPlay = player.PlayOnOpen }
+    local movie = { actor = actor, scale = scale, player = player, texture = texture, looping = player:IsLooping(), autoPlay = player.PlayOnOpen }
     -- The artwork has transparent padding above the hair. Use the visible
     -- crown on the placed plane, independent of the current animation frame.
     movie.head = { X = point.X, Y = point.Y, Z = point.Z + 69 }
@@ -889,9 +1029,11 @@ local function closeMovie(movie)
     movie.player:SetLooping(movie.looping)
 end
 
+local clearMedia
 local function stopSideIdle(scene, seat)
     local idle = scene.sideIdle[seat]
     if not idle then return end
+    clearMedia(scene,idle)
     if idle.movie then closeMovie(idle.movie) end
     scene.sideIdle[seat] = nil
 end
@@ -907,6 +1049,66 @@ local function openClip(scene, movie, profile, key, code, loop)
     if profile then opened = characters.open(player, profile, key, source)
     else opened = player:OpenSource(source(assert(famArt.movies[code]))) end
     if not opened then error("Could not open " .. (code or key)) end
+end
+
+-- Reuse the same movie plane and material as the far seat, without opening
+-- a match or borrowing the story player's media channel.
+function original.barDrunk(s)
+    local fam=original.barActor("BP_BT0000_C",s.world,s.valid)
+    if not fam then return end
+    local scene={valid=s.valid,world=s.world,fam=fam,sidePoses={},actors={},seatMovies={}}
+    local function finish()
+        if scene.seatMovies.far then pcall(closeMovie,scene.seatMovies.far) end
+        for _,actor in ipairs(scene.actors) do
+            if s.valid(actor) then actor:K2_DestroyActor() end
+        end
+    end
+    local ok,movie=pcall(function()
+        local m=makeSeatMovie(scene,"far")
+        openClip(scene,m,nil,nil,"P04",false)
+        return m
+    end)
+    if not ok then finish();s.log("Bar drunk animation unavailable: "..tostring(movie));return end
+    return {finish=finish,playing=function()
+        if not s.valid(movie.actor) or not s.valid(movie.player) then return false end
+        if not movie.player:IsPlaying() then return false end
+        movie.actor:SetActorHiddenInGame(false)
+        return true
+    end}
+end
+
+local library = require("character_library")
+clearMedia=function(scene, state)
+    local plane=state.mediaPlane
+    if plane and scene.valid(plane) then pcall(function() plane:K2_DestroyActor() end) end
+    state.mediaPlane,state.mediaHead,state.mediaItem=nil,nil,nil
+end
+
+-- A local image uses the same stock MediaSource as a clock, with its movie
+-- plane hidden. Looping stills stay in place until the state changes.
+local function openImported(scene,state,seat,profile,key,seed,stock,loop)
+    local item=library.choose(profile,key,(scene.characterSeed or "").."/"..seed)
+    scene.mediaCache=scene.mediaCache or {}
+    local face=assert(require("portraits").preview(scene.mediaCache,profile.root,item,scene.controller,scene.valid),
+        "Missing character preview")
+    local mat=assert(scene.mat,"Table not ready")
+    state.mediaItem=item
+    if not loop or item.ms>0 then
+        local movie=scene.seatMovies[seat] or makeSeatMovie(scene,seat)
+        state.movie=movie
+        if item.ms>0 then
+            local player=movie.player
+            player.PlayOnOpen=true
+            player:SetLooping(loop)
+            assert(player:OpenFile(library.path(profile.root,item,true)),"Could not open character video")
+            face={texture=movie.texture,aspect=face.aspect,chroma=item.chroma,bounds=face.bounds}
+        else
+            openClip(scene,movie,nil,key,stock,false)
+        end
+    end
+    state.mediaPlane,state.mediaHead=worldPortraits.still(scene,seat,face,mat,readAsset)
+    state.mediaPlane:SetActorHiddenInGame(true)
+    scene.log(("Imported %s %s at %s"):format(key,item.ms>0 and (item.ms.."ms") or (stock or "image"),seat))
 end
 
 local function syncSideIdle(scene)
@@ -933,17 +1135,28 @@ local function syncSideIdle(scene)
             idle = { path = path, profile = profile }
             scene.sideIdle[seat] = idle
             local ok, reason = pcall(function()
-                idle.movie = scene.seatMovies[seat] or makeSeatMovie(scene, seat)
-                openClip(scene, idle.movie, profile, key, code, true)
+                if profile and profile.imported then
+                    openImported(scene,idle,seat,profile,key,member.seed,nil,true)
+                    if not idle.movie then
+                        idle.visible=true
+                        idle.mediaPlane:SetActorHiddenInGame(false)
+                    end
+                else
+                    idle.movie = scene.seatMovies[seat] or makeSeatMovie(scene, seat)
+                    openClip(scene, idle.movie, profile, key, code, true)
+                end
             end)
             if not ok then
+                clearMedia(scene,idle)
                 if idle.movie then closeMovie(idle.movie); idle.movie = nil end
+                if profile and profile.imported and not scene.mat then scene.sideIdle[seat]=nil end
                 scene.log("Seat idle unavailable at " .. seat .. ": " .. tostring(reason))
             end
         elseif idle.movie and not idle.visible and idle.movie.player:IsPlaying() then
             idle.movie.player:SetLooping(true)
             idle.visible = true
-            idle.movie.actor:SetActorHiddenInGame(false)
+            local surface=idle.mediaPlane or idle.movie.actor
+            surface:SetActorHiddenInGame(false)
             scene.log((code == "I25" and "Eliminated I25 loop playing at " or
                 "Seat idle " .. (code or profile.id .. "/" .. key) .. " playing at ") .. seat)
         end
@@ -994,7 +1207,9 @@ local function playSeatClip(scene, action, take, now)
     action.clip, action.take = take.key, take
     action.started, action.observed, action.paused = now, nil, nil
     local prefix = famArt.layers[code]
-    if prefix then
+    if action.profile and action.profile.imported then
+        openImported(scene,action,seat,action.profile,take.key,action.seed.."/"..take.group,take.stock,false)
+    elseif prefix then
         local back, front = readAsset(prefix .. "BACK", scene.valid), readAsset(prefix .. "FRONT", scene.valid)
         local pair = flipbookPair(scene, seat, back, front)
         local duration = math.max(back:GetTotalDuration(), front:GetTotalDuration())
@@ -1018,6 +1233,7 @@ local function playSeatClip(scene, action, take, now)
 end
 
 local function endSeatClip(scene, action)
+    clearMedia(scene,action)
     if action.movie then
         closeMovie(action.movie)
         action.movie, action.movieVisible = nil, nil
@@ -1044,9 +1260,10 @@ local function updateSeatClip(scene, action, now)
         if movie.player:IsPlaying() then
             action.observed = action.observed or now
             action.paused = nil
-            if not action.movieVisible and now - action.observed >= 0.08 then
+            if not action.movieVisible and (action.mediaItem or now - action.observed >= 0.08) then
                 action.movieVisible = true
-                movie.actor:SetActorHiddenInGame(false)
+                local surface=action.mediaPlane or movie.actor
+                surface:SetActorHiddenInGame(false)
                 original.setPortraits(scene, scene.activePortraits or {})
                 scene.log("Seat movie rendered at " .. action.seat .. ": " .. action.clip)
             end
@@ -1059,13 +1276,19 @@ local function updateSeatClip(scene, action, now)
         take.sound = nil
     end
     if action.flipbooks then return now < action.flipbooks.untilTime end
+    if action.mediaItem and action.observed then
+        local ms=action.mediaItem.ms
+        if action.paused or (ms>0 and now-action.observed>=ms/1000) then return false end
+    end
     return movie and now - action.started < (action.observed and 25 or 4) and
         (not action.paused or now - action.paused < 0.25)
 end
 
 local function addTake(action, key, event, ctx, group, cup)
     local take = { key = key, group = group or key }
-    if not action.profile then
+    if action.profile and action.profile.imported then
+        take.stock = assert(famArt.select(event,ctx),event)
+    elseif not action.profile then
         take.code = assert(famArt.select(event, ctx), event)
         if action.fam then take.sound, take.delay = famArt.sound(event, take.code, ctx, cup) end
     end
@@ -1074,7 +1297,7 @@ local function addTake(action, key, event, ctx, group, cup)
 end
 
 local function resultAction(view, member, entry)
-    local action = { id = entry.id, seat = member.seat, profile = member.profile, fam = member.fam, clips = {} }
+    local action = { id = entry.id, seat = member.seat, profile = member.profile, fam = member.fam, clips = {}, seed=member.seed }
     local before = famArt.context(view, entry.before)
     local after = famArt.context(view, entry.value)
     if (member.fam or member.profile) and entry.animationCups > 0 then
@@ -1125,8 +1348,10 @@ local function bindMembers(scene, view, famSeats)
         local seat = famSeats[player.id] or (scene.customSeats and scene.customSeats[player.id])
         if seat and player.id ~= view.selfId and not player.departed then
             local profile = characters.byId[player.portrait]
-            scene.members[seat] = { id = player.id, seat = seat, profile = profile, eliminated = player.lives == 0,
-                fam = not profile and famSeats[player.id] ~= nil and (not player.portrait or player.portrait == "fam"),
+            if profile and profile.imported and not scene.allowImported then profile=nil end
+            local seed=("%s/%s/%s"):format(player.id,view.round or 0,view.performanceVersion or 0)
+            scene.members[seat] = { id = player.id, seat = seat, profile = profile, seed=seed, eliminated = player.lives == 0,
+                fam = not profile and famSeats[player.id] ~= nil,
                 ctx = famArt.context(view, player.intox) }
         end
     end
@@ -1384,14 +1609,53 @@ local function tableProjector(scene)
     return function(position) return project(camera, position) end
 end
 
-local function portraitHeads(scene)
+-- Selection moves only the displayed plane. The immutable crown remains the
+-- hit-test anchor even during a bounce or a change of idle clip.
+local function portraitSurface(scene, seat)
+    local active = scene.seatActions[seat] or scene.sideIdle[seat]
+    if active and (active.visible or active.movieVisible) then
+        if active.mediaPlane then return active.mediaHead, active.mediaPlane end
+        if active.movie then return active.movie.head, active.movie.actor, active.movie.scale end
+    end
+    local plane = scene.portraitPlanes and scene.portraitPlanes[seat]
+    if plane and not plane.hidden then return plane.head, plane.actor end
+    local movie = scene.seatMovies[seat]
+    return movie and movie.head
+end
+
+function original.focusPortrait(scene, seat, amount)
+    local _, actor, scale = portraitSurface(scene, seat)
+    scene.focusPlanes = scene.focusPlanes or {}
+    local prior = scene.focusPlanes[seat]
+    if prior and (prior.actor ~= actor or amount == 0) then
+        if scene.valid(prior.actor) then
+            prior.actor:SetActorScale3D(prior.scale)
+            prior.actor:K2_SetActorLocation(prior.base, false, {}, true)
+        end
+        scene.focusPlanes[seat], prior = nil, nil
+    end
+    if amount == 0 or not scene.valid(actor) then return end
+    if not prior then
+        prior = { actor = actor, scale = scale or { X = 1, Y = 1, Z = 1 },
+            base = vectorCopy(actor:K2_GetActorLocation()) }
+        scene.focusPlanes[seat] = prior
+    end
+    if prior.amount == amount then return end
+    prior.amount = amount
+    scale = prior.scale
+    local k = 1 + amount * 0.065
+    actor:SetActorScale3D({ X = scale.X * k, Y = scale.Y * k, Z = scale.Z * k })
+    local point = vectorCopy(prior.base)
+    point.Z = point.Z + 2.5 * amount
+    actor:K2_SetActorLocation(point, false, {}, true)
+end
+
+local function portraitHeads(scene, picking)
     local projectPoint = tableProjector(scene)
     local heads = {}
     local pivot
     local function add(seat, pose)
-        local plane = scene.portraitPlanes and scene.portraitPlanes[seat]
-        local movie = scene.seatMovies[seat]
-        local head = plane and not plane.hidden and plane.head or movie and movie.head
+        local head = portraitSurface(scene, seat)
         if not head then
             -- The original Paper2D layer can appear before the first movie.
             local front = scene.fam.PaperFlipbook_Front
@@ -1400,16 +1664,25 @@ local function portraitHeads(scene)
             head = { X = pivot.X + (pose and pose.X or 0), Y = pivot.Y + (pose and pose.Y or 0),
                 Z = pivot.Z + (pose and pose.Z or 0) + 69 }
         end
-        heads[seat] = projectPoint(head)
+        local point = projectPoint(vectorCopy(head))
+        heads[seat] = point
+        if picking and point then
+            local height = head.height or (pose and 112 or 118)
+            local foot = projectPoint({ X = head.X, Y = head.Y, Z = head.Z - height })
+            if foot and foot.y > point.y then
+                point.height = foot.y - point.y
+                point.width = point.height * (head.width and head.width / height or 0.76)
+            end
+        end
     end
     add("far")
     for seat, pose in pairs(scene.sidePoses) do add(seat, pose) end
     return heads
 end
 
-function original.portraitHeads(scene)
+function original.portraitHeads(scene, picking)
     if not scene.valid(scene.fam) or not scene.valid(scene.camera) then return {} end
-    local ok, heads = pcall(portraitHeads, scene)
+    local ok, heads = pcall(portraitHeads, scene, picking)
     if ok then return heads end
     if scene.headError ~= heads then scene.log("Portrait projection unavailable: " .. tostring(heads)) end
     scene.headError = heads
@@ -1510,6 +1783,7 @@ local function tableGlasses(scene, view, allCups)
                 point.lift = lifted and point.y - lifted.y or size * 1.25
                 point.spacing = oneSlot and oneSlot.x - anchor.x or 112
                 point.footY = mat and point.y or point.y + size / 2
+                point.base = position
                 point.y, point.height = point.footY - size / 2, size
                 local labelZ = position.Z + layout.labelLift
                 local labelTop = projectPoint({ X = position.X, Y = position.Y, Z = labelZ + layout.labelHalfHeight })
@@ -1539,11 +1813,67 @@ function original.tableGlasses(scene, view, allCups)
     return points, anchor, matEdge
 end
 
+local function clearRing(scene, id)
+    local ring = scene.glassRings[id]
+    scene.glassRings[id] = nil
+    if scene.valid(ring.actor) then pcall(function() ring.actor:K2_DestroyActor() end) end
+end
+
+local function addRing(scene, id, base)
+    local system = readAsset("/Game/Bacchus/Art/Effect/Glass/NS_Glass", scene.valid)
+    local at = { X = base.X, Y = base.Y, Z = base.Z + 0.2 }
+    local actor = scene.world:SpawnActor(StaticFindObject("/Script/Niagara.NiagaraActor"),
+        at, {Pitch=0,Yaw=0,Roll=0})
+    if not scene.valid(actor) then error("Glass ring actor unavailable") end
+    scene.glassRings[id] = { actor=actor, base=base }
+    local fx = actor.NiagaraComponent
+    fx:SetAsset(system, true)
+    fx:Activate(true)
+end
+
+-- Only the viewer's current, revealed cups own an effect. The animation queue
+-- can contain other players' actions and must not be used for visibility.
+function original.syncGlassRings(scene, view, screen)
+    local points = view and view.phase == "act" and not screen.shuffle and not screen.meterCloseup
+        and not screen.statusView and not screen.movie and screen.nativeCupPoints
+    local rings = scene.glassRings
+    if points and not scene.ringError then
+        for index, cup in ipairs(view.cups) do
+            local id, button = cup.id, screen.cups[index]
+            local base = points[id] and points[id].base
+            -- Wait for renderCups to reveal the drink after the card animation.
+            if base and cup.visible and not cup.broken and not cup.selectedBy and button
+                and button.cupId == id and button.drinkName and button.display:IsVisible() then
+                if not rings then rings = {}; scene.glassRings = rings end
+                local old = rings[id] and rings[id].base
+                if old and (old.X ~= base.X or old.Y ~= base.Y or old.Z ~= base.Z) then
+                    clearRing(scene, id)
+                end
+                if not rings[id] then
+                    local ok, reason = pcall(addRing, scene, id, base)
+                    if not ok then
+                        scene.ringError = reason
+                        scene.log("Glass ring unavailable: " .. tostring(reason))
+                        break
+                    end
+                end
+                rings[id].keep = true
+            end
+        end
+    end
+    if not rings then return end
+    for id, ring in pairs(rings) do
+        if ring.keep then ring.keep = nil else clearRing(scene, id) end
+    end
+end
+
 function original.close(scene)
     if not scene then return end
+    original.syncGlassRings(scene)
     original.setDrunkDialogue(scene)
+    original.drinkPulsePlaying(scene, math.huge)
+    drunkLevel(scene, 0)
     if scene.drunkPlayback then
-        stopDrunkEffect(scene, scene.drunkPlayback)
         if scene.drunkPlayback.fading and scene.valid(scene.camera) then
             pcall(function() scene.camera:StopCameraFade() end)
         end
@@ -1597,6 +1927,8 @@ local function newBoardFace(controller, valid, construct)
     root:SetVisibility(3)
     return surface, canvas
 end
+
+original.nameSurface = newBoardFace
 
 function original.open(title, matchRoot, view, valid, log, duelHand, construct)
     local controller, world = original.playerWorld(title, valid)
@@ -1675,4 +2007,9 @@ function original.tick(scene, tick, view)
     end
 end
 
+original.barActor = inWorld
+original.barAsset = loadObject
+original.walkerAsset = readAsset
+original.project = project
+original.projector = tableProjector
 return original

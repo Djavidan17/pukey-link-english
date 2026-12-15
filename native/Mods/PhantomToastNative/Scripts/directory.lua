@@ -1,0 +1,173 @@
+local directory={}
+local cloud=require("cloud")
+local function parse(data,pool)
+    if type(data)~="string" or #data>16384 or not utf8.len(data) then return end
+    local tag,page,total,rest=data:match("^(%x+)\t(%d+)\t(%d+)(.*)$")
+    page,total=tonumber(page),tonumber(total)
+    if not tag or #tag~=24 or total>256 or page>=total then return end
+    local rows={}
+    for line in rest:gmatch("[^\n]+") do
+        local id,mode,count,name,route,extra=line:match("^(%x+)\t(%a+)\t([1-3])\t([^\t]+)\t([ACS])(.*)$")
+        local hint=extra and extra:match("^\t([ -~]+)$")
+        if extra and extra~="" and (not hint or #hint>1023 or route=="A") then return end
+        if not id or #id~=8 or (mode~="party" and mode~="fast") or (pool=="A")~=(route=="A") or
+            #rows>=16 or utf8.len(name)>20 or name:find("[%c<>]") then return end
+        rows[#rows+1]={id=id,name=name,mode=mode,count=tonumber(count),route=route,hint=hint}
+    end
+    return rows,tag,page,total
+end
+local function lag(ms)
+    if math.type(ms)=="integer" and ms>=0 and ms<=9999 then return math.max(1,ms) end
+end
+local function updateLatency(net,rows,elapsed)
+    local server=lag(elapsed)
+    local warm=false
+    for _,row in ipairs(rows) do
+        row.ms=nil
+        if row.route=="A" then row.ms=server
+        elseif row.route=="C" and server and row.hint and row.hint:match("^%d%d?%d?%d?$") then
+            local remote=tonumber(row.hint)
+            if remote>0 then row.ms=server+remote end
+        elseif row.route=="S" and row.hint and net.pingLocation then
+            if not warm then net.pingLocation(); warm=true end
+            row.ms=lag(net.pingLocation(row.hint))
+        end
+    end
+end
+local function publishLatency(net,socket,steam,previous)
+    local value
+    if steam and net.pingLocation then
+        local location=net.pingLocation()
+        if type(location)=="string" and #location<=1023 and location:match("^[ -~]+$") then value=location end
+    elseif socket.route=="C" and socket.latency then
+        local ms=lag(socket:latency())
+        if ms then value=tostring(ms) end
+    end
+    if value and value~=previous and socket:publish("NET "..value) then return value end
+    return previous
+end
+function directory.new(net,host)
+    local d={net=net,host=host,pool="A",rows={},page=0,pages=1,nextRead=0,backoff=3}
+    function d:request(op,value)
+        if self.wanted or not self.host or self.joinCode then return false end
+        -- Let a click queue behind the automatic list refresh. Ignore its late response.
+        if self.pending then
+            if not self.pending.cancelled and self.pending.op~="LIST" then return false end
+            self.pending.cancelled=true
+        end
+        self.wanted={op=op,value=value,pool=self.pool}
+        self.message=op=="QUICK" and (self.pool=="S" and "正在匹配休闲房…" or "正在匹配公开房…") or "正在连接…"
+        return true
+    end
+    function d:cancel()
+        self.wanted,self.joinCode,self.candidates,self.message=nil,nil,nil,nil
+        if self.pending then self.pending.cancelled=true end
+    end
+    function d:switch()
+        self:cancel()
+        self.pool=self.pool=="A" and "S" or "A"
+        self.rows,self.tag,self.page,self.pages,self.nextRead={},nil,0,1,0
+    end
+    function d:complete(item,status,data,now,elapsed)
+        if item.cancelled or self.pool~=item.pool then return end
+        if item.op=="OPEN" then
+            local route,_,cipher=cloud.parse(data)
+            if status==200 and type(data)=="string" and ((self.pool=="A" and route=="A") or
+                (self.pool=="S" and ((route=="C" and not cipher) or require("steam_rooms").parseCode(data)))) then
+                self.candidates=nil
+                self.joinCode,self.message=data,"正在加入酒馆…";return
+            end
+            if status==404 and self.candidates and #self.candidates>0 then
+                self:request("OPEN",table.remove(self.candidates,1).id);return
+            end
+        elseif status==204 and item.op=="LIST" then
+            updateLatency(net,self.rows,elapsed)
+            self.message,self.nextRead,self.backoff=nil,now+15,3;return
+        elseif status==200 then
+            local rows,tag,page,total=parse(data,self.pool)
+            if rows then
+                self.message,self.nextRead,self.backoff=nil,now+15,3
+                if item.op=="QUICK" then
+                    if #rows==0 then self.message=self.pool=="S" and "暂无可匹配的休闲房。" or "暂无可匹配的公开房。";return end
+                    self.candidates=rows;self:request("OPEN",table.remove(rows,1).id)
+                else
+                    updateLatency(net,rows,elapsed)
+                    self.rows,self.tag,self.page,self.pages=rows,tag,page,total
+                end
+                return
+            end
+        end
+        self.candidates=nil
+        self.message=status==404 and "房间已关闭或已满。" or (status==429 and "请求频繁，请稍后再试。" or "大厅连接失败，请稍后重试。")
+        self.nextRead=now+self.backoff
+        self.backoff=math.min(60,self.backoff*2)
+    end
+    function d:publish(r,now)
+        local count=1
+        for _ in pairs(r.seats) do count=count+1 end
+        if r.roomType=="private" then return end
+        local wanted=not r.encrypted and (r.wantPublic==true or (r.wantPublic==nil and r.public)) and count<4 and not r.match and not r.view
+        local steam=r.code~=nil
+        local socket=r.socket
+        if steam then
+            if not r.listing and wanted and now>=(r.listRetry or 0) then
+                r.listing=cloud.open(r,"S")
+                r.listRetry=now+60
+            end
+            socket=r.listing
+            if not socket then return end
+            local event=socket:poll()
+            if event=="error" then
+                r.listing,r.posted,r.publicPass=nil,nil,nil
+                self.hostMessage="公开登记失败，可通过 Steam 邀请好友。";return
+            end
+        end
+        if not socket or not socket.ready then return end
+        if wanted then
+            if r.posted and r.posted.count==count and now<r.posted.next then return end
+            local cmd=r.posted and "BEAT" or "PUT"
+            if steam then
+                r.publicPass=r.publicPass or net.randomToken()
+                if not r.publicPass then return end
+                cmd=cmd.." "..count.." "..r.code:match("^%d+").."-"..r.publicPass
+            end
+            if socket:publish(cmd) then
+                local hint=publishLatency(net,socket,steam,r.posted and r.posted.hint)
+                r.posted={count=count,next=now+25,hint=hint}
+                self.hostMessage=nil
+            end
+        elseif r.posted then
+            socket:publish("DROP");r.posted,r.publicPass=nil,nil
+        end
+    end
+    function d:tick(r,browse,now)
+        if not self.host then return end
+        local status,body,elapsed,cold=net.directoryPoll()
+        if status and self.pending then
+            local item=self.pending
+            self.pending=nil
+            -- Do not display DNS and TLS startup time as gameplay latency.
+            if cold then elapsed=nil end
+            self:complete(item,status,body,now,elapsed)
+            if cold and item.op=="LIST" and item.pool==self.pool and not item.cancelled and (status==200 or status==204) then
+                for _,row in ipairs(self.rows) do
+                    if row.route~="S" then self.nextRead=now+2;break end
+                end
+            end
+        end
+        if r and r.mode=="host" and r.seat and (r.relayCode or r.code) then return self:publish(r,now) end
+        self.hostMessage=nil
+        if self.pending or not browse or self.joinCode then return end
+        if not self.wanted and now>=self.nextRead then self:request("LIST",self.page) end
+        local item=self.wanted
+        if not item then return end
+        local parts={item.op,item.value or 0}
+        if item.op~="OPEN" then parts[3]=item.op=="LIST" and item.value==self.page and self.tag or "-" end
+        if item.op=="LIST" and item.pool=="S" then parts[3]="P"..parts[3] end
+        parts[#parts+1]=item.pool
+        if net.directorySend(self.host,table.concat(parts,"\t")) then self.pending,self.wanted=item,nil
+        else self.message="暂时无法连接大厅。";self.nextRead=now+5;self.wanted,self.candidates=nil,nil end
+    end
+    return d
+end
+return directory

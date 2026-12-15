@@ -1,6 +1,6 @@
 # 构建与测试
 
-需要 Windows x64、Node.js 22 或更高版本、Visual Studio C++ x64 工具链以及 Windows 上的 .NET Framework C# 编译器。游戏本体用于实机运行验证。
+需要 Windows x64、Node.js 24、Rust 稳定版（MSVC x64 工具链，含 Cargo）、Visual Studio C++ x64 工具链以及 Windows 上的 .NET Framework C# 编译器。游戏本体用于实机运行验证。
 
 ## 准备依赖
 
@@ -17,20 +17,13 @@ node native/net/make-match.mjs
 .\native\net\build.cmd 'C:\path\to\VC\Auxiliary\Build\vcvars64.bat'
 if ($LASTEXITCODE -ne 0) { throw '网络模块构建失败' }
 
-$out = Join-Path $PWD 'dist\PhantomToast-Native-1.0.11'
-$scripts = Join-Path $out 'Mods\PhantomToastNative\Scripts'
-New-Item -ItemType Directory -Path $scripts -Force | Out-Null
-$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $csc /nologo /target:winexe /platform:x64 /optimize+ /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/out:$out\together.exe" native\launcher\Program.cs native\launcher\SaveIsolation.cs
-if ($LASTEXITCODE -ne 0) { throw '启动器构建失败' }
-
-Copy-Item -Path native\Mods\PhantomToastNative\Scripts\*.lua,native\Mods\PhantomToastNative\Scripts\*.js,native\Mods\PhantomToastNative\Scripts\*.png -Destination $scripts
-Copy-Item -LiteralPath native\net\obj\phantomnet.dll -Destination $scripts
-Copy-Item -LiteralPath native\UE4SS_v4.0.0.zip,native\使用方法.md,native\联机玩法规则.md,native\联机梵诡与酒诡效果对照.html -Destination $out
-Copy-Item -LiteralPath Licenses -Destination $out -Recurse
+Copy-Item -LiteralPath native\net\obj\phantomnet.dll -Destination native\Mods\PhantomToastNative\Scripts
+& .\native\launcher\Build-Package.ps1
 ```
 
-将 `dist/PhantomToast-Native-1.0.11` 内的文件压成 ZIP，使 `together.exe`、`Mods` 和 `UE4SS_v4.0.0.zip` 位于压缩包根目录。用已安装的 Steam 原版游戏测试。
+构建脚本会先编译 Rust 通信库和 C/C++ 网络模块。打包时，脚本编译完整启动器，按清单收集客户端、图标、使用说明和许可，逐项核对后写入 `dist/PhantomToast-Native-1.2.1.zip`。同名文件存在时可通过 `-Destination` 指定新目录。完整解压后运行 `together.exe`。
+
+本仓库包含 Windows 客户端和共享通信库。裁度局由线上服务提供。自行编译的 ZIP 可手动安装。启动器只接受通过内置公钥验证的正式更新包。
 
 ## 回归测试
 

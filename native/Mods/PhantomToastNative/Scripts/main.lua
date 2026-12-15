@@ -6,6 +6,7 @@ if not savePath or savePath == "" then return end
 local logPath = os.getenv("PHANTOM_NATIVE_MOD_LOG")
 local netPath = os.getenv("PHANTOM_NATIVE_NET_DLL")
 local release = os.getenv("PHANTOM_NATIVE_RELEASE")
+local updatePipe = os.getenv("PHANTOM_NATIVE_UPDATE_PIPE")
 local rulesPath = netPath and netPath:gsub("[^\\/]+$", "match-rules.js")
 local testRole = os.getenv("PHANTOM_NATIVE_TEST_ROLE")
 local testMode = os.getenv("PHANTOM_NATIVE_TEST_MODE")
@@ -13,10 +14,15 @@ local testStartSeats = tonumber(os.getenv("PHANTOM_NATIVE_TEST_START_SEATS"))
 local rooms = require("rooms")
 local matchUI = require("match_ui")
 local originalScene = require("original_scene")
+local waiting = require("bar_scene")
+local hall = require("lobby_ui")
+local directory, waitingSession, reopenLobby
+local privateState
+
 local meterState = require("meter_state")
 local portraits = require("portraits")
 local portraitCache = {}
-local portraitChoice = portraits.readChoice(root)
+local portraitChoice = "fam"
 local nativeInput
 local joinFailed = "加入房间失败"
 local function log(message)
@@ -128,21 +134,6 @@ local function makeButton(owner, template, text, style, titleMode)
     return control
 end
 
-local function place(menu, bounds)
-    for _, option in ipairs(menu.options) do
-        option.size:SetWidthOverride(bounds.width)
-        option.size:SetHeightOverride(bounds.height)
-        option.slot:SetPadding({ Left = 0.0, Top = 0.0, Right = 0.0, Bottom = 8.0 })
-    end
-    menu.position:SetAnchors({ Minimum = { X = bounds.anchorX, Y = bounds.anchorY },
-        Maximum = { X = bounds.anchorX, Y = bounds.anchorY } })
-    menu.position:SetPosition({ X = bounds.x, Y = bounds.y })
-    menu.detail.AutoWrapText = true
-    menu.detail.WrapTextAt = bounds.width
-    menu.previewSize:SetWidthOverride(bounds.width)
-    menu.previewSize:SetHeightOverride(218)
-end
-
 local function openCodeDialog(menu)
     local dialog = originalScene.mount(menu.controller, construct, valid, 150)
     local function widget(class, x, y, width, height, order)
@@ -173,7 +164,7 @@ local function openCodeDialog(menu)
         item:SetVisibility(3)
         return item
     end
-    local title = label("加入 Steam 房间", 582, 377, 756, 45, 30)
+    local title = label("加入房间", 582, 377, 756, 45, 30)
     title:SetColorAndOpacity({ ColorUseRule = 0, SpecifiedColor = { R = 1, G = 1, B = 1, A = 1 } })
     local border = widget("Border", 570, 463, 780, 78, 3)
     border:SetBrushColor({ R = 0.026, G = 0.009, B = 0.018, A = 1 })
@@ -182,12 +173,12 @@ local function openCodeDialog(menu)
     local font = menu.template.NavText.Font
     font.Size = 26
     input:SetFont(font)
-    input:SetHintText(FText("粘贴 Steam 房间码"))
+    input:SetHintText(FText("粘贴房间码"))
     input.AllowContextMenu = true
     input.ClearKeyboardFocusOnCommit = false
     border:SetContent(input)
     input.Slot:SetVerticalAlignment(2)
-    dialog.message = label("输入或粘贴房主发来的房间码", 565, 567, 790, 43, 24)
+    dialog.message = label("输入完整房间码，可加入公开房、休闲房或私有房", 565, 567, 790, 43, 24)
     local function option(text, x)
         local button = makeButton(dialog.owner, menu.template, text, menu.template.NavButton.WidgetStyle, true)
         local slot = dialog.canvas:AddChildToCanvas(button.widget)
@@ -203,7 +194,7 @@ local function openCodeDialog(menu)
     originalScene.takeInput(dialog)
     input:SetUserFocus(menu.controller)
     if nativeInput and nativeInput.captureRoomCode then dialog.shortcuts = nativeInput.captureRoomCode(true) end
-    log("Steam room code dialog focused")
+    log("Room code dialog focused")
 end
 
 local function closeCodeDialog(menu)
@@ -216,6 +207,29 @@ local function closeCodeDialog(menu)
     if valid(menu.controller) and valid(menu.entry.button) then
         dialog.library:SetInputMode_GameAndUIEx(menu.controller, menu.entry.button, 0, false, true)
     end
+end
+
+-- Reuse the localized image so the original switcher, background and fade still work.
+local function applyTitleLogo(title)
+    -- These designer images aren't exposed as Lua fields on the cooked widget.
+    local prefix = title:GetFullName():match("^%S+ (.+)$") .. ".WidgetTree"
+    local image
+    for _, item in ipairs(FindAllOf("Image") or {}) do
+        if valid(item) then
+            local name = item:GetFullName()
+            if name:find(prefix, 1, true) and name:match("%.WB_Title_Logo%.WidgetTree[^.]*%.Logozn$") then
+                image = item
+                break
+            end
+        end
+    end
+    if not valid(image) or not netPath then return false end
+    local path = netPath:gsub("[^\\/]+$", "title.png")
+    local library = StaticFindObject("/Script/Engine.Default__KismetRenderingLibrary")
+    local texture = library:ImportFileAsTexture2D(title, path)
+    if not valid(texture) then return false end
+    image:SetBrushFromTexture(texture, false)
+    return true
 end
 
 local function attach(title)
@@ -231,54 +245,42 @@ local function attach(title)
     local controller = originalScene.playerWorld(title, valid)
     if not valid(controller) then return nil, "Waiting for title controller" end
 
+    local ok, applied = pcall(applyTitleLogo, title)
+    log(ok and applied and "Multiplayer title logo applied" or "Using original title logo")
+
     local panel = construct("/Script/UMG.VerticalBox", owner)
-    local options = {}
-    local function option(text)
+    local function option(text, collapsed)
         local item = makeButton(owner, template, text, template.NavButton.WidgetStyle, true)
         item.size = construct("/Script/UMG.SizeBox", owner)
         item.size:SetContent(item.widget)
         item.slot = panel:AddChildToVerticalBox(item.size)
         if not valid(item.slot) then error("Unable to add multiplayer controls to title panel") end
         item.slot:SetHorizontalAlignment(1)
-        item.size:SetVisibility(#options == 0 and 0 or 1)
-        options[#options + 1] = item
+        item.size:SetVisibility(collapsed and 1 or 0)
+        item.size:SetWidthOverride(bounds.width)
+        item.size:SetHeightOverride(bounds.height)
+        item.slot:SetPadding({ Left = 0.0, Top = 0.0, Right = 0.0, Bottom = 8.0 })
         return item
     end
     local entry = option("联机游戏")
-    local host = option("创建房间")
-    local party = option("酒客 · 普通模式")
-    local fast = option("酒客 · 极速模式")
-    local duel = option("梵·醺儿")
-    duel.button:SetBackgroundColor({ R = 0.48, G = 0.48, B = 0.48, A = 1 })
-    duel.label:SetColorAndOpacity({ ColorUseRule = 0, SpecifiedColor = { R = 0.68, G = 0.68, B = 0.68, A = 1 } })
-    local join = option("加入房间")
-    local copyCode = option("复制房间码")
-    local invite = option("邀请好友")
-    local outfit = option("选择角色")
-    local leave = option("离开房间")
-    local begin = option("开始对局")
+    local importer = option("导入角色")
+    local checkUpdate = option("检查更新")
+    local leave = option("离开房间", true)
     local detail = construct("/Script/UMG.TextBlock", owner)
     detail:SetFont(template.NavText.Font)
     detail:SetJustification(1)
     local detailSlot = panel:AddChildToVerticalBox(detail)
     if not valid(detailSlot) then error("Unable to add multiplayer details to original title") end
     detail:SetVisibility(1) -- Collapsed
-    local previewSize = construct("/Script/UMG.SizeBox", owner)
-    local previewFit = construct("/Script/UMG.ScaleBox", owner)
-    local preview = construct("/Script/UMG.Image", owner)
-    previewFit:SetStretch(2)
-    previewFit:SetContent(preview)
-    previewSize:SetContent(previewFit)
-    panel:AddChildToVerticalBox(previewSize)
-    previewSize:SetVisibility(1)
-    local previous = option("上一张")
-    local nextPortrait = option("下一张")
-    local confirmPortrait = option("使用这张")
-    local back = option("返回")
+    detail.AutoWrapText = true
+    detail.WrapTextAt = bounds.width
     local position = canvas:AddChildToCanvas(panel)
     if not valid(position) then error("Unable to position the multiplayer menu") end
     position:SetAutoSize(true)
     position:SetZOrder(30)
+    position:SetAnchors({ Minimum = { X = bounds.anchorX, Y = bounds.anchorY },
+        Maximum = { X = bounds.anchorX, Y = bounds.anchorY } })
+    position:SetPosition({ X = bounds.x, Y = bounds.y })
     local labels = {}
     if release and release ~= "" then
         local function titleLabel(text, size, anchor, x, y, color)
@@ -303,14 +305,8 @@ local function attach(title)
         titleLabel(release, 25, 0, 28, 22, { R = 1, G = 0.94, B = 0.91, A = 1 })
         titleLabel("联机模式制作者 碳十一", 18, 1, -28, -20, { R = 0.83, G = 0.8, B = 0.79, A = 0.85 })
     end
-    local menu = { title = title, canvas = canvas, owner = owner, template = template, controller = controller, panel = panel,
-        position = position, entry = entry,
-        host = host, party = party, fast = fast, duel = duel, join = join, copyCode = copyCode, invite = invite, outfit = outfit, leave = leave,
-        begin = begin, options = options, labels = labels,
-        preview = preview, previewSize = previewSize, previous = previous, nextPortrait = nextPortrait,
-        confirmPortrait = confirmPortrait, back = back,
-        detail = detail, open = false }
-    place(menu, bounds)
+    local menu = { importButton=importer, updateButton=checkUpdate, title = title, canvas = canvas, owner = owner, template = template, controller = controller, panel = panel,
+        entry = entry, leave = leave, labels = labels, detail = detail }
     log(("Original WB_Title buttons attached below Delete Save (%.2f, %.2f, %.0f, %.0f)"):
         format(bounds.anchorX, bounds.anchorY, bounds.x, bounds.y))
     return menu
@@ -352,74 +348,58 @@ local function clicked(control)
     return true
 end
 
-local function failedRoom(mode, reason)
-    log("Native lobby " .. mode .. " failed: " .. tostring(reason))
-    roomFailure = mode == "join" and joinFailed or reason
+local function requestUpdate(item)
+    -- A per-launch pipe is only a doorbell. No command, URL or process name
+    -- comes from the game, and the launcher owns all network and UI work.
+    local pipe=updatePipe and updatePipe:match("^PhantomToastUpdate%-%x+$") and
+        io.open("\\\\.\\pipe\\"..updatePipe,"rb")
+    if pipe then pipe:close() end
+    log(pipe and "Manual update check requested" or "Update launcher unavailable or busy")
+    item.label:SetText(FText(pipe and "正在检查…" or "请查看启动器"))
+    item.resetAt=os.clock()+2
 end
 
-local function startRoom(mode, gameMode, code)
+local function failedRoom(mode, reason)
+    log("Native lobby " .. mode .. " failed: " .. tostring(reason))
+    roomFailure = reason or joinFailed
+end
+
+local function startRoom(mode, gameMode, code, creation)
     local config, message = rooms.readConfig(root)
     if not config then failedRoom(mode, message); return end
+    if creation and config.transport~="lan" then
+        config.transport=creation.roomType=="public" and "server" or "steam"
+    end
     if testRole then config.transport = "lan" end
     if not room then
-        room, message = rooms.create(netPath)
+        room, message = rooms.create(netPath, log)
         if not room then failedRoom(mode, message); return end
     end
     roomFailure = nil
-    local ok, reason = rooms.start(room, mode, config, gameMode, portraitChoice, code)
+    local ok, reason = rooms.start(room, mode, config, gameMode, portraitChoice, code, creation)
     if ok then log("Native lobby " .. mode .. " · " .. config.transport .. " · " .. (room.gameMode or ""))
     else failedRoom(mode, reason) end
     return ok
 end
 
-local function displayOptions()
-    local picker = current.open and current.portraitIndex ~= nil
-    local lobby = current.open and not current.choosingMode and not picker and not current.codeDialog
-    local modes = current.open and current.choosingMode
-    current.detail:SetVisibility(current.open and 0 or 1)
-    local actions = rooms.lobbyActions(room)
-    for _, key in ipairs({ "host", "join", "copyCode", "invite", "outfit", "leave", "begin" }) do
-        local item = current[key]
-        local visible = lobby and actions[key]
-        item.size:SetVisibility(visible and 0 or 1)
-        if not visible then item.held, item.fired = false, false end
-    end
-    for _, option in ipairs({ current.party, current.fast, current.duel }) do option.size:SetVisibility(modes and 0 or 1) end
-    for _, option in ipairs({ current.previous, current.nextPortrait, current.confirmPortrait, current.back }) do
-        option.size:SetVisibility(picker and 0 or 1)
-    end
-    current.previewSize:SetVisibility(picker and 4 or 1)
-    current.begin.button:SetIsEnabled(lobby and actions.begin and rooms.playerCount(room) >= 2 or false)
+local ctx = { construct=construct,valid=valid,makeButton=makeButton,click=clicked,root=root,log=log }
+function ctx.nameInput(p,off,commit)
+    hall.nameInput(p,off,nativeInput,os.clock(),commit)
 end
-
-local function updatePortraitPicker()
-    local count = #current.portraitOptions
-    local offset = clicked(current.previous) and -1 or (clicked(current.nextPortrait) and 1 or 0)
-    local index = (current.portraitIndex - 1 + offset) % count + 1
-    current.portraitIndex = index
-    local option = current.portraitOptions[index]
-    if current.previewId ~= option.id or tick % 40 == 0 then
-        local image = portraits.load(portraitCache, root, option.id, current.title, valid)
-        if image then current.preview:SetBrushFromTexture(image.texture, true) end
-        current.preview:SetVisibility(image and 4 or 2)
-        current.previewId, current.previewAvailable = option.id, image ~= nil
-    end
-    if clicked(current.confirmPortrait) and (option.id == "fam" or current.previewAvailable) then
-        local ok, reason = true, nil
-        if room and room.mode ~= "idle" then ok, reason = rooms.setPortrait(room, option.id) end
-        if ok then
-            portraitChoice = option.id
-            local saved = portraits.writeChoice(root, option.id)
-            roomFailure = not saved and "已选择立绘，偏好文件写入失败" or nil
-            current.portraitIndex = nil
-            return
-        end
-        roomFailure = reason
-    end
-    if clicked(current.back) then current.portraitIndex = nil; return end
-    local detail = ("%s　%d / %d"):format(option.name, index, count)
-    if not current.previewAvailable and option.id ~= "fam" then detail = detail .. "\nPNG 未能读取" end
-    current.detail:SetText(FText(detail))
+function ctx.choose(id)
+    if rooms.setPortrait(room,id) then portraitChoice=id; portraits.writeChoice(root,id) end
+end
+local function disposeHall()
+    if not current then return end
+    closeCodeDialog(current)
+    hall.close(ctx,current.importer)
+    current.importer=nil
+    hall.close(ctx,current.ending)
+    current.ending=nil
+    hall.close(ctx,current.createDialog)
+    hall.close(ctx,current.lobby)
+    current.createDialog,current.lobby=nil,nil
+    if directory then directory:cancel() end
 end
 
 local function beginMatch()
@@ -461,13 +441,12 @@ local function showMatch(active)
         current.matchScreen.movieVote.display:RemoveFromParent()
         current.matchScreen.root:RemoveFromParent()
         current.matchScreen = nil
-        displayOptions()
     end
 end
 
 local function clearTitle()
     if not current then return end
-    closeCodeDialog(current)
+    disposeHall()
     if current.inMatch then showMatch(false) end
     if valid(current.panel) then current.panel:RemoveFromParent() end
     for _, label in ipairs(current.labels) do if valid(label) then label:RemoveFromParent() end end
@@ -557,7 +536,7 @@ local function updateTrickMovie(screen, presentation, view)
         end
         local cue = table.remove(screen.tricks, 1)
         if not (cues[cue.sequence] and cues[cue.sequence].skipped) then
-            local ok, movie = pcall(originalScene.startTrick, presentation.controller, cue, valid)
+            local ok, movie = pcall(originalScene.startTrick, presentation.controller, cue, valid, log)
             if ok then
                 screen.movie = movie
                 if movie then
@@ -586,6 +565,7 @@ local function updatePlayerClips(screen, presentation, view, drinks)
             for _, entry in ipairs(last.entries) do
                 if entry.id == view.selfId and entry.animationCups > 0 then
                     screen.playerClips[#screen.playerClips + 1] = "cheer"
+                    screen.drinkEntry = entry
                     for _ = 1, entry.animationCups do screen.playerClips[#screen.playerClips + 1] = "drink" end
                     break
                 end
@@ -600,10 +580,16 @@ local function updatePlayerClips(screen, presentation, view, drinks)
             presentation.original.matchConfirm = screen.duelHand:GetAddress()
         end
     end
+    local finished = screen.playerClipKind == "drink"
     screen.playerClip, screen.playerClipKind = nil, nil
+    if originalScene.drinkPulsePlaying(presentation.original, now, finished) then return true end
     if not drinks and screen.playerClips[1] ~= "snap" then return false end
     local nextClip = table.remove(screen.playerClips, 1)
     if not nextClip then return false end
+    if nextClip == "drink" and #screen.playerClips == 0 then
+        originalScene.armDrinkPulse(presentation.original, screen.drinkEntry, now)
+        screen.drinkEntry = nil
+    end
     local ok, clip = pcall(originalScene.startPlayerClip, presentation.controller, nextClip, valid, now,
         screen.content, screen.duelHandLayout)
     if ok and clip then
@@ -646,7 +632,7 @@ local function updateMatch(presentation, useOriginal)
                     return originalScene.createDuelHand(presentation.controller, valid, root, layout, 3), layout
                 end,
                 ruleFallback = function()
-                    local movie = originalScene.startTrick(presentation.controller, { kind = "ruleFallback" }, valid)
+                    local movie = originalScene.startTrick(presentation.controller, { kind = "ruleFallback" }, valid, log)
                     return function(cancel)
                         if not cancel and not originalScene.trickFinished(movie, valid, os.clock()) then return true end
                         originalScene.stopTrick(movie, valid)
@@ -655,6 +641,8 @@ local function updateMatch(presentation, useOriginal)
                 end,
                 ruleMotion = function(view, event) originalScene.ruleMotion(presentation.original, view, event) end,
                 ruleVisual = function() return originalScene.ruleVisual(presentation.controller, valid) end,
+                menuButton = function() return originalScene.menuButton(presentation.controller, valid) end,
+                matchMenu = function() return originalScene.matchMenu(presentation.controller, valid) end,
                 currentRules = function() return originalScene.currentRules(presentation.controller, valid) end,
                 resultRow = function() return originalScene.resultRow(presentation.controller, valid) end,
                 resultButton = function() return originalScene.resultButton(presentation.controller, valid) end
@@ -679,7 +667,7 @@ local function updateMatch(presentation, useOriginal)
                 screen.resumedPerformance = resume.performance
             end
             room.resume = nil
-            log("Steam seat restored from host snapshot: " .. room.seat)
+            log("Seat restored from snapshot: " .. room.seat)
         end
         if useOriginal then screen.backdrop:SetVisibility(2) end
         matchUI.loadArt(screen)
@@ -689,11 +677,14 @@ local function updateMatch(presentation, useOriginal)
     screen.filteredClick = presentation.capturesMouse and matchUI.clickPoint(nativeInput.pollClick()) or nil
     local landed = room.view.shuffleId == screen.shuffled and not screen.shuffle
     matchUI.turnTimer(screen, landed and rooms.turnRemaining(room) or nil)
-    matchUI.reconnect(screen, rooms.reconnectNotice(room), room.code ~= nil, function() return rooms.copyCode(room) end)
-    if useOriginal then
-        local ok, point = pcall(originalScene.pointer, presentation.controller, valid)
-        screen.pointer = ok and point or nil
+    local okPointer, point = pcall(originalScene.pointer, presentation.controller, valid)
+    screen.pointer = okPointer and point or nil
+    local escape = presentation.capturesMouse and nativeInput.pollEscape and nativeInput.pollEscape()
+    if matchUI.updateMenu(screen, room.view, escape, room.authority) then
+        rooms.returnToLobby(room)
+        return
     end
+    matchUI.reconnect(screen, rooms.reconnectNotice(room), room.code ~= nil or (room.authority and room.mode=="host"), function() return rooms.copyCode(room) end)
     if not useOriginal then showMatch(true) end
     if useOriginal and not presentation.original and tick >= (presentation.nextSceneRetry or 0) then
         local scene, reason = originalScene.open(presentation.surface, screen.root, room.view, valid, log,
@@ -712,8 +703,8 @@ local function updateMatch(presentation, useOriginal)
     if presentation.original then originalScene.tick(presentation.original, tick, room.view) end
     if screen.view ~= room.view or tick % 40 == 0 then
         for _, player in ipairs(room.view.players) do
-            local face = player.portrait and
-                portraits.load(portraitCache, root, player.portrait, screen.root, valid) or nil
+            local id=rooms.displayPortrait(room,player.portrait)
+            local face = portraits.load(portraitCache, root, id, screen.root, valid)
             if screen.faces[player.id] ~= face then
                 screen.faces[player.id] = face
                 screen.redraw = true
@@ -725,6 +716,8 @@ local function updateMatch(presentation, useOriginal)
         end)
         if scene then
             scene.customSeats = screen.customSeats
+            scene.allowImported = rooms.casual(room)
+            scene.characterSeed = tostring(room.relayCode or (room.code or room.inputCode or ""):match("^%d+") or "")
             originalScene.setPortraits(scene, screen.worldPortraits, screen.famSeats)
         end
     end
@@ -749,11 +742,11 @@ local function updateMatch(presentation, useOriginal)
     end
     local function submit(kind, subject, target)
         local ok, reason = rooms.play(room, kind, subject, target)
-        if ok then log("Match input sent: " .. kind .. (subject and (" " .. tostring(subject)) or "")) end
+        if ok then log("Match input sent: " .. kind) end
         if ok and useOriginal and kind == "confirm-cups" then
             screen.playerClips[#screen.playerClips + 1] = "snap"
         end
-        screen.waiting = ok and room.mode == "join"
+        screen.waiting = ok and (room.authority or room.mode == "join")
         if ok then screen.serverError = nil end
         screen.error = not ok and reason or nil
         screen.redraw = true
@@ -762,6 +755,7 @@ local function updateMatch(presentation, useOriginal)
     local confirmed = matchUI.takeCupConfirmation(screen, room.view, os.clock())
     if confirmed then submit("confirm-cups", confirmed) end
     local snap = screen.playerClipKind == "snap" or screen.playerClips[1] == "snap"
+    local picking = screen.targetCard and screen.targetCard.target == "player"
     if presentation.original then
         local now = os.clock()
         local view = room.view
@@ -780,6 +774,7 @@ local function updateMatch(presentation, useOriginal)
         end
         local lookDown = cardTurn or (snap and screen.cardView == true) or cupTrick or screen.cardUse ~= nil or
             (screen.movie and screen.movie.cue and screen.movie.cue.cups ~= nil) == true
+        if picking or screen.portraitPress then lookDown = false end
         local cameraChanged = originalScene.setCardView(presentation.original, lookDown)
         local inspecting = screen.statusView == true
         if not screen.meterShotAt then
@@ -797,16 +792,25 @@ local function updateMatch(presentation, useOriginal)
         local keepCupSpots = room.view.phase == "act" or screen.cardView
         local points, _, matEdge = originalScene.tableGlasses(presentation.original, room.view, keepCupSpots)
         screen.nativeMatEdge = matEdge
-        screen.headPoints = originalScene.portraitHeads(presentation.original)
+        screen.headPoints = originalScene.portraitHeads(presentation.original, picking)
         if points then screen.cupProjection = true end
         if projectedPositionsChanged(screen.nativeCupPoints, points) then
             screen.nativeCupPoints = points
             screen.redraw = true
         end
     end
-    if presentation.original then matchUI.syncTable(screen, room.view) end
+    if presentation.original then
+        matchUI.syncTable(screen, room.view)
+        originalScene.syncGlassRings(presentation.original, room.view, screen)
+    end
+    if picking or screen.portraitPress or screen.hasPortraitFocus then
+        matchUI.updatePortraitFocus(screen, os.clock(), presentation.original and function(seat, amount)
+            originalScene.focusPortrait(presentation.original, seat, amount)
+        end)
+    end
     local function drawMeter(showing)
         if not presentation.original then return end
+        if (picking or screen.portraitPress) and not screen.statusView then showing = false end
         local frame = originalScene.drawMeter(presentation.original, room.view, screen.meterReading,
             matchUI.boardHovered(screen), showing, os.clock())
         matchUI.paintBoard(screen, frame, room.view, screen.meterReading)
@@ -844,6 +848,7 @@ local function updateMatch(presentation, useOriginal)
         end
     end
     local performanceVersion = room.view.performanceVersion
+    if presentation.original then originalScene.syncAlcohol(presentation.original, room.view) end
     if performanceVersion and not room.view.resultRevealed then
         local now = os.clock()
         if screen.resumedPerformance == performanceVersion then
@@ -859,7 +864,7 @@ local function updateMatch(presentation, useOriginal)
         local counting = blending or (useOriginal and meterState.step(screen.meterReading, now))
         drawMeter(true)
         if counting then
-            matchUI.waitForSettlement(screen, function() rooms.returnToLobby(room) end, "正在结算醉酒值")
+            matchUI.waitForSettlement(screen, "正在结算醉酒值")
             return
         end
         local scene = presentation.original
@@ -872,7 +877,7 @@ local function updateMatch(presentation, useOriginal)
         local motion = matchUI.setDrunkPresentation(screen, sway, fade)
         if scene then originalScene.setDrunkDialogue(scene, motion, fade) end
         if playingDrunk then
-            matchUI.waitForSettlement(screen, function() rooms.returnToLobby(room) end, screen.drunkStatus)
+            matchUI.waitForSettlement(screen, screen.drunkStatus)
             return
         end
         if screen.performanceAcknowledged ~= performanceVersion and now >= (screen.nextPerformanceReport or 0) then
@@ -883,7 +888,7 @@ local function updateMatch(presentation, useOriginal)
                 log("Round animations completed: " .. performanceVersion)
             else log("Could not report the round animations: " .. tostring(reason)) end
         end
-        matchUI.waitForSettlement(screen, function() rooms.returnToLobby(room) end)
+        matchUI.waitForSettlement(screen)
         return
     end
     matchUI.setDrunkPresentation(screen)
@@ -894,13 +899,20 @@ local function updateMatch(presentation, useOriginal)
         matchUI.setMeterCloseup(screen, false)
     end
     drawMeter(true)
+    -- The host can acknowledge the play on the very next frame. Keep the
+    -- glove out of the portrait bounce, except near the turn deadline.
+    if screen.portraitPress and room.view.phase == "act" and room.view.active == room.view.selfId
+        and (rooms.turnRemaining(room) or math.huge) > 2 then
+        screen.redraw = true
+        return
+    end
     if screen.redraw then
         screen.redraw = false
         matchUI.refresh(screen, room.view, function(kind, subject, target)
             if screen.waiting or screen.cupConfirmation then return end
             if kind == "confirm-cups" then
                 -- Do not spend the last second waiting for the glove animation.
-                if (rooms.turnRemaining(room) or 60) <= 2 then return submit(kind, subject, target) end
+                if (rooms.turnRemaining(room) or math.huge) <= 2 then return submit(kind, subject, target) end
                 local view = room.view
                 screen.cupConfirmation = { at = os.clock() + 0.5, round = view.round, kind = view.kind, mask = subject }
                 matchUI.hideDuel(screen, true)
@@ -1008,8 +1020,148 @@ local function updateNativeMatch()
     updateMatch(presentation, true)
 end
 
+local showEnding=false
+local function shadeWaiting(session,controller,world)
+    if not session or session.uncovered or not valid(controller) or not originalScene.isBar(world,valid) then return end
+    local address=world:GetAddress()
+    if session.coverWorld==address and valid(session.cover) and session.cover:IsInViewport() then return end
+    session.cover=hall.curtain(ctx,controller)
+    session.coverWorld=address
+end
+
+-- Cover the new map in the map-load callback, before the first presentation.
+-- The normal game-thread update also installs it if the viewport is not ready yet.
+if RegisterLoadMapPostHook then
+    RegisterLoadMapPostHook(function(_,loaded)
+        local session=waitingSession
+        if not session then return end
+        -- A new world may reuse the old world's address. The map callback is
+        -- authoritative, even when travel was initiated by a stock story script.
+        if session.worldId then session.detached=true; return end
+        pcall(function()
+            local world=loaded:get()
+            if not originalScene.isBar(world,valid) then return end
+            session.cover,session.coverWorld=nil,nil
+            local game=StaticFindObject("/Script/Engine.Default__GameplayStatics")
+            shadeWaiting(session,game:GetPlayerController(world,0),world)
+        end)
+    end)
+end
+
+local function closeWaiting(travel,detached)
+    local session=waitingSession
+    if not session then return end
+    waitingSession=nil
+    local controller,world=originalScene.playerWorld(nil,valid)
+    local inBar=originalScene.isBar(world,valid)
+    local live=inBar and not session.detached and (not session.worldId or session.worldId==world:GetAddress())
+    if live and travel and valid(controller) then hall.curtain(ctx,controller) end
+    waiting.close(session.scene,detached or not live)
+    if live and not detached then
+        hall.close(ctx,session.p)
+        if valid(session.cover) then session.cover:RemoveFromParent() end
+    end
+    if travel and inBar then
+        local ok,reason=originalScene.travel(controller,travel~="title",valid)
+        if not ok then
+            rooms.leave(room)
+            log("Could not leave the waiting scene: "..tostring(reason))
+        end
+    end
+end
+
+local function finishStory()
+    -- End the local stay once, even if the original script already opened the
+    -- title map. Only closing the host's connection disbands the whole room.
+    showEnding,reopenLobby=true,nil
+    log("Waiting tavern departure: ending")
+    rooms.leave(room)
+    closeWaiting("title",true)
+end
+
+local function updateWaiting()
+    if not waitingSession then
+        privateState=privateState or {player=0,fam=0}
+        waitingSession={since=os.clock()}
+        if current and valid(current.controller) then hall.curtain(ctx,current.controller) end
+        disposeHall()
+        current=nil
+    end
+    local session=waitingSession
+    local controller,world=originalScene.playerWorld(nil,valid)
+    local now=os.clock()
+    if session.detached then rooms.leave(room); closeWaiting("title",true); return end
+    if not originalScene.isBar(world,valid) then
+        if session.scene then rooms.leave(room); closeWaiting(nil,true); return end
+        if not session.requested and valid(controller) then
+            session.requested=originalScene.travel(controller,true,valid)
+            log("Waiting tavern travel requested")
+        end
+        if now-session.since>40 then rooms.leave(room); closeWaiting("title") end
+        return
+    end
+    if not valid(controller) then return end
+    local id=world:GetAddress()
+    if session.worldId and session.worldId~=id then
+        -- A vanilla story may have changed maps already. Release hooks without
+        -- dereferencing widgets, actors or commands from the previous map.
+        rooms.leave(room)
+        closeWaiting("title",true)
+        return
+    end
+    session.worldId=id
+    session.barTime=session.barTime or now
+    if not session.uncovered and now-session.barTime>20 then
+        rooms.leave(room); closeWaiting("title"); return
+    end
+    shadeWaiting(session,controller,world)
+    if now-session.barTime<1.8 then return end
+    if not session.p then session.p=originalScene.mount(controller,construct,valid,120) end
+    if not session.scene then
+        session.scene=waiting.open(ctx,session.p,privateState,room)
+        return
+    end
+    if not waiting.ready(session.scene) then return end
+    if not session.ui then session.ui=hall.room(ctx,session.p) end
+    local action=hall.tickRoom(ctx,session.ui,session.scene,room,directory,now)
+    if not session.uncovered then
+        if valid(session.cover) then session.cover:RemoveFromParent() end
+        session.cover=nil
+        session.uncovered=true
+    end
+    if action=="begin" then beginMatch()
+    elseif action=="ending" then finishStory()
+    elseif action=="leave" then
+        log("Waiting tavern departure: leave")
+        rooms.leave(room)
+        closeWaiting("title")
+    end
+end
+
+-- Let the stock game handle Escape unless the mod has a return action on top.
+local function captureBack()
+    if waitingSession then
+        local k,s=waitingSession.ui,waitingSession.scene
+        if not k or not s or s.activity=="story" then return false end
+        if k.inMenu then return k.pause and (k.pause.reading or k.pause.index) end
+        return s.activity=="sip" or (s.menu and not s.departure)
+    end
+    return not nativeSession and current and not current.inMatch and
+        (current.codeDialog or current.createDialog or current.importer or current.lobby or current.ending)
+end
+
 local function update()
     tick = tick + 1
+    ctx.escape = false
+    if singleClicksReady and nativeInput.captureBack then
+        local back = not not captureBack()
+        nativeInput.captureBack(back)
+        if back then ctx.escape = nativeInput.pollEscape() end
+    end
+    if waitingSession and waitingSession.scene and waitingSession.scene.ending then
+        finishStory()
+        return
+    end
     if not singleClicksReady and tick % 30 == 1 and netPath then
         local ok, result, reason = pcall(function()
             nativeInput = nativeInput or assert(package.loadlib(netPath, "luaopen_phantomnet"))()
@@ -1022,20 +1174,50 @@ local function update()
         singleClicksError = problem
     end
     if room then
-        local hadCode = room.code ~= nil
-        local waitingForSteam = room.mode == "host" and room.config.transport == "steam" and not hadCode
+        local hadCode = room.code ~= nil or room.relayCode ~= nil
+        local waitingForHost = room.mode == "host" and not room.seat
         local waitingForJoin = room.mode == "join" and not room.seat
         rooms.step(room)
-        if not hadCode and room.code then log("Steam lobby created and room code is available")
-        elseif waitingForSteam and room.mode == "idle" then log(room.status) end
+        if not hadCode and (room.code or room.relayCode) then log("Lobby created via "..room.config.transport)
+        elseif waitingForHost and room.mode == "idle" then failedRoom("host", room.status) end
         if waitingForJoin and room.mode == "idle" then failedRoom("join", room.status) end
+        if hadCode and room.mode=="idle" then roomFailure=room.status end
     end
-    if room and room.seat then testConnected = true end
-    if room and room.view and room.config.scene == "original" then
+    if not directory and nativeInput then
+        local count=require("character_library").load(root,nativeInput)
+        if count>0 then log("Local characters loaded: "..count) end
+        portraitChoice=portraits.readChoice(root)
+        local cfg=rooms.readConfig(root)
+        directory=require("directory").new(nativeInput,cfg and cfg.transport~="lan" and cfg.directory or nil)
+    end
+    if not directory then return end
+    local browsing=current and current.lobby and not current.createDialog and not current.codeDialog
+        and (not room or room.mode=="idle")
+    directory:tick(room,browsing,os.time())
+    if room and room.seat then
+        testConnected=true
+        if testStartSeats and room.mode=="host" and rooms.playerCount(room)==testStartSeats then
+            testStartSeats=nil
+            beginMatch()
+        end
+    end
+    if room and room.view and room.config.scene=="original" then
+        if waitingSession then
+            closeWaiting("restart")
+            nativeSession={startedAt=os.clock(),travelRequested=true}
+            return
+        end
         updateNativeMatch()
         return
     end
-    if nativeSession then closeNativeMatch() end
+    if nativeSession then closeNativeMatch(); return end
+    if room and room.seat and not room.awaitRoster and not room.leavingUntil and room.config.scene=="original" then
+        reopenLobby=true
+        updateWaiting()
+        return
+    end
+    if waitingSession then closeWaiting("title"); return end
+    if not room or room.mode=="idle" then privateState=nil end
     if not current or not valid(current.title) or not valid(current.entry.button) or not current.title:IsVisible() or
         not valid(current.panel:GetParent()) or not (current.title:IsInViewport() or valid(current.title:GetParent())) then
         clearTitle()
@@ -1055,18 +1237,52 @@ local function update()
         return
     end
     if current.inMatch then showMatch(false) end
+    if showEnding or current.ending then
+        if not current.ending then current.ending=hall.ending(ctx,current) end
+        local destination=hall.tickEnding(ctx,current.ending)
+        if destination then
+            showEnding=false
+            hall.close(ctx,current.ending)
+            current.ending=nil
+            roomFailure,reopenLobby=nil,nil
+            if destination=="create" then
+                current.lobby=hall.lobby(ctx,current)
+                directory.nextRead=0
+                current.createDialog=hall.create(ctx,current,directory.pool)
+            else
+                local lib=StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+                lib:SetInputMode_GameAndUIEx(current.controller,current.entry.button,0,false,true)
+            end
+        end
+        return
+    end
     if not testConnected and tick >= nextTestConnection and (testRole == "host" or testRole == "guest") then
         if room and (room.mode == "host" or room.seat) then testConnected = true
         elseif not room or room.mode == "idle" then
-            current.open = true
             current.entry.label:SetText(FText("收起联机游戏"))
             startRoom(testRole == "host" and "host" or "join", testMode)
             nextTestConnection = tick + 100
         end
     end
-    if testStartSeats and room and room.mode == "host" and rooms.playerCount(room) == testStartSeats then
-        testStartSeats = nil
-        beginMatch()
+    local check=current.updateButton
+    if check and not current.lobby and not current.importer and not current.codeDialog then
+        if check.resetAt and os.clock()>=check.resetAt then
+            check.label:SetText(FText("检查更新"))
+            check.resetAt=nil
+        end
+        if clicked(check) and not check.resetAt then requestUpdate(check); return end
+    end
+    if not current.lobby and not current.importer and clicked(current.importButton) then
+        current.importer=hall.importer(ctx,current)
+    end
+    if current.importer then
+        if hall.tickImporter(ctx,current.importer,nativeInput) then
+            hall.close(ctx,current.importer)
+            current.importer=nil
+            local lib=StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+            lib:SetInputMode_GameAndUIEx(current.controller,current.importButton.button,0,false,true)
+        end
+        return
     end
     -- Accept only explicit Steam join callbacks. Never displace another room
     -- or an active match, and keep manual LAN test profiles independent.
@@ -1074,13 +1290,9 @@ local function update()
         local code = rooms.invitationCode(nativeInput.pollSteamInvite())
         if code and (not room or room.mode == "idle") then
             local config = rooms.readConfig(root)
-            if config and config.transport == "steam" then
-                if current.codeDialog then closeCodeDialog(current) end
-                current.open, current.choosingMode, current.portraitIndex = true, false, nil
-                current.entry.label:SetText(FText("收起联机游戏"))
-                current.copyMessageUntil = nil
-                startRoom("join", nil, code)
-                displayOptions()
+            if config and config.transport ~= "lan" then
+                disposeHall()
+                startRoom("join",nil,code)
                 log("Accepted Steam friend invitation at title")
             end
         end
@@ -1100,98 +1312,59 @@ local function update()
         elseif shortcut == "copy" then
             nativeInput.copyRoomCode(dialog.input:GetText():ToString())
         end
-        if clicked(dialog.back) then
+        if ctx.escape or clicked(dialog.back) then
             closeCodeDialog(current)
             roomFailure = nil
         elseif clicked(dialog.join) then
             if startRoom("join", nil, dialog.input:GetText():ToString()) then closeCodeDialog(current)
             else
-                dialog.message:SetText(FText(joinFailed))
+                dialog.message:SetText(FText(roomFailure or joinFailed))
                 dialog.input:SetUserFocus(current.controller)
             end
         end
-        displayOptions()
+        if not current.codeDialog and current.lobby then originalScene.takeInput(current.lobby) end
         return
     end
-    if clicked(current.entry) then
-        current.open = not current.open
-        current.choosingMode = false
-        current.modeMessage = nil
-        current.portraitIndex = nil
-        displayOptions()
-        current.entry.label:SetText(FText(current.open and "收起联机游戏" or "联机游戏"))
-        log("Native title option toggled")
+    if current.createDialog then
+        local create=current.createDialog
+        local action=hall.tickCreate(ctx,create,directory)
+        if action then
+            hall.close(ctx,create)
+            current.createDialog=nil
+            originalScene.takeInput(current.lobby)
+            if action=="host" then startRoom("host",create.gameMode,nil,create) end
+        end
+        return
     end
-    if current.open then
-        if current.portraitIndex then
-            updatePortraitPicker()
-            displayOptions()
-            if not current.portraitIndex then current.status = nil end
+    if not current.lobby and (reopenLobby or clicked(current.entry)) then
+        reopenLobby=nil
+        current.lobby=hall.lobby(ctx,current)
+        directory.nextRead=0
+        roomFailure=nil
+        log("Multiplayer hall mounted")
+    end
+    if current.lobby then
+        local busy=room and room.mode~="idle"
+        if directory.joinCode and not busy then
+            local code=directory.joinCode
+            directory:cancel()
+            startRoom("join",nil,code)
             return
-        elseif current.choosingMode then
-            local gameMode = clicked(current.party) and "party" or clicked(current.fast) and "fast"
-            if gameMode then
-                startRoom("host", gameMode)
-                current.choosingMode = false
-                current.modeMessage = nil
-                displayOptions()
-            elseif clicked(current.duel) then
-                current.modeMessage = "尚未开发完全"
-            end
-        else
-            local actions = rooms.lobbyActions(room)
-            if actions.outfit and clicked(current.outfit) then
-                current.portraitOptions = portraits.available(root)
-                current.portraitIndex = 1
-                for index, option in ipairs(current.portraitOptions) do
-                    if option.id == portraitChoice then current.portraitIndex = index; break end
-                end
-                current.previewId = nil
-                displayOptions()
-                return
-            end
-            if actions.host and clicked(current.host) then current.choosingMode = true; displayOptions() end
-            if actions.join and clicked(current.join) then
-                local config, reason = rooms.readConfig(root)
-                if not config then failedRoom("join", reason)
-                elseif config.transport == "lan" or testRole then startRoom("join")
-                else
-                    roomFailure = nil
-                    openCodeDialog(current)
-                    displayOptions()
-                    return
-                end
-            end
-            if room and room.code and clicked(current.copyCode) then
-                current.copyMessage = rooms.copyCode(room) and "房间码已复制。" or "未能复制房间码，请再试一次。"
-                current.copyMessageUntil = os.time() + 3
-            end
-            if actions.invite and clicked(current.invite) then
-                local opened, reason = rooms.invite(room)
-                current.copyMessage = opened and "请在 Steam 中选择好友。" or reason
-                current.copyMessageUntil = os.time() + 4
-            end
-            if actions.leave and clicked(current.leave) and room then
-                current.copyMessageUntil = nil
-                rooms.leave(room)
-                roomFailure = nil
-                current.open = true
-                current.panel:SetVisibility(0)
-            end
-            if actions.begin and rooms.playerCount(room) >= 2 and clicked(current.begin) then
-                beginMatch()
-            end
         end
-        displayOptions()
-        local message = current.choosingMode and (current.modeMessage or "普通 3 条命 · 极速 1 条命\n酒客 · 2～4 人") or
-            roomFailure or
-            (room and room.matchError) or (room and room.status) or "通过 Steam 创建或加入房间。"
-        if room and room.code and current.copyMessageUntil and os.time() < current.copyMessageUntil then
-            message = message .. "\n" .. current.copyMessage
-        end
-        if current.status ~= message then
-            current.detail:SetText(FText(message))
-            current.status = message
+        local action=hall.tickLobby(ctx,current.lobby,directory,busy,roomFailure or (busy and room.status))
+        if action then roomFailure=nil end
+        if action=="exit" then
+            if busy then rooms.leave(room) end
+            disposeHall()
+            local lib=StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+            lib:SetInputMode_GameAndUIEx(current.controller,current.entry.button,0,false,true)
+        elseif action=="create" then
+            directory:cancel()
+            current.createDialog=hall.create(ctx,current,directory.pool)
+        elseif action=="join" then
+            directory:cancel()
+            local cfg=rooms.readConfig(root)
+            if cfg and cfg.transport=="lan" then startRoom("join") else openCodeDialog(current) end
         end
     end
 end

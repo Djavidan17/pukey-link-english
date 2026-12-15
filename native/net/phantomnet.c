@@ -251,25 +251,55 @@ static int drop_peer(lua_State *L) {
 
 static HWND guarded_window;
 static int suppress_release;
-static int capture_clicks, captured_press, queued_click;
+static int capture_clicks, captured_press, queued_click, capture_back, queued_escape, escape_down;
 static int last_click_x, last_click_y;
 static int queued_x, queued_y;
 static ULONGLONG last_click_at;
 static int room_code_input;
 static WPARAM room_code_shortcut;
+static int room_name_focus, composing;
+static char name_digits[20];
+static unsigned name_count;
+
+// Only the focused create-room field needs this: the game's number shortcuts
+// consume key-down. Leave translated characters to Slate for caret/selection and IME.
+static int room_digit(WPARAM key) {
+    if (key >= '0' && key <= '9') return (int)key;
+    if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9) return '0' + (int)(key - VK_NUMPAD0);
+    return 0;
+}
 
 static LRESULT CALLBACK single_click_window(HWND window, UINT message, WPARAM wparam, LPARAM lparam,
                                             UINT_PTR id, DWORD_PTR data) {
     (void)data;
     switch (message) {
+    case WM_IME_STARTCOMPOSITION: composing = 1; break;
+    case WM_IME_ENDCOMPOSITION: composing = 0; break;
     case WM_KEYDOWN:
+        if (wparam == VK_ESCAPE && !composing && (capture_clicks || capture_back || escape_down)) {
+            if (!(lparam & (1L << 30))) queued_escape = escape_down = 1;
+            return 0;
+        }
+        if (room_name_focus && !composing && room_digit(wparam) &&
+            !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000) &&
+            !(GetKeyState(VK_SHIFT) & 0x8000)) {
+            if (name_count < sizeof name_digits) name_digits[name_count++] = (char)room_digit(wparam);
+            return 0;
+        }
         if (room_code_input && (wparam == 'C' || wparam == 'V') &&
             (GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000)) {
             if (!(lparam & (1L << 30))) room_code_shortcut = wparam;
             return 0;
         }
         break;
+    case WM_KEYUP:
+        if (wparam == VK_ESCAPE && escape_down) {
+            escape_down = 0;
+            return 0;
+        }
+        break;
     case WM_CHAR:
+        if (escape_down && wparam == VK_ESCAPE) return 0;
         if (room_code_input && (wparam == 0x03 || wparam == 0x16)) return 0;
         break;
     case WM_LBUTTONDBLCLK:
@@ -312,15 +342,19 @@ static LRESULT CALLBACK single_click_window(HWND window, UINT message, WPARAM wp
     }
     case WM_KILLFOCUS:
     case WM_CANCELMODE:
-        captured_press = queued_click = 0;
+        escape_down = 0;
+        room_name_focus = composing = name_count = 0;
+        captured_press = queued_click = queued_escape = 0;
         room_code_shortcut = 0;
         break;
     case WM_NCDESTROY:
+        capture_back = escape_down = 0;
+        room_name_focus = composing = name_count = 0;
         RemoveWindowSubclass(window, single_click_window, id);
         guarded_window = NULL;
         suppress_release = 0;
         last_click_at = 0;
-        capture_clicks = captured_press = queued_click = 0;
+        capture_clicks = captured_press = queued_click = queued_escape = 0;
         room_code_input = 0;
         room_code_shortcut = 0;
         break;
@@ -357,10 +391,23 @@ static int capture_game_clicks(lua_State *L) {
     if (!guarded_window) return result_error(L, "Unreal game window is not ready for click capture");
     if (capture_clicks != enable) {
         capture_clicks = enable;
-        captured_press = queued_click = 0;
+        captured_press = queued_click = queued_escape = 0;
         last_click_at = 0;
     }
     lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int capture_back_key(lua_State *L) {
+    int enable = lua_toboolean(L, 1);
+    if (enable != capture_back && !capture_clicks) queued_escape = 0;
+    capture_back = enable;
+    return 0;
+}
+
+static int poll_game_escape(lua_State *L) {
+    lua_pushboolean(L, (capture_clicks || capture_back) && queued_escape);
+    queued_escape = 0;
     return 1;
 }
 
@@ -374,6 +421,15 @@ static int poll_game_click(lua_State *L) {
     lua_pushinteger(L, client.right);
     lua_pushinteger(L, client.bottom);
     return 4;
+}
+
+static int room_name_digits(lua_State *L) {
+    int enable = guarded_window && lua_toboolean(L, 1) && GetForegroundWindow() == guarded_window;
+    if (enable && room_name_focus && name_count) lua_pushlstring(L, name_digits, name_count);
+    else lua_pushnil(L);
+    room_name_focus = enable;
+    name_count = 0;
+    return 1;
 }
 
 static int capture_room_code(lua_State *L) {
@@ -441,6 +497,9 @@ static int steam_persona(lua_State *L) {
 }
 
 int register_match_runtime(lua_State *L);
+void register_directory(lua_State *L);
+void register_character_files(lua_State *L);
+void register_relay(lua_State *L);
 void register_steam_transport(lua_State *L);
 
 __declspec(dllexport) int luaopen_phantomnet(lua_State *L) {
@@ -462,6 +521,12 @@ __declspec(dllexport) int luaopen_phantomnet(lua_State *L) {
     lua_setfield(L, -2, "captureClicks");
     lua_pushcfunction(L, poll_game_click);
     lua_setfield(L, -2, "pollClick");
+    lua_pushcfunction(L, poll_game_escape);
+    lua_setfield(L, -2, "pollEscape");
+    lua_pushcfunction(L, capture_back_key);
+    lua_setfield(L, -2, "captureBack");
+    lua_pushcfunction(L, room_name_digits);
+    lua_setfield(L, -2, "roomNameDigits");
     lua_pushcfunction(L, capture_room_code);
     lua_setfield(L, -2, "captureRoomCode");
     lua_pushcfunction(L, poll_room_code);
@@ -472,5 +537,8 @@ __declspec(dllexport) int luaopen_phantomnet(lua_State *L) {
     lua_setfield(L, -2, "steamPersona");
     register_match_runtime(L);
     register_steam_transport(L);
+    register_directory(L);
+    register_character_files(L);
+    register_relay(L);
     return 1;
 }

@@ -1,6 +1,13 @@
 local dll, protocol = ...
 package.path = (protocol:match("^(.*[/\\])") or "./") .. "?.lua;" .. package.path
 local rooms = assert(loadfile(protocol))()
+-- The standalone runner has no game window. The native room-name filter must stay idle.
+local native = assert(package.loadlib(dll, "luaopen_phantomnet"))()
+assert(native.roomNameDigits(true) == nil and native.roomNameDigits(false) == nil)
+assert(not native.pollEscape())
+native.captureBack(true)
+assert(not native.pollEscape())
+native.captureBack(false)
 local host = assert(rooms.create(dll))
 local guest = assert(rooms.create(dll))
 local guest2 = assert(rooms.create(dll))

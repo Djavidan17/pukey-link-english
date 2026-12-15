@@ -132,12 +132,17 @@ static int push_json(lua_State *L, JSContext *ctx, JSValueConst value, int depth
     return 1;
 }
 
+extern size_t jg_wire(unsigned char, const char*,size_t,const char*,size_t,char*);
 static int decode_json(lua_State *L) {
     MatchRuntime *match = luaL_checkudata(L, 1, MATCH_MT);
     size_t length;
     const char *json = luaL_checklstring(L, 2, &length);
     if (length > JSON_LIMIT || !match->context) return failure(L, "对局状态无效");
-    JSValue value = JS_ParseJSON(match->context, json, length, "match-view.json");
+    char checked[JSON_LIMIT+1];
+    size_t size=jg_wire(2,"",0,json,length,checked);
+    if (!size) return failure(L, "对局消息格式无效");
+    checked[size]=0;
+    JSValue value = JS_ParseJSON(match->context, checked, size, "match-view.json");
     if (JS_IsException(value)) return js_failure(L, match->context);
     int ok = push_json(L, match->context, value, 0);
     JS_FreeValue(match->context, value);

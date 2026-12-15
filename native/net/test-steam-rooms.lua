@@ -41,7 +41,9 @@ local function steam(user)
     function api.copyCode(code) return code == api.expectedCode end
     function api.accept() end
     function api.close() end
-    function api.send(destination, payload)
+    function api.send(destination, payload, flush)
+        local tag = payload:match("^%d+:([%u_]+) ")
+        assert(flush == (tag == "ACT" or tag == "MATCH" or tag == "RULE_ERROR"), payload:sub(1, 36))
         if api.failMatchTarget == destination and (payload:find(":MATCH ", 1, true) or payload:find(":RESUME ", 1, true)) then
             api.failMatchTarget = nil
             return false
@@ -88,9 +90,14 @@ local function checkActions(room, expected)
 end
 checkActions(host, "host join")
 assert(not rooms.invite(host))
-assert(rooms.start(host, "host", config, "party", "fam"))
+assert(rooms.start(host, "host", config, "party", "fam",nil,{name="仅限好友",roomType="private"}))
 checkActions(host, "leave")
 pump(function() return host.code end)
+assert(host.roomType=="private" and not host.public and not host.wantPublic)
+local directory=require("directory").new({directoryPoll=function() end},"example.invalid")
+assert(not require("tavern").visibility(host,true))
+directory:tick(host,false,now)
+assert(not host.listing and not host.posted and not host.publicPass)
 checkActions(host, "begin copyCode invite leave outfit")
 local invitation
 host.steamAPI.invite = function(message) invitation = message; return true end
@@ -102,8 +109,8 @@ host.steamAPI.expectedCode = host.code
 assert(rooms.copyCode(host))
 
 -- Unknown Steam users and packets for a different lobby cannot claim a seat.
-clients[1][1] = { 999, lobby .. ":HELLO 18 " .. codeKey .. " fam -" }
-clients[1][2] = { 2, (lobby + 1) .. ":HELLO 18 " .. codeKey .. " fam -" }
+clients[1][1] = { 999, lobby .. ":HELLO 20 " .. codeKey .. " fam -" }
+clients[1][2] = { 2, (lobby + 1) .. ":HELLO 20 " .. codeKey .. " fam -" }
 step()
 assert(rooms.playerCount(host) == 1)
 
@@ -216,7 +223,7 @@ local actor = host.view.active
 local realClock, elapsed = os.clock, 200
 os.clock = function() return elapsed end
 assert(rooms.cupsReady(occupants[actor], host.view.shuffleId))
-pump(function() return rooms.turnRemaining(occupants[actor]) == 60 end)
+pump(function() return rooms.turnRemaining(occupants[actor]) == 80 end)
 elapsed = elapsed + 11
 local before = crash(actor)
 elapsed = elapsed + 16
@@ -231,7 +238,7 @@ now = now + 1
 step()
 host.steamAPI.failMatchTarget = actor
 local restored = restart(actor, before)
-assert(rooms.turnRemaining(restored) == 33 and rooms.turnRemaining(host) == 33)
+assert(rooms.turnRemaining(restored) == 53 and rooms.turnRemaining(host) == 53)
 assert(not rooms.cupsReady(restored, restored.view.shuffleId))
 assert(restored.view.active == actor and not lobbies[lobby].open and not rooms.reconnectNotice(host))
 assert(not host.steamAPI.failMatchTarget and not host.retryMatchAt)
@@ -294,11 +301,18 @@ pump(function() return first.seat == 2 end)
 local runtime = host.runtime
 host.runtime = function(source)
     local fixed = source:gsub("nativeMatch = match;", [[
+        match.phase = 'souls';
+        match.dice.leader = 2;
+        match.player(2).soulOptions = ['cursed3', 'blessed', 'drunkard'];
+        match.chooseSoul(match.player(1), 0);
+        match.chooseSoul(match.player(2), 1);
         match.order = [2, 1];
         match.chooseRules = () => [];
         match.beginRound();
         match.player(2).intox = 13;
-        match.player(2).hand = [match.card('check'), match.card('doping')];
+        match.player(2).hand = [match.card('cool'), match.card('doping')];
+        const previousRng = match.rng;
+        match.rng = () => { match.rng = previousRng; return 0; };
         for (const cup of match.cups) { cup.abv = 1; cup.key = 'water'; }
         nativeMatch = match;
     ]], 1)
@@ -307,12 +321,32 @@ end
 assert(rooms.beginMatch(host, rules, { cap = 94 }))
 host.runtime = runtime
 pump(synced)
+assert(first.view["local"].canSwap and not host.view["local"].canSwap)
+assert(host.view.players[2].cap == 106 and host.view.activeSouls[1].key == "cursed3")
+local timings = {}
+host.timingLog = function(message) timings[#timings + 1] = message end
+first.timingLog = host.timingLog
+local initialUid = first.view["local"].cards[1].uid
+action(2, "swap-card", initialUid)
+assert(timings[1]:find("host swap%-card seat=2") and timings[2]:find("guest swap%-card") and not first.pendingTiming)
+assert(first.view["local"].cards[1].uid ~= initialUid and first.view["local"].cards[1].id == "check")
+assert(not first.view["local"].canSwap and not host.view.players[2].played and #host.view.trickQueue == 0)
+local savedClock = os.clock
+local simulated = 2
+os.clock = function() return simulated end
 assert(rooms.play(first, "play", first.view["local"].cards[1].uid, 1))
+assert(first.pendingTiming)
+simulated = 2.125
+rooms.step(host)
+simulated = 2.375
 pump(function() return synced() and first.view.cups[1].visible end)
+os.clock = savedClock
+assert(not first.pendingTiming and timings[3]:find("process=0ms") and timings[4]:find("nextView=375ms"))
 assert(not host.view.cups[1].visible and not host.view.trickQueue[1].cups)
 local inspected = crash(2)
 now = now + 179
 restart(2, inspected)
+assert(not first.view["local"].canSwap and first.view.players[2].cap == 106)
 assert(first.resume.lastTrick == 1 and first.view.cups[1].visible.name == inspected.cups[1].visible.name)
 assert(first.view.players[2].lives == 1 and not host.view.cups[1].visible)
 action(2, "play", first.view["local"].cards[1].uid)

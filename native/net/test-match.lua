@@ -1,4 +1,4 @@
-local dll, protocol, rules = ...
+local dll, protocol, rules, relayPort, route = ...
 package.path = (protocol:match("^(.*[/\\])") or "./") .. "?.lua;" .. package.path
 local rooms = assert(loadfile(protocol))()
 local secret = "B0AB1234CCDD2233"
@@ -13,23 +13,49 @@ end
 local function playThrough(mode, size)
     local host = assert(rooms.create(dll))
     local clients = { host }
+    local function relayClient(room)
+        local open=assert(room.relayOpen)
+        room.relayOpen=function(address)
+            assert(address=="127.0.0.1")
+            return open(address,tonumber(relayPort))
+        end
+        room.steamFactory=function()
+            assert(route~="server","server room must never use Steam")
+            return {host=function() return false end,pollLobby=function() end,receive=function() end}
+        end
+    end
     if size == 4 then host.persona = function() return specialNames[1] end end
     local config = { address = "127.0.0.1", bind = "127.0.0.1", port = 0, key = secret }
+    if relayPort then
+        config.transport,config.directory=route or "steam","127.0.0.1"
+        relayClient(host)
+    end
     assert(rooms.start(host, "host", config, mode, "b01"))
-    config = { address = config.address, bind = config.bind, port = host.port, key = secret }
+    if relayPort then
+        local deadline=os.clock()+5
+        repeat rooms.step(host); assert(host.mode~="idle" and os.clock()<deadline,host.status) until host.seat
+        assert(host.relayCode and not host.code and config.transport==(route or "steam"))
+    else config = { address = config.address, bind = config.bind, port = host.port, key = secret } end
     assert(rooms.role(host) == (mode == "duel" and "fam" or "patron"))
     for index = 2, size do
         local guest = assert(rooms.create(dll))
         if size == 4 then guest.persona = function() return specialNames[index] end end
-        assert(rooms.start(guest, "join", config, nil, "a08"))
+        if relayPort then relayClient(guest) end
+        assert(rooms.start(guest, "join", config, nil, "a08", host.relayCode))
         clients[#clients + 1] = guest
     end
 
     local function pump(predicate)
-        for _ = 1, 35000 do
+        local deadline=os.clock()+5
+        for _ = 1, relayPort and 2000000 or 35000 do
             for _, client in ipairs(clients) do rooms.step(client) end
             if predicate() then return end
+            if relayPort then
+                for _,client in ipairs(clients) do assert(client.mode~="idle",client.status) end
+                if os.clock()>deadline then break end
+            end
         end
+        for _,c in ipairs(clients) do print(c.mode,c.status,c.matchError,c.view and c.view.version) end
         error("Connection did not reach the expected state for " .. mode)
     end
 
@@ -63,12 +89,14 @@ local function playThrough(mode, size)
     end
     local function act(client, kind, subject)
         local previous = host.view.version
+        if relayPort then local untilTime=os.clock()+(route=="steam" and .20 or .115);repeat until os.clock()>untilTime end
         assert(rooms.play(client, kind, subject))
         pump(function() return (host.view.version > previous and synced()) or client.matchError ~= nil end)
         assert(not client.matchError, client.matchError)
     end
 
     pump(synced)
+    if route=="server" then for _,c in ipairs(clients) do assert(c.authority and not c.match and c.view.selfId==c.seat and #c.playerId==32 and c.playerId:sub(1,8)==host.relayCode:sub(5,12)) end end
     for _, client in ipairs(clients) do
         assert(client.view.settings.speed == (mode == "fast" and "fast" or "normal"))
         for _, player in ipairs(client.view.players) do
@@ -91,9 +119,21 @@ local function playThrough(mode, size)
         assert(not rooms.play(clients[2], "lock-in"))
     end
 
+    local combos,previousCombo=0,nil
     for roundStep = 1, 1800 do
         local view = host.view
+        if view.phase=="act" and mode~="duel" then
+            if view.kind=="penalty" then assert(#view.rules==0)
+            elseif #view.rules==2 then
+                assert(size>2 and view.round>=6 and view.rules[1].key~=view.rules[2].key)
+                if previousCombo~=view.round then combos=combos+1; previousCombo=view.round end
+                for _,p in ipairs(clients) do
+                    assert(#p.view.rules==2 and p.view.rules[1].key==view.rules[1].key and p.view.rules[2].key==view.rules[2].key)
+                end
+            else assert(#view.rules==1) end
+        end
         if view.phase == "ended" then
+            print(mode, size, "double Fam rounds",combos)
             assert(view.round > 0 and view.winner)
             assert(view.summary.winner.id == view.winner and view.summary.leaders.drinks.count > 0)
             for _, client in ipairs(clients) do
@@ -154,18 +194,30 @@ local function playThrough(mode, size)
                 act(client, "confirm-cups", mask)
             end
         elseif view.phase == "result" then
+            if relayPort then local untilTime=os.clock()+(route=="steam" and .22 or .145);repeat until os.clock()>untilTime end
             -- A winner tiebreak is shown as "result" until the last animation ACK arrives.
             if view.performanceVersion and not view.resultRevealed then
                 for _, client in ipairs(clients) do
                     assert(rooms.play(client, "performance-ready", view.performanceVersion))
                 end
                 pump(function() return host.view.resultRevealed and synced() end)
+            elseif route=="server" then
+                local prev=view.version
+                for _,c in ipairs(clients) do assert(rooms.play(c,"result-ready",view.resultVersion)) end
+                pump(function() return synced() and host.view.version>prev end)
             else act(host, "continue") end
         else error("Unexpected match phase " .. view.phase) end
     end
     error("No winner before the test limit for " .. mode)
 end
 
+if relayPort then
+    playThrough("party",2)
+    playThrough("party",3)
+    playThrough("party",4)
+    playThrough("fast",4)
+    return
+end
 playThrough("duel", 2)
 playThrough("party", 2)
 playThrough("party", 3)
@@ -530,11 +582,12 @@ local function verifyTurnClock()
     host.runtime = function(source)
         local fixed = source:gsub("nativeMatch = match;", [[
             match.order = [2, 1];
+            match.player(2).soulChoice = 'cursed1';
             match.chooseRules = () => ['ban'];
             match.randomCard = () => match.card('cool');
             match.beginRound();
             match.player(2).intox = 38;
-            match.player(2).hand = ['check', 'reset', 'cool', 'cool', 'cool', 'cool', 'cool'].map(id => match.card(id));
+            match.player(2).hand = ['check', 'reset', 'cool', 'cool', 'cool', 'cool', 'bell'].map(id => match.card(id));
             match.player(1).turn.need = 2;
             nativeMatch = match;
         ]], 1)
@@ -555,17 +608,27 @@ local function verifyTurnClock()
     rooms.step(host)
     assert(not rooms.turnRemaining(host) and not rooms.turnRemaining(guest))
     assert(rooms.cupsReady(guest, key))
-    pump(function() return rooms.turnRemaining(guest) == 60 end)
-    assert(rooms.turnRemaining(host) == 60)
+    pump(function() return rooms.turnRemaining(guest) == 80 end)
+    assert(rooms.turnRemaining(host) == 80)
     local original = guest.view
     now = now + 13
     assert(guest.socket:send(guest.hostPeer, "LANDED " .. key))
     rooms.step(host)
     rooms.step(guest)
-    assert(guest.view == original and rooms.turnRemaining(guest) == 47)
+    assert(guest.view == original and rooms.turnRemaining(guest) == 67)
+    assert(guest.view["local"].canSwap and not host.view["local"].canSwap)
+    local removed = guest.view["local"].cards[7].uid
+    assert(rooms.play(guest, "swap-card", removed))
+    pump(function() return not guest.view["local"].canSwap end)
+    local replacement = guest.view["local"].cards[7]
+    assert(replacement.uid ~= removed and replacement.id == "cool" and replacement.disabled:find("全桌禁用", 1, true))
+    assert(guest.view.shuffleId == key and rooms.turnRemaining(host) == 67 and rooms.turnRemaining(guest) == 67)
+    assert(rooms.play(guest, "swap-card", replacement.uid))
+    pump(function() return guest.matchError end)
+    assert(guest.matchError:find("不能免费换牌", 1, true))
     assert(rooms.play(guest, "play", guest.view["local"].cards[1].uid, 1))
     pump(function() return guest.view.cups[1].visible end)
-    assert(rooms.turnRemaining(host) == 47 and rooms.turnRemaining(guest) == 47)
+    assert(rooms.turnRemaining(host) == 67 and rooms.turnRemaining(guest) == 67)
     local uid = guest.view["local"].cards[2].uid
     assert(rooms.play(guest, "play", guest.view["local"].cards[1].uid))
     pump(function() return guest.view["local"].overflow end)
@@ -573,11 +636,14 @@ local function verifyTurnClock()
     assert(#cards == 9 and guest.view["local"].discardNeed == 2 and cards[2].uid == uid)
     assert(cards[1].id == "cool" and cards[1].disabled:find("全桌禁用", 1, true))
     assert(cards[7].id == "check" and cards[9].id == "check")
-    assert(rooms.turnRemaining(host) == 47 and rooms.turnRemaining(guest) == 47)
-    now = now + 46.99
+    assert(rooms.turnRemaining(host) == 67 and rooms.turnRemaining(guest) == 67)
+    now = 240
+    rooms.step(host)
+    assert(rooms.turnRemaining(host) == 20 and host.view.active == 2)
+    now = now + 19.99
     rooms.step(host)
     assert(rooms.turnRemaining(host) == 1 and host.view.active == 2)
-    now = 240
+    now = 260
     pump(function() return guest.view.active == 1 end)
     assert(host.view.players[2].selected == 1 and not rooms.turnRemaining(host))
     assert(#guest.view["local"].cards == 7 and not guest.view["local"].overflow)
@@ -587,12 +653,12 @@ local function verifyTurnClock()
     assert(guest.socket:send(guest.hostPeer, "LANDED " .. key))
     for _ = 1, 100 do rooms.step(host) end
     assert(not rooms.turnRemaining(host))
-    -- Crossing a floating-point boundary used to round 60.000... up to 61.
-    now = 240.004
+    -- Crossing a floating-point boundary used to round the initial time up by one second.
+    now = 260.004
     assert(rooms.cupsReady(host, host.view.shuffleId))
-    assert(rooms.turnRemaining(host) == 60)
-    pump(function() return rooms.turnRemaining(guest) == 60 end)
-    now = now + 60
+    assert(rooms.turnRemaining(host) == 80)
+    pump(function() return rooms.turnRemaining(guest) == 80 end)
+    now = now + 80
     assert(not rooms.play(host, "confirm-cups", 1))
     pump(function() return guest.view.phase == "result" end)
     assert(guest.view.performanceVersion and guest.view.resultVersion and not guest.view.resultRevealed)
@@ -601,7 +667,7 @@ local function verifyTurnClock()
     os.clock = realClock
     rooms.leave(guest)
     rooms.leave(host)
-    print("LAN countdown: landing, resends, cards, deadlines, forced cups and result barrier verified.")
+    print("LAN 80s countdown: landing, resends, cards, deadlines, forced cups and result barrier verified.")
 end
 
 verifyTurnClock()

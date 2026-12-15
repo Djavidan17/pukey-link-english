@@ -12,16 +12,16 @@ using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("1.0.11.0")]
-[assembly: AssemblyFileVersion("1.0.11.0")]
-[assembly: AssemblyInformationalVersion("1.0.11")]
+[assembly: AssemblyVersion(PhantomToast.Native.Program.Release + ".0")]
+[assembly: AssemblyFileVersion(PhantomToast.Native.Program.Release + ".0")]
+[assembly: AssemblyInformationalVersion(PhantomToast.Native.Program.Release)]
 
 namespace PhantomToast.Native
 {
     internal static class Program
     {
         private const string Project = "PUKEY_GODDESS_SHOT_TRICK";
-        private const string Release = "1.0.11";
+        internal const string Release = "1.2.1";
         private const string ExecutableName = Project + "-Win64-Shipping.exe";
         private const string Binary = Project + @"\Binaries\Win64";
         private const string Toc = Project + @"\Content\Paks\" + Project + "-Windows.utoc";
@@ -58,6 +58,11 @@ namespace PhantomToast.Native
         [STAThread]
         private static int Main(string[] args)
         {
+#if JIUGUI_DEVELOPMENT
+            if (Value(args, "--profile") == null && !args.Contains("--check-update"))
+                args = args.Concat(new[] { "--profile", Path.Combine(Package, ".sandbox", "dev-v20-" + Release) }).ToArray();
+#endif
+            if (UpdateLauncher.Run(args, Release, Home, Project)) return 0;
             var prepareOnly = args.Contains("--prepare-only");
             var profile = Path.GetFullPath(Value(args, "--profile") ?? Home);
             try
@@ -70,8 +75,8 @@ namespace PhantomToast.Native
                 var build = VerifyGame(game);
                 var cache = Prepare(game, profile, build);
                 File.WriteAllText(Path.Combine(profile, "GameRoot.txt"), game, new UTF8Encoding(false));
-                if (!prepareOnly) Launch(cache, profile, args, build);
                 File.Delete(Path.Combine(profile, "LauncherError.txt"));
+                if (!prepareOnly) Launch(cache, profile, args, build);
                 return 0;
             }
             catch (Exception error)
@@ -205,19 +210,7 @@ namespace PhantomToast.Native
                         entry.ExtractToFile(target, true);
                     }
                 var mods = Path.Combine(bin, @"ue4ss\Mods");
-                CopyTree(Path.Combine(Package, @"Mods\PhantomToastNative"),
-                         Path.Combine(mods, "PhantomToastNative"), false);
-                var bundledPortraits = Path.Combine(Package, @"Mods\PhantomToastNative\Scripts\portraits");
-                var profilePortraits = Path.Combine(profile, "Portraits");
-                if (Directory.Exists(bundledPortraits))
-                {
-                    Directory.CreateDirectory(profilePortraits);
-                    foreach (var file in Directory.EnumerateFiles(bundledPortraits, "*.png"))
-                    {
-                        var target = Path.Combine(profilePortraits, Path.GetFileName(file));
-                        if (!File.Exists(target)) File.Copy(file, target);
-                    }
-                }
+                InstallMod(Path.Combine(Package, @"Mods\PhantomToastNative"), Path.Combine(mods, "PhantomToastNative"));
                 var list = Path.Combine(mods, "mods.txt");
                 var defaults = File.Exists(list) ? File.ReadAllLines(list) : new string[0];
                 var disabled = defaults.Select(line => Regex.Replace(line, @"^([^;#][^:]*):\s*1(\s*;.*)?\s*$", "$1 : 0$2"));
@@ -227,7 +220,13 @@ namespace PhantomToast.Native
             return exe;
         }
 
-        private static void CopyTree(string from, string to, bool skipAddOns)
+        internal static void InstallMod(string source, string runtime)
+        {
+            // Ignore retired bundled art even when unpacked over an older version.
+            CopyTree(source, runtime, false, Path.Combine(source, @"Scripts\portraits"));
+        }
+
+        private static void CopyTree(string from, string to, bool skipAddOns, string excluded = null)
         {
             Directory.CreateDirectory(to);
             foreach (var file in Directory.EnumerateFiles(from))
@@ -239,11 +238,12 @@ namespace PhantomToast.Native
             }
             foreach (var folder in Directory.EnumerateDirectories(from))
             {
+                if (string.Equals(folder, excluded, StringComparison.OrdinalIgnoreCase)) continue;
                 var item = new DirectoryInfo(folder);
                 if ((item.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                 if (skipAddOns && new[] { "Saved", "ue4ss", "Mods" }
                     .Any(name => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) continue;
-                CopyTree(folder, Path.Combine(to, item.Name), skipAddOns);
+                CopyTree(folder, Path.Combine(to, item.Name), skipAddOns, excluded);
             }
         }
 
@@ -260,8 +260,8 @@ namespace PhantomToast.Native
                         throw new InvalidOperationException("这个联机运行目录已有游戏窗口。");
                 }
             }
-            if (Process.GetProcessesByName("steam").Length == 0)
-                throw new InvalidOperationException("请先打开 Steam，再使用专用联机启动器。");
+            // Server sessions do not need the Steam transport. The original game retains
+            // its startup and ownership checks. Verify Steam when entering a casual lobby.
             var saves = Path.Combine(profile, "ModUserData");
             Directory.CreateDirectory(saves);
             var settings = Path.Combine(profile, "Room.ini");
@@ -287,6 +287,8 @@ namespace PhantomToast.Native
                 UseShellExecute = false
             };
             launch.EnvironmentVariables["PHANTOM_NATIVE_PROFILE"] = profile;
+            var pipe = "PhantomToastUpdate-" + Guid.NewGuid().ToString("N");
+            launch.EnvironmentVariables["PHANTOM_NATIVE_UPDATE_PIPE"] = pipe;
             launch.EnvironmentVariables["PHANTOM_NATIVE_RELEASE"] = Release;
             launch.EnvironmentVariables["PHANTOM_NATIVE_MOD_LOG"] = report;
             launch.EnvironmentVariables["PHANTOM_NATIVE_SAVE_PATH"] = gameSave;
@@ -308,6 +310,8 @@ namespace PhantomToast.Native
             File.WriteAllText(Path.Combine(profile, "LastLaunch.txt"),
                 "PID=" + pid + Environment.NewLine + "Executable=" + exe + Environment.NewLine,
                 new UTF8Encoding(false));
+            UpdateLauncher.Listen(pid, pipe, Release, profile, Project,
+                !localTest && String.Equals(profile, Home, StringComparison.OrdinalIgnoreCase));
         }
 
         private static string ProcessImagePath(int id)

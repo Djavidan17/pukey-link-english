@@ -69,7 +69,10 @@ function steamRooms.create(api, clock)
     function socket:send(slot, payload)
         local peer = self.peers[slot]
         if not peer or not self.members[peer.id] then return nil, "Steam 玩家已断开" end
-        if not api.send(peer.id, self.prefix .. payload) then return nil, "Steam 点对点发送失败" end
+        -- Flush sparse turn actions and their results. Keep batching movement and heartbeats.
+        local flush = payload:sub(1, 4) == "ACT " or payload:sub(1, 6) == "MATCH " or
+            payload:sub(1, 11) == "RULE_ERROR "
+        if not api.send(peer.id, self.prefix .. payload, flush) then return nil, "Steam 点对点发送失败" end
         return true
     end
 

@@ -21,7 +21,7 @@ namespace PhantomToast.Native
     internal static class Program
     {
         private const string Project = "PUKEY_GODDESS_SHOT_TRICK";
-        internal const string Release = "1.2.2";
+        internal const string Release = "1.2.3";
         private const string ExecutableName = Project + "-Win64-Shipping.exe";
         private const string Binary = Project + @"\Binaries\Win64";
         private const string Toc = Project + @"\Content\Paks\" + Project + "-Windows.utoc";
@@ -41,6 +41,8 @@ namespace PhantomToast.Native
         }
 
         private static readonly GameBuild[] SupportedBuilds = {
+            new GameBuild("27430232", "9c657b7870bdf0cb08d55b69c1507cf6adcf12938b225bd1109d7616cc5aa082",
+                "6a4290fe24af158daa1630ae76bb4a34b855ae01df088b4e911c7aec40ba89e0", 0x793B368),
             new GameBuild("27229662", "498b3bd52c0a5b8131d474858ada084de1a419ed41862414fde3948dd8784297",
                 "ecc47f9fe5d81e2d5b95e552f92fb07d4d1ca243726c0d4091ec2b641f91cb25", 0x7936418),
             new GameBuild("27263398", "aae6cb98ba6a8cc109ca9708174995a997b34c9e2d7ad2c29d2068f2975ae1b7",

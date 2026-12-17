@@ -24,7 +24,7 @@
     "defaultWeight": 1,
     "groups": [
       { "weight": 1, "keys": ["charity", "hope", "faith", "prudence", "justice", "courage", "order"] },
-      { "weight": 0.5, "keys": ["cursed1", "cursed2", "cursed3"] },
+      { "weight": 0.25, "keys": ["cursed1", "cursed2", "cursed3"], "fastKeys": ["cursed1"] },
       { "weight": 3, "keys": ["blessed"] }
     ]
   },
@@ -63,8 +63,8 @@
   },
   "partyRulePool": ["double", "triple", "water", "spirit", "asta", "chaos", "sudden", "fog", "armageddon", "limit", "ban", "decree", "last", "hangover", "favor", "tax"],
   "cards": {
-    "check":  { "name": "查验", "symbol": "◉", "gate": [1, 13, 25, 37], "values": [0, 30, 60, 90], "target": "glass", "description": "私下查看一杯酒的类型和实际度数，高等级可能额外查验一杯。" },
-    "double": { "name": "双杯双饮", "symbol": "Ⅱ", "gate": [2, 14, 26, 38], "values": [0, 10, 25, 50], "target": "none", "description": "立即进入双杯选酒。高等级有机会将醉意增量减半。" },
+    "check":  { "name": "查验", "symbol": "◉", "gate": [1, 13, 25, 37], "values": [0, 20, 40, 60], "target": "glass", "description": "私下查看一杯酒的类型和实际度数，高等级可能额外查验一杯。" },
+    "double": { "name": "双杯双饮", "symbol": "Ⅱ", "gate": [2, 14, 26, 38], "values": [0, 10, 25, 50], "liverChance": [0, 10, 20, 30], "target": "none", "description": "多选一杯，立即选杯。本轮结算额外获得一张查验。" },
     "cool":   { "name": "冷静", "symbol": "❄", "gate": [2, 14, 26, 38], "values": [[8, 3], [8, 2], [8, 1], [10, 1]], "target": "none", "description": "降低当前醉酒值，同时降低上限。" },
     "bless":  { "name": "恶魔的祝福", "symbol": "✦", "gate": [10, 22, 34, 46], "values": [2, 3, 4, 5], "target": "glass", "description": "将指定余杯的度数乘以卡牌倍率。" },
     "bell":   { "name": "错乱之钟", "symbol": "♧", "gate": [10, 22, 34, 46], "values": [30, 40, 55, 70], "target": "none", "description": "分别判定尚未行动的其他玩家。每次命中多选一杯，可叠加，不禁牌。" },
@@ -73,7 +73,7 @@
     "liver": { "name": "恶魔之肝", "symbol": "♥", "target": "passive", "description": "持有时自动生效。每杯减醉，可叠加，两回合后消失。" },
     "badDrunk": { "name": "烂醉", "symbol": "☠", "target": "passive", "values": [1, 2, 3, 4], "description": "持有时自动生效。每杯增加醉酒值，两回合后消失。" },
     "heaven": { "name": "天堂地狱", "symbol": "◐", "gate": [2, 14, 26, 38], "values": [100, 50, 25, 10], "target": "glass", "description": "抛币将指定余杯变为水或地狱生命之水。" },
-    "kiss":   { "name": "呕吐之吻", "symbol": "♥", "gate": [-8, -6, -4, -2], "values": [2, 3, 4, 5], "target": "player", "description": "转移自己本轮的整份饮酒醉意。下次抽牌后只保留指定数量的查验。" },
+    "kiss":   { "name": "呕吐之吻", "symbol": "♥", "gate": [-6, -4, -2, -1], "values": [2, 3, 4, 5], "target": "player", "description": "按出牌顺序，把本轮饮酒变化连同先前收到的部分全部转给目标。每张吻只结算一次。" },
     "reset":  { "name": "重置一饮", "symbol": "⟳", "gate": [2, 14, 26, 38], "values": [0, 1, 2, 3], "target": "none", "description": "只将本牌换成一张随机可获得的酒诡。其他手牌不变。" }
   },
   "drinks": {
@@ -105,7 +105,7 @@
     "decree": { "name": "恶魔谕令", "description": "规则指定席位的酒会反向改变醉酒值。", "stages": [3, 4], "cost": 200 },
     "last": { "name": "终杯宣告", "description": "规则指定席位本轮只会因超醉而醉倒，否则退回上限下6点。", "stages": [3, 4], "cost": 300 },
     "hangover": { "name": "宿醉", "description": "每名有手牌的酒客随机一张手牌变为「烂醉 Lv.1」。持有时每杯醉酒值 +1，两回合后消失。", "stages": [4], "cost": 200 },
-    "favor": { "name": "梵的祝福", "description": "饮酒总度数未超过规则指定席位的对手，上限降低10。", "stages": [4], "cost": 300 },
+    "favor": { "name": "梵的祝福", "description": "实际喝过的其他玩家，若杯面总度数低于指定玩家，醉酒上限按两者差值降低，最多降低13点。同度或未喝不扣。", "stages": [4], "cost": 300 },
     "tax": {
       "name": "诡计税",
       "description": "原玩家每使用一张酒诡消耗100金币。",

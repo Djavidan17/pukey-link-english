@@ -265,6 +265,7 @@ local function attach(title)
     local entry = option("联机游戏")
     local importer = option("导入角色")
     local checkUpdate = option("检查更新")
+    local nickname = option("自定义昵称")
     local leave = option("离开房间", true)
     local detail = construct("/Script/UMG.TextBlock", owner)
     detail:SetFont(template.NavText.Font)
@@ -305,7 +306,7 @@ local function attach(title)
         titleLabel(release, 25, 0, 28, 22, { R = 1, G = 0.94, B = 0.91, A = 1 })
         titleLabel("联机模式制作者 碳十一", 18, 1, -28, -20, { R = 0.83, G = 0.8, B = 0.79, A = 0.85 })
     end
-    local menu = { importButton=importer, updateButton=checkUpdate, title = title, canvas = canvas, owner = owner, template = template, controller = controller, panel = panel,
+    local menu = { nicknameButton=nickname, importButton=importer, updateButton=checkUpdate, title = title, canvas = canvas, owner = owner, template = template, controller = controller, panel = panel,
         entry = entry, leave = leave, labels = labels, detail = detail }
     log(("Original WB_Title buttons attached below Delete Save (%.2f, %.2f, %.0f, %.0f)"):
         format(bounds.anchorX, bounds.anchorY, bounds.x, bounds.y))
@@ -374,7 +375,13 @@ local function startRoom(mode, gameMode, code, creation)
     if not room then
         room, message = rooms.create(netPath, log)
         if not room then failedRoom(mode, message); return end
+        local steamPersona=room.persona
+        room.persona=function()
+            if room.nickname and room.nickname~="" then return room.nickname end
+            if steamPersona then return steamPersona() end
+        end
     end
+    room.nickname=rooms.readNickname(root)
     roomFailure = nil
     local ok, reason = rooms.start(room, mode, config, gameMode, portraitChoice, code, creation)
     if ok then log("Native lobby " .. mode .. " · " .. config.transport .. " · " .. (room.gameMode or ""))
@@ -392,6 +399,8 @@ end
 local function disposeHall()
     if not current then return end
     closeCodeDialog(current)
+    hall.close(ctx,current.nickname)
+    current.nickname=nil
     hall.close(ctx,current.importer)
     current.importer=nil
     hall.close(ctx,current.ending)
@@ -511,7 +520,7 @@ local function updateTrickMovie(screen, presentation, view)
     if screen.movie and (skipped or originalScene.trickFinished(screen.movie, valid, now)) then
         local movie = screen.movie
         originalScene.stopTrick(movie, valid)
-        log((skipped and "Original trick animation skipped by all: " or
+        log((skipped and "Original trick animation skipped by vote: " or
             movie.played and "Original trick animation finished: " or "Original trick animation failed to open: ") .. movie.kind)
         screen.movie = nil
         screen.redraw = true
@@ -549,7 +558,7 @@ local function updateTrickMovie(screen, presentation, view)
         elseif cupEffect(cue) then return "effect" end
     end
     local cue = screen.movie and cues[screen.movie.sequence]
-    matchUI.movieVote(screen, cue, view.selfId, #view.players, function()
+    matchUI.movieVote(screen, cue, view, function()
         local ok, reason = rooms.play(room, "skip-trick", cue.sequence)
         if not ok then log("Could not send trick skip vote: " .. tostring(reason)) end
     end)
@@ -1147,7 +1156,7 @@ local function captureBack()
         return s.activity=="sip" or (s.menu and not s.departure)
     end
     return not nativeSession and current and not current.inMatch and
-        (current.codeDialog or current.createDialog or current.importer or current.lobby or current.ending)
+        (current.codeDialog or current.createDialog or current.nickname or current.importer or current.lobby or current.ending)
 end
 
 local function update()
@@ -1263,6 +1272,21 @@ local function update()
             startRoom(testRole == "host" and "host" or "join", testMode)
             nextTestConnection = tick + 100
         end
+    end
+    if not current.nickname and not current.lobby and not current.importer and not current.codeDialog
+        and clicked(current.nicknameButton) then
+        current.nickname=hall.nickname(ctx,current)
+        return
+    end
+    if current.nickname then
+        if hall.tickNickname(ctx,current.nickname) then
+            hall.close(ctx,current.nickname)
+            local returnButton=current.nicknameButton
+            current.nickname=nil
+            local lib=StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+            lib:SetInputMode_GameAndUIEx(current.controller,returnButton.button,0,false,true)
+        end
+        return
     end
     local check=current.updateButton
     if check and not current.lobby and not current.importer and not current.codeDialog then
@@ -1401,3 +1425,4 @@ if os.getenv("PHANTOM_NATIVE_SELFTEST") == "1" then
         if not ok then log("Self-test: " .. tostring(errorMessage)) end
     end)
 end
+

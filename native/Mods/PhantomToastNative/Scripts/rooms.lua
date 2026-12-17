@@ -135,6 +135,40 @@ local function receiveOffer(room, data)
     room.offer = { id = id, slots = sorted, allowed = allowed }
 end
 
+-- A local display preference. An empty file always means the live Steam persona.
+local function normalizedNickname(text)
+    return text:gsub("　", " "):match("^%s*(.-)%s*$")
+end
+
+local function nickname(text)
+    if type(text)~="string" or not utf8.len(text) or text:find("[%c<>]") then return nil end
+    text=normalizedNickname(text)
+    if utf8.len(text)<=16 then return text end
+end
+
+function rooms.readNickname(root)
+    local file=io.open(root.."\\Nickname.txt","rb")
+    if not file then return "" end
+    local value=file:read(65)
+    file:close()
+    return nickname(value) or ""
+end
+
+function rooms.saveNickname(root,text)
+    local value=nickname(text)
+    if text == nil then return nil,"昵称保存失败，请检查联机配置目录。" end
+    if value == nil and normalizedNickname(text) ~= "" then
+        return nil,"昵称最多 16 个字，不能包含换行或尖括号。"
+    end
+    value=value or ""
+    local file=io.open(root.."\\Nickname.txt","wb")
+    if file then
+        local ok=file:write(value)
+        if file:close() and ok then return value end
+    end
+    return nil,"昵称保存失败，请检查联机配置目录。"
+end
+
 function rooms.readConfig(root)
     local file = io.open(root .. "\\Room.ini", "r")
     if not file then return nil, "缺少 Room.ini" end
@@ -1009,3 +1043,4 @@ function rooms.step(room)
 end
 
 return rooms
+

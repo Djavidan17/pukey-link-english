@@ -682,6 +682,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
         score.size:SetWidthOverride(scoreDesignWidth)
         score.size:SetHeightOverride(scoreDesignHeight)
         score.size:SetContent(score.layout)
+        score.stain = boardPart(widget("/Script/UMG.Image", owner))
         score.visual = boardPart(score.size)
         score.soul = boardPart(widget("/Script/UMG.Image", owner))
         for key, size in pairs(scoreFonts) do
@@ -1442,18 +1443,30 @@ function matchUI.hideDuel(screen, keepHand)
     if screen.duelHand then screen.duelHand:SetVisibility(keepHand and 3 or 2) end
 end
 
-function matchUI.movieVote(screen, cue, player, total, vote)
+function matchUI.movieVote(screen, cue, view, vote)
     local button = screen.movieVote
     if not cue then hide(button); return end
+    local eligible, total = {}, 0
+    for _, seat in ipairs(view.players) do
+        if not seat.departed and seat.lives > 0 then
+            eligible[seat.id], total = true, total + 1
+        end
+    end
+    if not eligible[view.selfId] or cue.skipped then
+        button.lastLabel = nil
+        hide(button)
+        return
+    end
     if button.sequence ~= cue.sequence then
         hide(button)
         button.sequence, button.lastLabel = cue.sequence, nil
     end
-    local voted = false
+    local voted, count = false, 0
     for _, seat in ipairs(cue.votes or {}) do
-        if seat == player then voted = true; break end
+        if eligible[seat] then count = count + 1 end
+        if seat == view.selfId then voted = true end
     end
-    local label = ("%s  %d/%d"):format(voted and "已投跳过" or "跳过", #(cue.votes or {}), total)
+    local label = ("%s  %d/%d"):format(voted and "已投跳过" or "跳过", count, math.max(1, total - 1))
     if button.lastLabel ~= label then
         show(button, label, not voted and vote or nil)
         button.lastLabel = label
@@ -1627,6 +1640,7 @@ local function bindBoardArtwork(boardView, faces)
         part.x, part.y, part.w, part.h = nil, nil, nil, nil
     end
     for _, parts in ipairs(boardView.lanes) do
+        place(parts.stain, front)
         place(parts.visual, front)
         place(parts.soul, front)
     end
@@ -1675,6 +1689,9 @@ function matchUI.paintBoard(screen, frame, view, reading)
         if area then
             paintBoardPart(soul, area.x, area.y, area.width, area.height)
         else soul.widget:SetVisibility(2) end
+        local stain = parts.stain
+        local marked = lane and reading.eliminated[lane.player.id]
+        if not marked then stain.widget:SetVisibility(2) end
         if not lane then
             parts.visual.widget:SetVisibility(2)
         else
@@ -1703,7 +1720,15 @@ function matchUI.paintBoard(screen, frame, view, reading)
             local visual = parts.visual
             local x = stablePixel(area.x + (area.width - width) / 2, visual.x)
             local y = stablePixel(area.y + (area.height - height) / 2, visual.y)
+            -- Draw behind the nickname and numbers, on the same face as this player's meter.
             paintBoardPart(visual, x, y, width, height)
+            if marked then
+                if not screen.valid(stain.texture) then
+                    stain.texture = statusIcons.texture(screen, "blood")
+                    if stain.texture then stain.content:SetBrushFromTexture(stain.texture, true) end
+                end
+                if stain.texture then paintBoardPart(stain, x, y, width, height) end
+            end
         end
     end
     local hoveredSoul = hoveredBoardSoul(screen)
@@ -1895,14 +1920,15 @@ local function alignName(screen, column, player)
             y = math.max(y, rail.limited.y + rail.limited.height + 6)
         end
     end
+    local width = visible and column.playedWidth
+    -- Reserve space on the right of the name, including at the edge of the viewport.
+    if width then x = math.min(x, 1900 - width - 121) end
     if x ~= column.nameX or y ~= column.nameY then
         column.nameX, column.nameY = x, y
         move(column.nameSlot, x - 172, y, 344, 42)
     end
-    local width = visible and column.playedWidth
     if width then
-        local start = column.position == "right" and x - 105 - width or x + 105
-        move(column.playedSlot, math.max(20, math.min(1900 - width, start + 16)),
+        move(column.playedSlot, x + 121,
             math.max(12, y - 22), width, playedCard.height + playedCard.spreadY)
     end
 end
@@ -1915,7 +1941,6 @@ local function renderPlayedCards(screen, column, cards)
     local across = math.min(22 * 0.9, playedCard.spreadX / math.max(1, count - 1))
     local down = math.min(9 * 0.9, playedCard.spreadY / math.max(1, count - 1))
     local width = playedCard.width + (count - 1) * across
-    local reverse = column.position == "right"
     column.playedWidth = width
     for index, card in ipairs(cards) do
         local entry = column.playedCards[index]
@@ -1928,7 +1953,7 @@ local function renderPlayedCards(screen, column, cards)
                 hitSlot = put(column.played, hit, 0, 0, 1, 1, index * 2 + 1) }
             column.playedCards[index] = entry
         end
-        local offset = (reverse and count - index or index - 1) * across
+        local offset = (index - 1) * across
         local y = (index - 1) * down
         move(entry.artSlot, offset, y, playedCard.width, playedCard.height)
         move(entry.hitSlot, offset, y, playedCard.width, playedCard.height)
@@ -3007,6 +3032,15 @@ function matchUI.refresh(screen, view, act, leave, message)
     if message and screen.dice.roll then screen.dice.roll, screen.dice.displayPoint = nil, nil end
     local canAct = view.phase == "act" and view.active == view.selfId and not screen.dice.roll
     local personal = view["local"]
+    local spectating = false
+    for _, seat in ipairs(view.players) do
+        if seat.id == view.selfId and seat.lives == 0 then spectating = true; break end
+    end
+    if spectating then
+        canAct = false
+        screen.targetCard, screen.swapUid, screen.swapping = nil, nil, nil
+        screen.cardInfo.panel:SetVisibility(2)
+    end
     local inspecting = screen.statusView
     local discarding = canAct and personal.overflow
     local accepted = view.kind == "penalty" or #view.rules == 0 or screen.ruleReveal.acceptedRound == view.round
@@ -3059,7 +3093,7 @@ function matchUI.refresh(screen, view, act, leave, message)
     setText(screen.state, (ruleRevealing or inspecting or discarding or view.phase == "dice" or view.phase == "souls" or
         view.phase == "direction" or screen.dice.roll)
         and "" or state)
-    setText(screen.hand, view.phase == "act" and not screen.cupConfirmation and #personal.cards > 0 and
+    setText(screen.hand, view.phase == "act" and not spectating and not screen.cupConfirmation and #personal.cards > 0 and
         (not screen.originalScene and not discarding and "你的酒诡" or "") or "")
     local hint = picking and "" or card and ("指定目标　" .. card.name) or (not screen.originalScene and view.log[#view.log] or "")
     screen.noticeText = message or (screen.dice.roll and "" or hint)
@@ -3099,7 +3133,7 @@ function matchUI.refresh(screen, view, act, leave, message)
             local ready = canChoose and need > 0 and count == need
             showDuel(screen, ready, function() act("confirm-cups", cupMask) end)
         end
-        local visibleCards = screen.cupConfirmation and 0 or
+        local visibleCards = (spectating or screen.cupConfirmation) and 0 or
             (discarding and math.min(7, #personal.cards - pageOffset) or #personal.cards)
         for index = 1, math.min(visibleCards, #screen.cards) do
             local item = personal.cards[index + pageOffset]
@@ -3435,3 +3469,4 @@ function matchUI.tick(screen)
 end
 
 return matchUI
+

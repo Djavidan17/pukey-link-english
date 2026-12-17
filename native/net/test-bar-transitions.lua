@@ -25,7 +25,7 @@ local function exercise(role,exit,destination)
     map(false)
     local function title()
         local w=object{IsVisible=yes,IsInViewport=yes,GetParent=function() return controller end}
-        menu={title=w,controller=controller,entry={button=w},importButton={button={IsPressed=function() return false end}},panel=w}
+        menu={title=w,controller=controller,entry={button=w},nicknameButton={button={IsPressed=function() return false end}},importButton={button={IsPressed=function() return false end}},panel=w}
         return menu
     end
     local room={mode=role,seat=role=="host" and 1 or 2,config={scene="original",transport="lan"}}

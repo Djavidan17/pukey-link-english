@@ -4,9 +4,9 @@
 
 ## 安装
 
-[下载 PhantomToast-Native-1.2.1.zip](https://github.com/carbondioxidec3d2/pukey-link/releases/download/v1.2.1/PhantomToast-Native-1.2.1.zip) 或使用[夸克网盘](https://pan.quark.cn/s/98ebfd21b834)，完整解压到新文件夹后启动 `together.exe`。**协议 20，请同桌玩家一起更新。** 需要安装并登录 Steam，支持原版 Build 27229662 和 27263398。进入主菜单后选择「联机游戏」。
+[下载 PhantomToast-Native-1.2.2.zip](https://github.com/carbondioxidec3d2/pukey-link/releases/download/v1.2.2/PhantomToast-Native-1.2.2.zip)，完整解压到新文件夹后启动 `together.exe`。**协议 20，请同桌玩家一起更新。** 需要安装并登录 Steam，支持原版 Build 27229662 和 27263398。进入主菜单后选择「联机游戏」。
 
-从 v1.0.11 升级需手动下载。以后可以在主界面右上角点击「检查更新」。早期 v1.2.1 预览版与正式版版本号相同，请手动换用每回合 80 秒的正式版。手动安装只需 ZIP。
+从 v1.0.11 升级需手动下载。以后可以在主界面右上角点击「检查更新」。本版新增自定义昵称、淘汰血迹和新版更新窗口。手动安装只需 ZIP。
 
 - [使用方法](native/使用方法.md)
 - [联机玩法规则](native/联机玩法规则.md)

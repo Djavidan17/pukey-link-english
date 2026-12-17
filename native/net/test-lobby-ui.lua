@@ -162,13 +162,37 @@ press(lobby.server);step();step();assert(list.pool=="A")
 local a,b=p.accept.widget,p.back.widget
 fit(a); fit(b)
 assert(a.y==b.y and a.w==b.w and a.w<300 and a.x+a.w<b.x and b.x+b.w==1746)
-local digits,focus
-local net={roomNameDigits=function(on) local r=digits; digits=nil; focus=on; return r end}
-local function input(time,text,num)
+local chars,focus,composing
+local net={roomNameText=function(on) local r=chars; chars=nil; focus=on; return r,composing end}
+local function input(time,text,keys)
     if text then p.input.value=text end
-    digits=num
+    chars=keys
     ui.nameInput(p,false,net,time)
 end
+input(.01,"")
+input(.02,nil,"梵と酒館ABC한글繁體42")
+input(.10)
+assert(p.input.value=="梵と酒館ABC한글繁體42")
+input(.12,nil,"\b\b🍷")
+input(.20)
+assert(p.input.value=="梵と酒館ABC한글繁體🍷")
+input(.21,nil,"\b")
+input(.30)
+assert(p.input.value=="梵と酒館ABC한글繁體")
+composing=true
+input(.31,"")
+input(.32,nil,"日本語")
+input(.44)
+assert(p.input.value=="")
+composing=false
+input(.45,"日本語")
+input(.56)
+assert(p.input.value=="日本語")
+input(.58,nil,("酒"):rep(19))
+input(.68)
+assert(p.input.value=="日本語"..("酒"):rep(17))
+press(p.accept)
+assert(ui.tickCreate(ctx,p,list)=="host" and p.name==p.input.value)
 input(1,"酒馆")
 input(1.03,nil,"01")
 input(1.11)
@@ -187,13 +211,13 @@ assert(not focus)
 -- Digits immediately followed by a click. Slate may keep or drop keyboard focus.
 ctx.nameInput=function(target,off,commit) ui.nameInput(target,off,net,2.02,commit) end
 input(2,"酒馆")
-digits="29"
+chars="29"
 p.input.focus=false
 press(p.accept)
 assert(ui.tickCreate(ctx,p,list)=="host" and p.name=="酒馆29" and not focus)
 p.input.focus=true
 input(2,"房间")
-digits="7"
+chars="7"
 press(p.accept)
 assert(ui.tickCreate(ctx,p,list)=="host" and p.name=="房间7" and focus)
 input(2.2,"房间7","8")
@@ -393,4 +417,4 @@ press(pause.begin); assert(not stepRoom() and not r.public)
 press(pause.exit); assert(stepRoom()=="leave")
 s.activity="story"
 ui.tickRoom(ctx,{},s,r,list,1) -- story owns the UI, never access old controls
-print("Lobby, digits, ending, two dialogue actions, native Esc menu, 48 unlocked card ranks, host permissions and left portrait picker passed. Art references: "..artCount)
+print("Lobby, multilingual input, ending, two dialogue actions, native Esc menu, 48 unlocked card ranks, host permissions and left portrait picker passed. Art references: "..artCount)

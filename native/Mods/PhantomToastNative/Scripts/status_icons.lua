@@ -84,7 +84,7 @@ function icons.list(view, player, target)
     if #list > 0 then return list end
 end
 
-local function load(screen, key)
+function icons.texture(screen, key)
     screen.statusTextures = screen.statusTextures or {}
     local entry = screen.statusTextures[key] or {}
     if screen.valid(entry.texture) then return entry.texture end
@@ -136,7 +136,7 @@ function icons.draw(screen, marker, list, height, maxWidth)
             marker.retry = true
             return
         end
-        local texture = load(screen, id)
+        local texture = icons.texture(screen, id)
         if texture then
             part.art:SetBrushFromTexture(texture, false)
             part.slot:SetPosition({X=x, Y=(height-144*scale)/2})

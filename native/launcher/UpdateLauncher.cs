@@ -96,10 +96,150 @@ namespace PhantomToast.Native
                 WorkingDirectory = Path.GetDirectoryName(exe), UseShellExecute = false
             })) return child != null;
         }
+        private sealed class TavernDialog : Form
+        {
+            internal static readonly Color Mint = Color.FromArgb(31, 241, 193);
+            internal static readonly Color Ivory = Color.FromArgb(247, 239, 232);
+
+            internal TavernDialog()
+            {
+                DoubleBuffered = true;
+                FormBorderStyle = FormBorderStyle.None;
+                StartPosition = FormStartPosition.CenterScreen;
+                BackColor = Color.FromArgb(29, 24, 31);
+                ForeColor = Ivory;
+                Text = Title;
+                AutoScaleMode = AutoScaleMode.Dpi;
+                AutoScaleDimensions = new SizeF(96, 96);
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                base.WndProc(ref m);
+                // Allow dragging on the exposed frame.
+                if (m.Msg == 0x84 && m.Result == (IntPtr)1) m.Result = (IntPtr)2;
+            }
+
+            internal static Point[] Edge(int w, int h, int inset)
+            {
+                var rng = new Random(121);
+                var points = new System.Collections.Generic.List<Point>();
+                for (int x = inset+6; x < w-inset-6; x+=5)
+                    points.Add(new Point(x, inset+rng.Next(2)));
+                points.Add(new Point(w-inset-6,inset));
+                points.Add(new Point(w-inset-1,inset+6));
+                points.Add(new Point(w-inset-1,h-inset-7));
+                for (int x = w-inset-6; x >= inset+6; x-=4)
+                    points.Add(new Point(x,h-inset-1-rng.Next(3)));
+                points.Add(new Point(inset,h-inset-6));
+                points.Add(new Point(inset,inset+6));
+                return points.ToArray();
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                base.OnPaint(e);
+                int w = ClientSize.Width, h = ClientSize.Height;
+                var g = e.Graphics;
+                using (var wash = new System.Drawing.Drawing2D.LinearGradientBrush(ClientRectangle,
+                    Color.FromArgb(43,36,44), Color.FromArgb(22,19,25), 86f))
+                    g.FillRectangle(wash, ClientRectangle);
+                using (var grain = new SolidBrush(Color.FromArgb(9, 255, 236, 210)))
+                {
+                    var rng = new Random(7);
+                    for (int i=0; i<w*h/35; i++) g.FillRectangle(grain,rng.Next(w),rng.Next(h),rng.Next(1,5),1);
+                }
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using (var edge = new Pen(Color.FromArgb(117,105,113),1.5f))
+                {
+                    g.DrawPolygon(edge,Edge(w,h,3));
+                    foreach (Control c in Controls)
+                        if (c is TextBox && c.Visible) g.DrawRectangle(edge,c.Left-11,c.Top-9,c.Width+21,c.Height+17);
+                }
+            }
+        }
+
+        private sealed class PaperButton : Button
+        {
+            private bool hover, down;
+            internal PaperButton(string text)
+            {
+                Text = text;
+                FlatStyle = FlatStyle.Flat;
+                BackColor = Color.Transparent;
+                ForeColor = Color.FromArgb(43,30,44);
+                DoubleBuffered = true;
+            }
+            protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover=true; Invalidate(); }
+            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover=down=false; Invalidate(); }
+            protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); down=true; Invalidate(); }
+            protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); down=false; Invalidate(); }
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g=e.Graphics;
+                g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.TranslateTransform(0,down ? 4 : 0);
+                var face=TavernDialog.Edge(Width,Height-4,1);
+                if (!down)
+                {
+                    g.TranslateTransform(0,4);
+                    g.FillPolygon(Brushes.DimGray,face);
+                    g.TranslateTransform(0,-4);
+                }
+                using (var paper=new System.Drawing.Drawing2D.LinearGradientBrush(ClientRectangle,
+                    !Enabled ? Color.Gray : hover || Focused ? Color.FromArgb(202,255,236) : Color.FromArgb(231,226,225),
+                    !Enabled ? Color.DimGray : hover || Focused ? Color.FromArgb(130,220,198) : Color.FromArgb(161,155,162),90f))
+                    g.FillPolygon(paper,face);
+                var rect=new Rectangle(0,down ? 4 : 0,Width,Height-4);
+                TextRenderer.DrawText(g,Text,Font,rect,Enabled ? ForeColor : Color.FromArgb(45,40,46),
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+                if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(rect,-7,-6));
+            }
+        }
+
+        private sealed class UpdateLine : Control
+        {
+            private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval=32 };
+            private int value;
+            internal int Value { set { this.value=Math.Max(0,Math.Min(100,value)); Invalidate(); } }
+            internal bool Busy { set { timer.Enabled=value; Invalidate(); } }
+            internal UpdateLine()
+            {
+                DoubleBuffered=true;
+                BackColor=Color.FromArgb(71,62,73);
+                timer.Tick += (s,e) => Invalidate();
+            }
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                int w=timer.Enabled ? Width/4 : Width*value/100;
+                int x=timer.Enabled ? (int)((Width-w)*(1+Math.Sin(Environment.TickCount/310.0))/2) : 0;
+                using (var brush=new SolidBrush(TavernDialog.Mint)) e.Graphics.FillRectangle(brush,x,0,w,Height);
+            }
+            protected override void Dispose(bool disposing) { if (disposing) timer.Dispose(); base.Dispose(disposing); }
+        }
+
+        private static Label Caption(string text, Font font, int y, int height, Color color)
+        {
+            return new Label { Text=text, Font=font, ForeColor=color, BackColor=Color.Transparent,
+                Left=24, Top=y, Width=552, Height=height, TextAlign=ContentAlignment.MiddleCenter, UseMnemonic=false };
+        }
+
         private static void Alert(string text)
         {
-            MessageBox.Show(text, Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            using (var font=new Font("Microsoft YaHei UI",11))
+            using (var heading=new Font(font.FontFamily,17,FontStyle.Bold))
+            using (var dialog=new TavernDialog())
+            {
+                dialog.Font=font;
+                dialog.ClientSize=new Size(600,236);
+                var ok=new PaperButton("确定") { Bounds=new Rectangle(216,158,168,46), DialogResult=DialogResult.OK };
+                dialog.Controls.AddRange(new Control[]{Caption("版本更新",heading,24,44,TavernDialog.Mint),
+                    Caption(text,font,73,72,TavernDialog.Ivory),ok});
+                dialog.AcceptButton=dialog.CancelButton=ok;
+                dialog.ShowDialog();
+            }
         }
+
         private static string Failure(Exception e)
         {
             if (e is WebException) return "暂时无法从 GitHub 完成下载，请稍后重试。";
@@ -225,36 +365,51 @@ namespace PhantomToast.Native
 
         private static void Show(string version, string home, string project, bool install)
         {
-            using (var dialog = new Form())
+            using (var dialog = new TavernDialog())
             using (var normal = new Font("Microsoft YaHei UI", 10))
-            using (var heading = new Font(normal.FontFamily, 16, FontStyle.Bold))
+            using (var heading = new Font(normal.FontFamily, 17, FontStyle.Bold))
             using (var waitForGame = new System.Windows.Forms.Timer { Interval = 600 })
             {
-                var ivory = Color.FromArgb(251, 243, 229);
-                var gold = Color.FromArgb(241, 191, 119);
-                var wine = Color.FromArgb(46, 25, 36);
                 dialog.Font = normal;
-                dialog.Text = Title;
-                dialog.ClientSize = new Size(550, 412);
-                dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
-                dialog.MaximizeBox = false;
-                dialog.StartPosition = FormStartPosition.CenterScreen;
-                dialog.BackColor = wine;
-                dialog.ForeColor = ivory;
-                var label = new Label { Font = heading, ForeColor = gold, Left = 23, Top = 19, Width = 508, Height = 40 };
-                var info = new Label { Left = 27, Top = 63, Width = 500, Height = 28 };
-                var notes = new TextBox { Left = 28, Top = 100, Width = 494, Height = 145, ReadOnly = true,
-                    Multiline = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.FromArgb(61, 37, 50),
-                    ForeColor = ivory, BorderStyle = BorderStyle.None };
-                var status = new Label { Left = 26, Top = 262, Width = 500, Height = 48 };
-                var bar = new ProgressBar { Left = 28, Top = 318, Width = 494, Height = 6 };
-                var later = new Button { Text = "取消", Left = 230, Top = 346, Width = 126, Height = 40,
-                    FlatStyle = FlatStyle.Flat, ForeColor = ivory };
-                var update = new Button { Left = 372, Top = 346, Width = 150, Height = 40,
-                    FlatStyle = FlatStyle.Flat, BackColor = gold, ForeColor = wine };
-                var link = new LinkLabel { Left = 26, Top = 355, Width = 195, Height = 32,
-                    LinkColor = gold, ActiveLinkColor = ivory, VisitedLinkColor = gold, Visible = false };
+                dialog.ClientSize = new Size(600, 442);
+                var label = Caption("",heading,20,46,TavernDialog.Mint);
+                var info = Caption("",normal,67,30,TavernDialog.Ivory);
+                var notes = new TextBox { Left=46, Top=121, Width=508, Height=149, ReadOnly=true,
+                    Multiline=true, ScrollBars=ScrollBars.Vertical, BackColor=Color.FromArgb(26,22,28),
+                    ForeColor=TavernDialog.Ivory, BorderStyle=BorderStyle.None };
+                var status = Caption("",normal,288,48,TavernDialog.Ivory);
+                var bar = new UpdateLine { Bounds=new Rectangle(36,344,528,4) };
+                var later = new PaperButton("取消") { Bounds=new Rectangle(216,368,168,46) };
+                var update = new PaperButton("") { Bounds=new Rectangle(122,368,168,46), Visible=false };
+                var link = new LinkLabel { Bounds=new Rectangle(35,327,530,32), TextAlign=ContentAlignment.MiddleCenter,
+                    BackColor=Color.Transparent, LinkColor=TavernDialog.Mint, ActiveLinkColor=TavernDialog.Ivory,
+                    VisitedLinkColor=TavernDialog.Mint, Visible=false };
+                update.VisibleChanged += (s,e) => later.Left = update.Visible ?
+                    dialog.ClientSize.Width-update.Right : (dialog.ClientSize.Width-later.Width)/2;
+
                 dialog.Controls.AddRange(new Control[] {label, info, notes, status, bar, link, later, update});
+                int previousOffset = 0;
+                var brief = Caption("",normal,105,60,TavernDialog.Ivory);
+                dialog.Controls.Add(brief);
+                EventHandler fitNotes = (sender,e) => {
+                    bool compact = label.Text == "正在检查更新" || label.Text == "暂无新版本";
+                    // Use the scaled button height as the layout unit, including at high DPI.
+                    int offset = compact ? (int)Math.Round(later.Height * 116.0 / 46) : 0;
+                    int delta = previousOffset;
+                    previousOffset = offset;
+                    dialog.SuspendLayout();
+                    notes.Visible = !compact;
+                    brief.Text = compact ? notes.Text : "";
+                    brief.Visible = compact;
+                    foreach (Control control in new Control[]{status,bar,later,update,link})
+                        control.Top += delta - offset;
+                    dialog.Height += delta - offset;
+                    dialog.Top -= (delta - offset) / 2;
+                    dialog.ResumeLayout();
+                    dialog.Invalidate();
+                };
+                notes.TextChanged += fitNotes;
+                label.TextChanged += fitNotes;
                 dialog.CancelButton = later;
                 string cache = install ? Root : Path.Combine(home, "UpdateCheck");
                 string url = null;
@@ -287,7 +442,7 @@ namespace PhantomToast.Native
                     update.Visible = link.Visible = false;
                     later.Text = "取消";
                     bar.Visible = true;
-                    bar.Style = ProgressBarStyle.Marquee;
+                    bar.Busy = true;
                     label.Text = downloading ? "正在更新到 v" + offer.Version : "正在检查更新";
                     info.Text = "当前版本 v" + version + "    ·    GitHub 正式版";
                     status.Text = downloading ? "正在下载发布签名…" : "正在读取最新正式版…";
@@ -341,7 +496,7 @@ namespace PhantomToast.Native
                                 last = percent;
                                 dialog.BeginInvoke(new Action(() => {
                                     if (pending != cancel || closing) return;
-                                    bar.Style = ProgressBarStyle.Continuous;
+                                    bar.Busy = false;
                                     bar.Value = percent;
                                     status.Text = percent == 100 ? "正在验证签名和安装文件…" : "正在下载安装包　" + percent + "%";
                                 }));
@@ -377,7 +532,7 @@ namespace PhantomToast.Native
                     {
                         pending = null;
                         cancel.Dispose();
-                        bar.Visible = false;
+                        bar.Busy = bar.Visible = false;
                         later.Text = "关闭";
                         if (done || closing) dialog.Close();
                     }
@@ -394,3 +549,7 @@ namespace PhantomToast.Native
         }
     }
 }
+
+
+
+

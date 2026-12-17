@@ -3,6 +3,8 @@
 #include <ws2tcpip.h>
 #include <commctrl.h>
 #include <windowsx.h>
+#include <imm.h>
+#pragma comment(lib, "imm32.lib")
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -258,34 +260,52 @@ static ULONGLONG last_click_at;
 static int room_code_input;
 static WPARAM room_code_shortcut;
 static int room_name_focus, composing;
-static char name_digits[20];
-static unsigned name_count;
+// Only committed text for the focused in-game editor, never IME pre-edit keys.
+static WCHAR name_text[96];
+static unsigned name_count, ime_echo;
+static void name_char(WCHAR c) {
+    if (name_count < ARRAYSIZE(name_text) && (c == L'\b' || (c >= L' ' && c != 127)))
+        name_text[name_count++] = c;
+}
 
-// Only the focused create-room field needs this: the game's number shortcuts
-// consume key-down. Leave translated characters to Slate for caret/selection and IME.
-static int room_digit(WPARAM key) {
-    if (key >= '0' && key <= '9') return (int)key;
-    if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9) return '0' + (int)(key - VK_NUMPAD0);
-    return 0;
+static void name_commit(HWND window) {
+    HIMC context = ImmGetContext(window);
+    if (!context) return;
+    WCHAR result[96];
+    LONG bytes = ImmGetCompositionStringW(context, GCS_RESULTSTR, NULL, 0);
+    if (bytes > 0 && bytes <= (LONG)sizeof result &&
+        ImmGetCompositionStringW(context, GCS_RESULTSTR, result, sizeof result) == bytes) {
+        for (LONG i = 0; i < bytes / (LONG)sizeof(WCHAR); ++i) name_char(result[i]);
+        ime_echo = bytes / sizeof(WCHAR);
+    }
+    ImmReleaseContext(window, context);
+}
+
+// The original menu uses WASD and other printable keys for navigation.
+// Keep these key events out of the menu while Windows sends translated
+// WM_CHAR/IME text to Slate. Keep editor shortcuts and navigation intact.
+static int name_key(WPARAM key) {
+    return room_name_focus && !composing && !(GetKeyState(VK_CONTROL) & 0x8000) &&
+        !(GetKeyState(VK_MENU) & 0x8000) && (key == VK_SPACE ||
+        (key >= '0' && key <= '9') || (key >= 'A' && key <= 'Z') ||
+        (key >= VK_NUMPAD0 && key <= VK_NUMPAD9));
 }
 
 static LRESULT CALLBACK single_click_window(HWND window, UINT message, WPARAM wparam, LPARAM lparam,
                                             UINT_PTR id, DWORD_PTR data) {
     (void)data;
     switch (message) {
-    case WM_IME_STARTCOMPOSITION: composing = 1; break;
-    case WM_IME_ENDCOMPOSITION: composing = 0; break;
+    case WM_IME_STARTCOMPOSITION: composing = 1; ime_echo = 0; break;
+    case WM_IME_COMPOSITION:
+        if (room_name_focus && (lparam & GCS_RESULTSTR)) name_commit(window);
+        break;
+    case WM_IME_ENDCOMPOSITION: composing = ime_echo = 0; break;
     case WM_KEYDOWN:
         if (wparam == VK_ESCAPE && !composing && (capture_clicks || capture_back || escape_down)) {
             if (!(lparam & (1L << 30))) queued_escape = escape_down = 1;
             return 0;
         }
-        if (room_name_focus && !composing && room_digit(wparam) &&
-            !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000) &&
-            !(GetKeyState(VK_SHIFT) & 0x8000)) {
-            if (name_count < sizeof name_digits) name_digits[name_count++] = (char)room_digit(wparam);
-            return 0;
-        }
+        if (name_key(wparam)) return 0;
         if (room_code_input && (wparam == 'C' || wparam == 'V') &&
             (GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000)) {
             if (!(lparam & (1L << 30))) room_code_shortcut = wparam;
@@ -293,6 +313,7 @@ static LRESULT CALLBACK single_click_window(HWND window, UINT message, WPARAM wp
         }
         break;
     case WM_KEYUP:
+        if (name_key(wparam)) return 0;
         if (wparam == VK_ESCAPE && escape_down) {
             escape_down = 0;
             return 0;
@@ -301,6 +322,10 @@ static LRESULT CALLBACK single_click_window(HWND window, UINT message, WPARAM wp
     case WM_CHAR:
         if (escape_down && wparam == VK_ESCAPE) return 0;
         if (room_code_input && (wparam == 0x03 || wparam == 0x16)) return 0;
+        if (room_name_focus) {
+            if (ime_echo) --ime_echo;
+            else if (!composing) name_char((WCHAR)wparam);
+        }
         break;
     case WM_LBUTTONDBLCLK:
         if (!capture_clicks) break;
@@ -343,13 +368,13 @@ static LRESULT CALLBACK single_click_window(HWND window, UINT message, WPARAM wp
     case WM_KILLFOCUS:
     case WM_CANCELMODE:
         escape_down = 0;
-        room_name_focus = composing = name_count = 0;
+        room_name_focus = composing = name_count = ime_echo = 0;
         captured_press = queued_click = queued_escape = 0;
         room_code_shortcut = 0;
         break;
     case WM_NCDESTROY:
         capture_back = escape_down = 0;
-        room_name_focus = composing = name_count = 0;
+        room_name_focus = composing = name_count = ime_echo = 0;
         RemoveWindowSubclass(window, single_click_window, id);
         guarded_window = NULL;
         suppress_release = 0;
@@ -423,13 +448,21 @@ static int poll_game_click(lua_State *L) {
     return 4;
 }
 
-static int room_name_digits(lua_State *L) {
+static int room_name_text(lua_State *L) {
     int enable = guarded_window && lua_toboolean(L, 1) && GetForegroundWindow() == guarded_window;
-    if (enable && room_name_focus && name_count) lua_pushlstring(L, name_digits, name_count);
-    else lua_pushnil(L);
+    WCHAR tail = 0;
+    if (enable && room_name_focus && name_count && IS_HIGH_SURROGATE(name_text[name_count - 1]))
+        tail = name_text[--name_count];
+    char text[sizeof name_text * 2];
+    int n = enable && room_name_focus && name_count ? WideCharToMultiByte(
+        CP_UTF8, WC_ERR_INVALID_CHARS, name_text, (int)name_count, text, sizeof text, NULL, NULL) : 0;
+    if (n > 0) lua_pushlstring(L, text, n); else lua_pushnil(L);
     room_name_focus = enable;
+    if (!enable) ime_echo = 0;
     name_count = 0;
-    return 1;
+    if (tail) name_char(tail);
+    lua_pushboolean(L, enable && composing);
+    return 2;
 }
 
 static int capture_room_code(lua_State *L) {
@@ -525,8 +558,8 @@ __declspec(dllexport) int luaopen_phantomnet(lua_State *L) {
     lua_setfield(L, -2, "pollEscape");
     lua_pushcfunction(L, capture_back_key);
     lua_setfield(L, -2, "captureBack");
-    lua_pushcfunction(L, room_name_digits);
-    lua_setfield(L, -2, "roomNameDigits");
+    lua_pushcfunction(L, room_name_text);
+    lua_setfield(L, -2, "roomNameText");
     lua_pushcfunction(L, capture_room_code);
     lua_setfield(L, -2, "captureRoomCode");
     lua_pushcfunction(L, poll_room_code);

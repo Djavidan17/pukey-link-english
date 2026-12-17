@@ -21,7 +21,7 @@ $modules=@(
     'private_relay','rooms','seat_layout','status_icons','steam_rooms','tavern','trick_catalog','world_light',
     'world_meter','world_portraits','world_table'
 )
-$assets=@('asta','bell','decree','favor1','hammer','last')
+$assets=@('asta','bell','blood','decree','favor1','hammer','last')
 $files=@(
     'UE4SS_v4.0.0.zip','使用方法.md','联机玩法规则.md','联机梵诡与酒诡效果对照.html',
     'Licenses/UE4SS-LICENSE','Licenses/QuickJS-LICENSE','Licenses/Lua-License-and-Readme.html',

@@ -35,7 +35,7 @@ function meter.interval(gain)
 end
 
 function meter.new()
-    return { values = {}, caps = {}, serial = 0 }
+    return { values = {}, caps = {}, eliminated = {}, serial = 0 }
 end
 
 local function resetFromView(state, view)
@@ -48,6 +48,14 @@ function meter.sync(state, view)
     local last = view.last
     local settling = last and last.round == view.round and last.kind == view.kind and
         (view.phase == "result" or view.phase == "ended")
+    -- Keep previous eliminations, but never give away the current result during the count-up.
+    for _, player in ipairs(view.players) do
+        if player.lives ~= 0 then
+            state.eliminated[player.id] = nil
+        elseif not player.departed and (not settling or view.resultRevealed) then
+            state.eliminated[player.id] = true
+        end
+    end
     if not settling then
         state.round, state.queue, state.index, state.nextAt, state.lastStep, state.finished = nil, nil, nil, nil, nil, nil
         state.cueSerial = nil

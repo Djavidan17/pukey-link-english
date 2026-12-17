@@ -572,6 +572,18 @@ local function refresh(view)
 end
 
 do
+    local v = makeView(4,1)
+    v.active = 2
+    v["local"].cards = {{uid=10,id="check",name="查验",level=0,target="glass",details="",description=""}}
+    refresh(v)
+    assert(screen.cards[1].display:IsVisible())
+    v.players[1].lives = 0
+    refresh(v)
+    assert(not screen.cards[1].display:IsVisible() and not screen.cards[1].run)
+    assert(not screen.cardInfo.panel:IsVisible())
+end
+
+do
     local v = makeView(3, 2)
     local hand = v["local"]
     hand.cards = {
@@ -902,10 +914,21 @@ customScreen.faces[1] = { texture = "b12", aspect = 1.05 }
 customView.phase = "result"
 module.refresh(customScreen, customView, function() end, function() end)
 assert(customScreen.seats[1].art:IsVisible())
-module.movieVote(customScreen, { votes = { 1 } }, 2, 4, function() end)
-assert(customScreen.movieVote.button.enabled and customScreen.movieVote.label.text == "跳过  1/4")
-module.movieVote(customScreen, { votes = { 1, 2 } }, 2, 4, function() end)
-assert(not customScreen.movieVote.button.enabled and customScreen.movieVote.label.text == "已投跳过  2/4")
+do
+    local v = makeView(4, 2)
+    local cue = { sequence = 4, votes = { 1 } }
+    module.movieVote(customScreen, cue, v, function() end)
+    assert(customScreen.movieVote.button.enabled and customScreen.movieVote.label.text == "跳过  1/3")
+    cue.votes[2] = 2
+    module.movieVote(customScreen, cue, v, function() end)
+    assert(not customScreen.movieVote.button.enabled and customScreen.movieVote.label.text == "已投跳过  2/3")
+    v.players[1].lives = 0
+    module.movieVote(customScreen, cue, v, function() end)
+    assert(customScreen.movieVote.label.text == "已投跳过  1/2")
+    v.selfId = 1
+    module.movieVote(customScreen, cue, v, function() end)
+    assert(not customScreen.movieVote.run and not customScreen.movieVote.display:IsVisible())
+end
 local played, secondPlayed, astaMark = {}, {}, {}
 local markLoadAttempts = 0
 function StaticFindObject(path)
@@ -931,6 +954,20 @@ shown.players[2].played = {
 }
 refresh(shown)
 local opponent = screen.seats[2]
+do
+    local v = makeView(4, 1)
+    for i=2,4 do v.players[i].played=shown.players[2].played end
+    refresh(v)
+    local right
+    for _,c in ipairs(screen.seats) do if c.position=="right" then right=c end end
+    assert(right and right.playedSlot.position.X == right.nameX + 121)
+    assert(right.playedCards[2].artSlot.position.X > right.playedCards[1].artSlot.position.X)
+    screen.headPoints = {right={x=1870,y=340}}
+    module.syncTable(screen, v)
+    assert(right.playedSlot.position.X > right.nameX and right.playedSlot.position.X+right.playedWidth <= 1900)
+    screen.headPoints=nil
+    refresh(shown)
+end
 assert(opponent.nameFit:IsVisible() and opponent.name.text == '酒客 "☕"' and not screen.seats[1].nameFit:IsVisible())
 shown.rules, shown.ruleTarget = {{key="asta"}}, 2
 local markClock, markTime = os.clock, 10
@@ -1082,7 +1119,7 @@ local meterFrame = { hit = bounds, lanes = {
     { area = lane1, soul = soul1, heading = "酒客 2", player = rewardView.players[2] },
     { area = lane2, soul = soul2, heading = "YOU", player = rewardView.players[1] }
 } }
-local meterReading = { values = { [2] = 17 }, caps = { [2] = 41 } }
+local meterReading = { eliminated = {}, values = { [2] = 17 }, caps = { [2] = 41 } }
 os.clock = function() return 0 end
 module.paintBoard(nativeScreen, meterFrame, rewardView, meterReading)
 local nativeLane = nativeScreen.drunkBoard.lanes[1]
@@ -1492,7 +1529,7 @@ assert(rule.panel:IsVisible() and rule.accept.run, "A new normal round must reve
 rule.accept.run()
 local card = shown["local"].cards[1]
 card.description = ("这是保留完整效果的长说明。"):rep(4)
-card.details = "额外查验另一杯的概率 90%。"
+card.details = "额外查验另一杯的概率 60%。"
 card.gate = 37
 refresh(shown)
 local control = screen.cards[1]

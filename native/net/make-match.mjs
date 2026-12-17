@@ -46,6 +46,7 @@ function updateResult(previousResult) {
   if (nativeMatch.last !== previousResult) {
     for (const cue of delayedKisses) showTrick(cue);
     delayedKisses = [];
+    for (const cue of trickQueue) updateSkip(cue);
     if (nativeMatch.last && showPerformance) {
       performanceVersion = version + 1;
       performanceReady = new Set();
@@ -114,7 +115,10 @@ function revealWhenReady() {
   return true;
 }
 function updateSkip(cue) {
-  if (!cue.skipped) cue.skipped = nativeMatch.connected().every((player) => cue.votes.includes(player.id));
+  if (cue.skipped) return;
+  const living = nativeMatch.living();
+  cue.votes = cue.votes.filter(id => living.some(player => player.id === id));
+  cue.skipped = cue.votes.length >= Math.max(1, living.length - 1);
 }
 globalThis.phantomMatch = {
   start(mode, roster, cap, stage, bout) {
@@ -174,7 +178,7 @@ globalThis.phantomMatch = {
     if (type === 'skip-trick') {
       const cue = trickQueue.find((item) => item.sequence === subject);
       if (!cue) throw new Error('该演出已结束。');
-      if (cue.votes.includes(seat)) return version;
+      if (player.lives <= 0 || cue.skipped || cue.votes.includes(seat)) return version;
       cue.votes.push(seat);
       updateSkip(cue);
       return ++version;
@@ -257,7 +261,6 @@ const catalog = entries.map(id => {
     if (id === 'badDrunk') effect = '每杯醉酒值 +' + card.values[rank] + '。';
     if (id === 'heaven') effect = '水和地狱生命之水各有 50% 概率。';
     if (!effect && id === 'check') effect = '本级只查验指定的一杯。';
-    if (!effect && id === 'double') effect = '本级不减免醉酒值。';
     if (!effect && id === 'hammer') effect = '本级不额外获得查验。';
     return '        {gate=' + quote(required) + ',effect=' + quote(effect) + '}';
   });

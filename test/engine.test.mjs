@@ -184,6 +184,32 @@ test('two guaranteed drinks occupy different cups and targeted rules share one s
   for (const {id} of m.players) assert.equal(m.view(id).ruleTarget, m.anchor);
 });
 
+test('favor uses the raw cup gap capped at 13 before elimination; only spectators lose their hands', () => {
+  for (const [abv, loss] of [[3,13], [12,6], [18,0], [21,0], [-3,13], [null,0]]) {
+    const m = fixture({ mode: 'party', speed: 'fast' });
+    firstRound(m);
+    const [ref, other, idle, survivor] = m.players;
+    m.rules = ['favor', 'decree'];
+    m.anchor = ref.id;
+    other.intox = 18;
+    other.baseCap = 34;
+    other.hand = Array.from({length: 7}, () => m.card('check'));
+    other.turn.half = 0;
+    m.cups = [9,9,abv].filter(n => n !== null).map((n,i) => ({
+      owner: i < 2 ? ref.id : other.id, key: n < 0 ? 'water' : 'spirit', abv: n
+    }));
+    m.settle();
+    assert.deepEqual(m.players.map(p => p.capLoss), [0,loss,0,0]);
+    if (abv === 3) {
+      assert.equal(other.lives, 0);
+      assert.deepEqual(m.view(other.id).local.cards, []);
+      assert.equal(m.view(other.id).local.overflow, false);
+      assert.equal(m.view(other.id).local.discardNeed, 0);
+      assert.ok(idle.hand.length && survivor.hand.length);
+    }
+  }
+});
+
 test('Fam favor is available only while three or more party players remain', () => {
   const omit = config.partyRulePool.filter(rule => rule !== 'favor');
   for (const speed of ['normal', 'fast']) {
@@ -227,7 +253,7 @@ test('the restriction card describes the shared type at each viewer’s level ev
   assert.equal(first.local.limitedCard.id, 'check');
   assert.equal(first.local.limitedCard.level, 1);
   assert.equal(first.local.limitedCard.required, 13);
-  assert.match(first.local.limitedCard.details, /30%/);
+  assert.match(first.local.limitedCard.details, /20%/);
   assert.equal(second.local.limitedCard.id, 'check');
   assert.equal(second.local.limitedCard.level, -1);
   assert.equal(second.local.limitedCard.required, 1);
@@ -309,13 +335,13 @@ test('opening soul picks are private, stack once per drink, and boost the shared
   assert.deepEqual(duel.view('0').activeSouls, []);
 });
 
-test('party deals three distinct options from all 19 opening souls in both speeds', () => {
+test('party offers 19 opening souls in normal and excludes cursed II and III in fast', () => {
   const all = [...Object.keys(config.sinSouls), ...Object.keys(config.personalSouls)].sort();
   assert.equal(all.length, 19);
   for (const speed of ['normal', 'fast']) {
     let seed = 8242;
     const seen = new Set();
-    for (let n = 0; n < 60; n++) {
+    for (let n = 0; n < 120; n++) {
       const match = new Match({ speed }, max => {
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
         return Math.floor((seed / 2 ** 32) * max);
@@ -336,7 +362,8 @@ test('party deals three distinct options from all 19 opening souls in both speed
         }
       }
     }
-    assert.deepEqual([...seen].sort(), all);
+    const expected = speed === 'fast' ? all.filter(k => !['cursed2','cursed3'].includes(k)) : all;
+    assert.deepEqual([...seen].sort(), expected);
   }
 });
 
@@ -349,7 +376,7 @@ test('weighted opening souls remove the whole family and draw each member unifor
   for (let position = 0; position < 3; position++) {
     const counts = new Map();
     // Fill earlier slots with ordinary singletons, then visit every ticket of this slot.
-    const bound = 1250 - position * 100;
+    const bound = 1225 - position * 100;
     for (let ticket = 0; ticket < bound; ticket++) {
       let index = 0;
       match.rng = max => {
@@ -367,10 +394,10 @@ test('weighted opening souls remove the whole family and draw each member unifor
     }
     for (const key of singles.slice(position)) assert.equal(counts.get(key), 100);
     assert.equal(counts.get('virtue'), 100);
-    assert.equal(counts.get('cursed'), 50);
+    assert.equal(counts.get('cursed'), 25);
     assert.equal(counts.get('blessed'), 300);
   }
-  for (const [start, members, weight] of [[800, virtues, 100], [900, cursed, 50], [950, ['blessed'], 300]]) {
+  for (const [start, members, weight] of [[800, virtues, 100], [900, cursed, 25], [925, ['blessed'], 300]]) {
     members.forEach((key, rank) => {
       const bounds = [];
       match.rng = max => {
@@ -381,8 +408,24 @@ test('weighted opening souls remove the whole family and draw each member unifor
       const options = match.drawSoulOptions();
       assert.equal(options[0], key);
       assert.equal(new Set(options.map(family)).size, 3);
-      assert.deepEqual(bounds, [1250, 1250 - weight, 1150 - weight]);
+      assert.deepEqual(bounds, [1225, 1225 - weight, 1125 - weight]);
     });
+  }
+});
+
+test('fast mode keeps all 25 cursed tickets but awards only rank I in every slot', () => {
+  const match = new Match({speed:'fast'});
+  for (let position = 0; position < 3; position++) {
+    for (let ticket = 899; ticket <= 925; ticket++) {
+      let step = 0;
+      match.rng = max => {
+        if (max === 7) return 0;
+        assert.notEqual(max, 3);
+        return step++ === position ? ticket - position * 100 : 0;
+      };
+      const keys = match.drawSoulOptions();
+      assert.equal(keys[position], ticket === 899 ? 'charity' : ticket === 925 ? 'blessed' : 'cursed1');
+    }
   }
 });
 
@@ -973,7 +1016,7 @@ test('the round offer is public and stays independent of shuffled and modified c
 });
 
 test('kiss checks all four current-cap thresholds and replaces the entire post-draw hand', () => {
-  for (const [level, offset] of [8, 6, 4, 2].entries()) {
+  for (const [level, offset] of [6, 4, 2, 1].entries()) {
     const match = fixture({cap: 54}, 2);
     match.chooseRules = () => [];
     const [id, other] = firstRound(match);
@@ -1073,21 +1116,83 @@ test('reset overflow allows manual discard or keeps original slots at timeout', 
   }
 });
 
-test('mutual kiss transfers each drink gain once without relaying received gain', () => {
-  const match = fixture({ cap: 34 }, 2);
-  const [a, b] = firstRound(match);
-  match.rules = [];
-  match.limitedCard = null;
-  for (const [from, to, cup] of [[a, b, 1], [b, a, 2]]) {
-    const p = match.player(from);
-    p.intox = 31;
-    p.hand = [match.card('kiss')];
-    match.act(from, { type: 'play', card: p.hand[0].uid, target: to });
-    match.cups[cup - 1].abv = cup;
-    match.act(from, { type: 'select', cup });
+test('kiss forwards the running balance once in play order; bottles and draws stay with each drinker', () => {
+  for (const [degrees, targets, expected] of [
+    [[9,5], [1,null], [0,14]],
+    [[9,5], [1,0], [14,0]],
+    [[9,5,-3], [1,2,null], [0,0,11]],
+    [[9,5,1], [1,2,0], [15,0,0]],
+    [[9,5,1,5], [2,2,3,0], [20,0,0,0]],
+    [[9,5,1,5], [1,0,3,2], [14,0,6,0]],
+    [[-3,1,5], [1,2,null], [0,0,3]]
+  ]) {
+    const m = fixture({cap: 54}, degrees.length);
+    m.chooseRules = () => [];
+    const ids = firstRound(m);
+    m.kissUnlocked = true;
+    for (const [i, id] of ids.entries()) {
+      const p = m.player(id);
+      p.hand = [];
+      if (targets[i] !== null) {
+        p.intox = m.cap(p) - 6;
+        p.hand.push(m.card('kiss'));
+        m.act(id, {type:'play', card:p.hand[0].uid, target:ids[targets[i]]});
+      }
+      Object.assign(m.cups[i], {key:degrees[i] < 0 ? 'water' : i ? 'hellmouth' : 'spirit', abv:degrees[i]});
+      m.act(id, {type:'select', cup:i+1});
+    }
+    assert.deepEqual(m.last.entries.map(e => e.delta), expected);
+    for (const [i,id] of ids.entries()) {
+      const rewards = m.view(id).local.rewards;
+      assert.deepEqual(rewards.bottles, [m.cups[i].key]);
+      assert.equal(m.totals.get(id).degrees, Math.max(0, degrees[i]));
+      assert.equal(rewards.cards.length, targets[i] === null ? 1 : 2);
+    }
   }
-  assert.equal(match.player(a).intox, 33);
-  assert.equal(match.player(b).intox, 32);
+});
+
+test('double grants a single check and independently rolls one Lv.1 liver at settlement', () => {
+  for (const [rank, gate] of [2,14,26,38].entries()) {
+    for (const roll of [0,9,10,19,20,29,30,99]) {
+      const m = fixture({cap:94},2);
+      m.chooseRules = () => [];
+      const [id,other] = firstRound(m);
+      const p = m.player(id);
+      p.intox = gate;
+      p.hand = [m.card('double')];
+      m.cups.forEach(c => Object.assign(c,{key:'hellmouth',abv:5}));
+      m.act(id,{type:'play',card:p.hand[0].uid});
+      assert.equal(p.hand.length,0);
+      assert.equal(p.turn.need,2);
+      m.act(id,{type:'confirm-cups',cups:[1,2]});
+      assert.equal(p.hand.length,0);
+      m.rng = max => Math.min(roll,max-1);
+      m.act(other,{type:'select',cup:3});
+      const won = roll < rank*10;
+      assert.equal(m.last.entries[0].delta,roll < [0,10,25,50][rank] ? 5 : 10);
+      const extra = m.view(id).local.rewards.cards.filter(c=>!c.drink);
+      assert.deepEqual(extra.map(c=>c.id), won ? ['check','liver'] : ['check']);
+      assert.equal(p.hand.length, 3+Number(won));
+      if (won) assert.deepEqual([p.hand.at(-1).level,p.hand.at(-1).turns],[0,2]);
+    }
+  }
+});
+
+test('additional private inspection uses 0/20/40/60 percent, including boundary rolls', () => {
+  for (const [rank, gate] of [1,13,25,37].entries()) {
+    for (const roll of [0,19,20,39,40,59,60]) {
+      const m = fixture({cap:54},2);
+      m.chooseRules = () => [];
+      const [id,other] = firstRound(m);
+      const p = m.player(id);
+      p.intox = gate;
+      p.hand = [m.card('check')];
+      m.rng = max => Math.min(roll,max-1);
+      m.act(id,{type:'play',card:p.hand[0].uid,cup:1});
+      assert.equal(p.known.length,roll < 20*rank ? 2 : 1);
+      assert.equal(m.view(other).cups.filter(c=>c.visible).length,0);
+    }
+  }
 });
 
 test('penalty retains hand and cap, rejects hammer, and another knockout does not repeat penalty', () => {

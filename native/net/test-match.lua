@@ -238,10 +238,18 @@ local function verifyVotes()
         return assert(session:decode(assert(session:call("view", 1)))).trickQueue[1]
     end
     assert(#vote(1).votes == 1 and #vote(1).votes == 1)
-    assert(not vote(2).skipped and not vote(3).skipped)
-    local unanimous = vote(4)
-    assert(unanimous.skipped and #unanimous.votes == 4)
-    print("Trick skip requires all four distinct players, even with concurrent vote revisions.")
+    assert(not vote(2).skipped and vote(3).skipped)
+    assert(#vote(4).votes == 3)
+    for size = 2, 4 do
+        session = assert(net.rules(source))
+        base = assert(session:call("start", "party", roster(size), 34, 1, 1))
+        for i = 1, size - 1 do assert(vote(i).skipped == (i == size - 1)) end
+    end
+    local watching = source:gsub("nativeMatch = match;", "nativeMatch = match; match.player(4).lives=0;", 1)
+    session = assert(net.rules(watching))
+    base = assert(session:call("start", "party", roster(4), 34, 1, 1))
+    assert(#vote(4).votes == 0 and not vote(1).skipped and vote(2).skipped)
+    print("Trick skip requires living players minus one, excluding duplicate votes and spectators.")
 end
 
 verifyVotes()

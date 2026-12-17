@@ -323,6 +323,62 @@ function ui.lobby(ctx,menu)
     scene.takeInput(p)
     return p
 end
+local function nameField(ctx,k,menu,x,y,width,hint)
+    local p=k.p
+    local box=k:panel(x,y,width,78,{R=0,G=0,B=0,A=0},4)
+    box:SetPadding({Left=18,Top=0,Right=16,Bottom=0})
+    p.input=ctx.construct("/Script/UMG.EditableText",p.owner)
+    local f=menu.template.NavText.Font
+    f.Size=25
+    p.input:SetFont(f)
+    p.input.ClearKeyboardFocusOnCommit=false
+    p.input.AllowContextMenu=true
+    p.input.SelectAllTextWhenFocused=false
+    pcall(function() p.input:SetColorAndOpacity({ColorUseRule=0,SpecifiedColor=ivory}) end)
+    p.input:SetHintText(FText(hint))
+    box:SetContent(p.input)
+    p.input.Slot:SetVerticalAlignment(2)
+end
+
+local function focusName(ctx,p,menu)
+    p.focusTarget=p.input
+    scene.takeInput(p)
+    p.input:SetUserFocus(menu.controller)
+    p.input:SetKeyboardFocus()
+    if ctx.nameInput then ctx.nameInput(p) end
+    return p
+end
+
+function ui.nickname(ctx,menu)
+    local p=scene.mount(menu.controller,ctx.construct,ctx.valid,145,true)
+    local choice=scene.choiceTemplate(p.controller,ctx.valid)
+    local k=kit(ctx,p,choice,choice["Button Style"])
+    k:panel(0,0,1920,1080,{R=.006,G=.002,B=.009,A=.70},0)
+    k:art(481,291,958,498,1)
+    k:label("自定义昵称",570,350,780,64,36,mint,4)
+    art(ctx,k,"UI/GameOver/daialgue_0316",583,448,754,96,3)
+    nameField(ctx,k,menu,587,455,741,"输入昵称，最多 16 个字")
+    p.nameLimit=16
+    p.input:SetText(FText(rooms.readNickname(ctx.root)))
+    p.hint=k:label("留空并保存，使用 Steam 昵称",560,554,800,55,22,ivory,4)
+    p.accept=paperButton(k:button("保存",648,635,290,76))
+    p.back=paperButton(k:button("取消",982,635,290,76))
+    return focusName(ctx,p,menu)
+end
+
+function ui.tickNickname(ctx,p)
+    hoverButton(p.accept)
+    hoverButton(p.back)
+    if ctx.escape or ctx.click(p.back) then return true end
+    local save=ctx.click(p.accept)
+    if ctx.nameInput then ctx.nameInput(p,false,save) end
+    if save then
+        local value,reason=rooms.saveNickname(ctx.root,p.input:GetText():ToString())
+        if value then return true end
+        setText(p.hint,reason)
+    end
+end
+
 function ui.create(ctx,menu,pool)
     local p=scene.mount(menu.controller,ctx.construct,ctx.valid,145,true)
     local choice=scene.choiceTemplate(p.controller,ctx.valid)
@@ -356,19 +412,7 @@ function ui.create(ctx,menu,pool)
     p.duel=card(493,"【梵·醺儿模式】","1 对 1　·　尚未开放",false)
     k:label("房间名称",195,208,600,60,28,ivory,4,0)
     art("GameOver/daialgue_0316",186,273,633,94,3)
-    local box=k:panel(190,280,620,78,{R=0,G=0,B=0,A=0},4)
-    box:SetPadding({Left=18,Top=0,Right=16,Bottom=0})
-    p.input=ctx.construct("/Script/UMG.EditableText",p.owner)
-    local f=menu.template.NavText.Font
-    f.Size=25
-    p.input:SetFont(f)
-    p.input.ClearKeyboardFocusOnCommit=false
-    p.input.AllowContextMenu=true
-    p.input.SelectAllTextWhenFocused=false
-    pcall(function() p.input:SetColorAndOpacity({ColorUseRule=0,SpecifiedColor=ivory}) end)
-    p.input:SetHintText(FText("输入房间名，最多 20 个字"))
-    box:SetContent(p.input)
-    p.input.Slot:SetVerticalAlignment(2)
+    nameField(ctx,k,menu,190,280,620,"输入房间名，最多 20 个字")
     local function row(y,title)
         k:label(title,195,y+9,241,53,25,ivory,4,0)
         k:panel(192,y+79,618,2,{R=.4,G=.34,B=.34,A=.7},3)
@@ -390,39 +434,47 @@ function ui.create(ctx,menu,pool)
     p.back=paperButton(k:button("返回",1466,833,280,74))
     p.actions={p.accept,p.back,p.mode,p.casual,p.private}
     p.gameMode="party"
-    p.focusTarget=p.input
-    scene.takeInput(p)
-    p.input:SetUserFocus(menu.controller)
-    p.input:SetKeyboardFocus()
-    if ctx.nameInput then ctx.nameInput(p) end
-    return p
+    return focusName(ctx,p,menu)
 end
 
--- Keep the stock editor in charge. Only replay digits when Slate actually
--- dropped the keystroke. Never add a second copy of an ordinary character.
+-- Let Slate handle the caret, selections, paste and IME first. Only repair a
+-- missed edit after the editor has been unchanged for a few frames.
+local function appendName(text,chars,limit)
+    local count=utf8.len(text)
+    if not count or not utf8.len(chars) then return text end
+    for _,cp in utf8.codes(chars) do
+        if cp==8 and count>0 then
+            text=text:sub(1,utf8.offset(text,-1)-1)
+            count=count-1
+        elseif cp>=32 and cp~=127 and count<limit then
+            text=text..utf8.char(cp)
+            count=count+1
+        end
+    end
+    return text
+end
 function ui.nameInput(p,off,net,now,commit)
-    if not net or not net.roomNameDigits then return end
+    if not net or not net.roomNameText then return end
     local focused=not off and p.input:HasKeyboardFocus()
     -- A click can move focus away before the next poll. Drain the previous
     -- field's queue once before disabling capture or validating the room name.
     local blur=not focused and not off and p.nameInput
-    local digits=net.roomNameDigits(focused or blur or false)
-    if blur then net.roomNameDigits(false) end
+    local chars,composing=net.roomNameText(focused or blur or false)
+    if blur then net.roomNameText(false) end
     p.nameInput=focused
-    if not focused and not blur then p.lastName,p.pendingDigits=nil,nil; return end
+    if not focused and not blur then p.lastName,p.pendingName=nil,nil; return end
     local text=p.input:GetText():ToString()
-    if text~=p.lastName then p.pendingDigits=nil
-    elseif digits then
-        p.pendingDigits=((p.pendingDigits or "")..digits):sub(1,20)
-        p.digitTime=now
+    if text~=p.lastName then p.pendingName=nil
+    elseif chars then
+        p.pendingName=appendName(p.pendingName or text,chars,p.nameLimit or (p.draft and 16 or 20))
+        p.nameTime=now
     end
-    if p.pendingDigits and (commit or blur or now-p.digitTime>=.06) then
-        local count=utf8.len(text) or 20
-        if count<20 then
-            text=text..p.pendingDigits:sub(1,20-count)
+    if p.pendingName and (commit or blur or (not composing and now-p.nameTime>=.06)) then
+        if p.pendingName~=text then
+            text=p.pendingName
             p.input:SetText(FText(text))
         end
-        p.pendingDigits=nil
+        p.pendingName=nil
     end
     p.lastName=focused and text or nil
 end

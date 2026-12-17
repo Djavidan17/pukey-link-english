@@ -18,10 +18,11 @@ const openingSouls = (() => {
     for (const key of keys) if (!singles.delete(key)) fail('选魂配置中出现了重复或未知的魂。');
   }
   return [...Array.from(singles, key => ({ keys: [key], weight: defaultWeight })), ...groups]
-    .map(({ keys, weight }) => {
+    .map(({ keys, fastKeys = keys, weight }) => {
       const tickets = Math.round(weight * 100);
       if (!keys.length || !Number.isSafeInteger(tickets) || tickets < 1) fail('选魂配置中的候选组或权重无效。');
-      return { keys, tickets };
+      if (!fastKeys.length || fastKeys.some(key => !keys.includes(key))) fail('快速模式的候选之魂配置无效。');
+      return { keys, fastKeys, tickets };
     });
 })();
 const describeSoul = (key) => {
@@ -235,7 +236,8 @@ export class Match {
       const index = pool.findIndex(group => (ticket -= group.tickets) < 0);
       const [group] = pool.splice(index, 1);
       total -= group.tickets;
-      return group.keys.length === 1 ? group.keys[0] : pick(group.keys, this.rng);
+      const keys = this.settings.speed === 'fast' ? group.fastKeys : group.keys;
+      return keys.length === 1 ? keys[0] : pick(keys, this.rng);
     });
   }
 
@@ -490,7 +492,7 @@ export class Match {
     const value = config.cards[id].values[Math.max(0, rank)];
     switch (id) {
       case 'check': return value ? `额外查验另一杯的概率 ${value}%。` : '';
-      case 'double': return value ? `本轮饮酒醉意减半的概率 ${value}%。` : '';
+      case 'double': return `醉意减半 ${value}%，结算另获一张 Lv.1 恶魔之肝的概率 ${config.cards.double.liverChance[Math.max(0, rank)]}%。`;
       case 'cool': return `醉酒值 −${value[0]}，醉酒上限 −${value[1]}。`;
       case 'bless': return `指定杯度数 ×${value}。`;
       case 'bell': return `命中概率 ${value}%。`;
@@ -565,6 +567,8 @@ export class Match {
       case 'double':
         player.turn.need++;
         player.turn.half = value;
+        player.turn.rewards++;
+        player.turn.liverChance = info.liverChance[level];
         player.turn.selectOnly = true;
         break;
       case 'cool':
@@ -692,7 +696,7 @@ export class Match {
     const eligible = this.living();
     const contestants = this.roundOrder.map((id) => this.player(id)).filter((p) => !p.departed);
     const drinks = new Map(contestants.map((p) => [p.id, this.cups.filter((cup) => cup.owner === p.id)]));
-    const amounts = new Map();
+    const final = new Map();
     const raw = new Map();
     for (const p of contestants) {
       const cups = drinks.get(p.id);
@@ -710,17 +714,16 @@ export class Match {
       if (p.turn.half && chance(p.turn.half, this.rng)) gain = Math.trunc(gain / 2);
       if (p.id === this.anchor && this.has('decree')) gain = -gain;
       raw.set(p.id, total);
-      amounts.set(p.id, gain);
+      final.set(p.id, gain);
       p.status = p.status.filter((effect) => --effect.turns > 0);
       p.hand = p.hand.filter(card => !isPassive(card.id) || --card.turns > 0);
     }
-    const final = new Map(amounts);
+    // Each seat plays at most one kiss. Forward the running balance once in turn order.
     for (const p of contestants) {
       if (!p.turn.kiss || !final.has(p.turn.kiss.target)) continue;
-      const own = amounts.get(p.id);
       const target = p.turn.kiss.target;
-      final.set(p.id, final.get(p.id) - own);
-      final.set(target, final.get(target) + own);
+      final.set(target, final.get(target) + final.get(p.id));
+      final.set(p.id, 0);
     }
     const deaths = [];
     const pending = [];
@@ -729,7 +732,8 @@ export class Match {
     const anchorTotal = raw.get(this.anchor) ?? 0;
     const outcomes = contestants.map(p => {
       const cups = drinks.get(p.id);
-      const capLoss = p.id !== this.anchor && cups.length && this.has('favor') && raw.get(p.id) <= anchorTotal ? 10 : 0;
+      const capLoss = p.id !== this.anchor && cups.length && this.has('favor')
+        ? Math.min(13, Math.max(0, anchorTotal - raw.get(p.id))) : 0;
       const before = p.intox;
       const cap = this.cap(p, capLoss);
       let value = Math.max(0, before + final.get(p.id));
@@ -756,6 +760,9 @@ export class Match {
           }
         }
         rewards.push(...Array.from({ length: p.turn.rewards }, () => this.card('check')));
+        if (p.turn.liverChance && chance(p.turn.liverChance, this.rng)) {
+          rewards.push({ ...this.card('liver'), level: 0, turns: 2 });
+        }
         for (const level of p.turn.doping) {
           for (const cup of cups) {
             const liver = { ...this.card('liver'), level, turns: 2 };
@@ -785,6 +792,10 @@ export class Match {
       if (excess >= 0) {
         p.lives--;
         if (p.lives <= 0) {
+          if (!this.isDuel) {
+            p.hand = [];
+            p.overflow = false;
+          }
           deaths.push({ id: p.id, excess, cap });
           status = '淘汰';
         } else {

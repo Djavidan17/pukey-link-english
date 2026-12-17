@@ -21,7 +21,7 @@ Copy-Item -LiteralPath native\net\obj\phantomnet.dll -Destination native\Mods\Ph
 & .\native\launcher\Build-Package.ps1
 ```
 
-构建脚本会先编译 Rust 通信库和 C/C++ 网络模块。打包时，脚本编译完整启动器，按清单收集客户端、图标、使用说明和许可，逐项核对后写入 `dist/PhantomToast-Native-1.2.4.zip`。同名文件存在时可通过 `-Destination` 指定新目录。完整解压后运行 `together.exe`。
+构建脚本会先编译 Rust 通信库和 C/C++ 网络模块。打包时，脚本编译完整启动器，按清单收集客户端、图标、使用说明和许可，逐项核对后写入 `output/版本包/预览版/PhantomToast-Native-1.2.5.zip`。同名文件存在时可通过 `-Destination` 指定新目录。完整解压后运行 `together.exe`。
 
 本仓库包含 Windows 客户端和共享通信库。裁度局由线上服务提供。自行编译的 ZIP 可手动安装。启动器只接受通过内置公钥验证的正式更新包。
 

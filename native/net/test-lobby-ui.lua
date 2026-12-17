@@ -373,12 +373,37 @@ local book=pause.book
 assert(#book.buttons==12 and parts.MenuButtons.v==1 and parts.BackButton.v==1)
 assert(pause.invite.widget.v==1 and pause.exit.widget.v==1)
 local cards=require("trick_catalog")
+-- The real menu can draw a single line even when AutoWrapText is set.
+-- Verify the actual FText, including the space reserved above the next control.
+local function checkBookText(label,source,below)
+    assert(label.value:gsub("\n","")==source,source)
+    local lines=0
+    for line in (label.value.."\n"):gmatch("(.-)\n") do
+        lines=lines+1
+        assert(line~="" and not line:match("^%%") and not line:match("^，") and not line:match("^。"),line)
+        local em=0
+        for _,cp in utf8.codes(line) do em=em+(cp<128 and .65 or 1) end
+        assert(em*label.Font.Size*4/3+12<=label.w,"Guide line too wide: "..line)
+    end
+    -- In-game GetDesiredSize measured 44.3 units per 20 pt line at 2560x1440.
+    assert(lines*label.Font.Size*2.25<=label.h and label.y+label.h+10<=below,"Guide text too tall: "..source)
+end
+assert(book.description.y>book.name.y+book.name.h and book.effect.y>book.gate.y+book.gate.h)
+for _,tab in ipairs(book.tabs) do assert(tab.widget.y+tab.widget.h+10<=book.gate.y) end
 for i,card in ipairs(cards) do
     press(book.buttons[i]); stepRoom()
     for rank=1,4 do
         press(book.tabs[rank]); stepRoom()
         assert(book.buttons[i].art.texture.name:match("LEVEL"..rank.."$"))
-        assert(book.name.value==card.name and book.effect.value~="" and book.gate.value~="")
+        assert(book.name.value==card.name and book.gate.value==card.ranks[rank].gate)
+        checkBookText(book.description,card.description,book.tabs[1].widget.y)
+        checkBookText(book.effect,card.ranks[rank].effect,book.close.widget.y)
+        if card.id=="double" or card.id=="doping" then
+            assert(book.effect.value==card.ranks[rank].effect:gsub("，","，\n",1))
+        end
+        if card.id=="double" and rank==4 then
+            assert(book.effect.value:match("50%%，\n结算另获一张 Lv%.1 恶魔之肝的概率 30%%。$"))
+        end
         if card.id=="bell" then assert(book.effect.value:find(({30,40,55,70})[rank].."%",1,true)) end
         if card.id=="kiss" then assert(book.gate.value:find("上限")) end
     end

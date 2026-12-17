@@ -1195,7 +1195,13 @@ local function update()
         elseif waitingForHost and room.mode == "idle" then failedRoom("host", room.status) end
         if waitingForJoin and room.mode == "idle" then failedRoom("join", room.status) end
         if hadCode and room.mode=="idle" then roomFailure=room.status end
-        if wasQuick and room.mode=="idle" and directory then directory.nextRead=0 end
+        if wasQuick and room.mode=="idle" and directory then
+            directory.nextRead=0
+            if room.status=="房间数量或建房频率已达上限，请稍后再试。" then
+                directory.quickRetryAt=os.time()+300
+                directory.quickRetryMessage="快速房间创建受限，请在 5 分钟后重试。"
+            end
+        end
     end
     if not directory and nativeInput then
         local count=require("character_library").load(root,nativeInput)

@@ -49,9 +49,15 @@ local function publishLatency(net,socket,steam,previous)
     return previous
 end
 function directory.new(net,host)
-    local d={net=net,host=host,pool="A",rows={},page=0,pages=1,nextRead=0,backoff=3}
+    local d={net=net,host=host,pool="A",rows={},page=0,pages=1,nextRead=0,backoff=3,
+        quickRetryAt=0,quickRetryMessage=nil}
     function d:request(op,value)
         if self.wanted or not self.host or self.joinCode then return false end
+        if op=="QUICK" and os.time()<self.quickRetryAt then
+            local left=self.quickRetryAt-os.time()
+            self.message=self.quickRetryMessage or ("快速匹配暂时受限，请在 %d 秒后重试。"):format(left)
+            return false
+        end
         -- Let a click queue behind the automatic list refresh. Ignore its late response.
         if self.pending then
             if not self.pending.cancelled and self.pending.op~="LIST" then return false end
@@ -98,6 +104,7 @@ function directory.new(net,host)
             if rows then
                 self.message,self.nextRead,self.backoff=nil,now+15,3
                 if item.op=="QUICK" then
+                    self.quickRetryAt,self.quickRetryMessage=0,nil
                     -- Preserve the directory order within each group.
                     self.candidates={}
                     for _,quick in ipairs({true,false}) do
@@ -114,7 +121,12 @@ function directory.new(net,host)
             end
         end
         self.candidates=nil
-        self.message=status==404 and "房间已关闭或已满。" or (status==429 and "请求频繁，请稍后再试。" or "大厅连接失败，请稍后重试。")
+        local limited=status==429
+        self.message=status==404 and "房间已关闭或已满。" or (limited and "请求频繁，请稍后再试。" or "大厅连接失败，请稍后重试。")
+        if limited and item.op=="QUICK" then
+            self.quickRetryAt=now+30
+            self.quickRetryMessage="快速匹配查询频繁，请在 30 秒后重试。"
+        end
         self.nextRead=now+self.backoff
         self.backoff=math.min(60,self.backoff*2)
     end
@@ -136,10 +148,13 @@ function directory.new(net,host)
                 if r.quick and wanted then self.hostMessage="快速房间登记失败，正在等待重试。" end
                 return
             end
-            local event=socket:poll()
+            local event,_,detail=socket:poll()
             if event=="error" then
                 r.listing,r.posted,r.publicPass=nil,nil,nil
-                self.hostMessage=r.quick and "快速房间登记失败，正在等待重试。" or "公开登记失败，可通过 Steam 邀请好友。";return
+                local limited=detail=="房间数量或建房频率已达上限，请稍后再试。"
+                r.listRetry=now+(limited and 300 or 60)
+                self.hostMessage=r.quick and (limited and "快速房间登记受限，5 分钟后自动重试。" or "快速房间登记失败，正在等待重试。")
+                    or "公开登记失败，可通过 Steam 邀请好友。";return
             end
         end
         if not socket or not socket.ready then return end

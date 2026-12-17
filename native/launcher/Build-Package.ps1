@@ -1,7 +1,11 @@
-[CmdletBinding()]
-param([string]$Destination=(Join-Path $PSScriptRoot '..\..\dist'))
+﻿[CmdletBinding()]
+param([string]$Destination=(Join-Path $PSScriptRoot '..\..\output\版本包\预览版'))
 $ErrorActionPreference='Stop'
 $native=(Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName
+$node=Join-Path $native '..\runtime\node.exe'
+if(!(Test-Path -LiteralPath $node -PathType Leaf)){$node=(Get-Command node.exe -CommandType Application).Source}
+& $node (Join-Path $native 'net\make-match.mjs') --check
+if($LASTEXITCODE -ne 0){throw 'Multiplayer rules and documentation check failed'}
 $build=Join-Path $native ('.sandbox\package-'+[Guid]::NewGuid().ToString('N'))
 & (Join-Path $PSScriptRoot 'Build-Launcher.ps1') -Destination $build
 $exe=Get-Item -LiteralPath "$build\together.exe"
@@ -31,8 +35,7 @@ $files+=@($modules|ForEach-Object{"$scripts/$_.lua"})
 $files+=@($assets|ForEach-Object{"$scripts/status/$_.png"})
 $paths=[ordered]@{'together.exe'=$exe.FullName}
 foreach($rel in $files){
-    $sourceRoot=if ($rel -like "Licenses/*") {Split-Path $native -Parent} else {$native}
-    $item=Get-Item -LiteralPath (Join-Path $sourceRoot $rel)
+    $item=Get-Item -LiteralPath (Join-Path $native $rel)
     if(!$item.Length -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Invalid input: $rel"}
     $paths.Add($rel,$item.FullName)
 }

@@ -743,6 +743,31 @@ local function pickerControls(ctx,k,choice)
 end
 
 local catalog=require("trick_catalog")
+-- The pause menu can ignore reflected wrap properties. Insert real line
+-- breaks before handing text to Slate. At 20 pt, 21 em leaves 30 px in 590.
+local function bookText(text)
+    local lines={}
+    while true do
+        local width,stop,clause,cut=0
+        for pos,cp in utf8.codes(text) do
+            width=width+(cp<128 and .65 or 1)
+            if width>21 then
+                cut=stop or clause or pos
+                break
+            end
+            if cp==0x3002 then stop=pos+#"。"
+            elseif cp==0xFF0C then clause=pos+#"，"
+            -- Keep the two parts of 呕吐之吻 together on their own lines.
+            elseif pos>1 and text:sub(pos,pos+#"连同"-1)=="连同" then clause=pos end
+        end
+        if not cut then break end
+        lines[#lines+1]=text:sub(1,cut-1)
+        text=text:sub(cut)
+    end
+    lines[#lines+1]=text
+    return table.concat(lines,"\n")
+end
+
 local function bookControls(ctx,k,choice)
     local book={buttons={},tabs={},parts={}}
     local function part(w) book.parts[#book.parts+1]=w; return w end
@@ -753,20 +778,20 @@ local function bookControls(ctx,k,choice)
         button.art=part(art(ctx,k,"Prop/Card/"..match.cardTexture(card.id,0),x+22,y,100,177,5))
         button.rank=1
         button.caption=part(k:label(card.name,x,y+181,144,39,18,ivory,6))
+        button.description=bookText(card.description)
+        button.effects={}
+        for rank,rule in ipairs(card.ranks) do button.effects[rank]=bookText(rule.effect) end
         book.buttons[i]=button
     end
     part(art(ctx,k,"UI/Daialogue/DialogueBox_Obi_White",965,201,600,59,5))
     book.name=part(plain(k:label("",970,207,590,52,25,ink,6)))
-    book.description=part(k:label("",970,287,590,115,22,ivory,6,0))
+    -- Font_Main needs 132.8 layout units for three lines at 20 pt.
+    book.description=part(k:label("",970,268,590,136,20,ivory,6,0))
     for i,v in ipairs({"Lv.1","Lv.2","Lv.3","MAX"}) do
-        book.tabs[i]=paperButton(k:button(v,966+(i-1)*153,409,139,60,7,21))
+        book.tabs[i]=paperButton(k:button(v,966+(i-1)*153,416,139,60,7,21))
     end
     book.gate=part(k:label("",970,491,590,52,21,mint,6))
-    book.effect=part(k:label("",970,554,590,101,22,ivory,6,0))
-    for _,w in ipairs({book.description,book.effect}) do
-        w.AutoWrapText=true
-        w.WrapTextAt=588
-    end
+    book.effect=part(k:label("",970,554,590,101,20,ivory,6,0))
     book.close=paperButton(k:button("返回菜单",1102,702,324,62,7,22))
     return book
 end
@@ -803,11 +828,11 @@ local function tickBook(ctx,k,on)
         end
     end
     local card=catalog[b.index]
-    local rule=card.ranks[b.rank]
+    local button=b.buttons[b.index]
     setText(b.name,card.name)
-    setText(b.description,card.description)
-    setText(b.gate,rule.gate)
-    setText(b.effect,rule.effect)
+    setText(b.description,button.description)
+    setText(b.gate,card.ranks[b.rank].gate)
+    setText(b.effect,button.effects[b.rank])
 end
 
 local function pauseControls(ctx,menu,choice)

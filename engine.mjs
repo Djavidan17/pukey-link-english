@@ -498,7 +498,7 @@ export class Match {
       case 'bell': return `命中概率 ${value}%。`;
       case 'hammer': return rank === 1 ? `获得 1 张查验的概率 ${value}%。` :
         value ? `抽牌阶段另外获得 ${value} 张查验。` : '';
-      case 'doping': return `每个恶魔之肝降低 ${value} 点醉意，持续 2 回合。`;
+      case 'doping': return `每张恶魔之肝每杯最多减免 ${value} 点醉意，持续 2 次结算。`;
       case 'kiss': return `结算发牌后只保留 ${value} 张查验。`;
       case 'reset': return value ? `另获得 ${value} 张查验。` : '本级不额外获得查验。';
       default: return '';
@@ -511,7 +511,9 @@ export class Match {
       return {
         id, name: config.cards[id].name, symbol: config.cards[id].symbol, target: 'passive',
         description: config.cards[id].description, level: item.level, gate: 0, required: 0,
-        details: `每杯醉酒值 ${amount < 0 ? '−' : '+'}${Math.abs(amount)}，剩余 ${item.turns} 回合。`
+        details: id === 'liver'
+          ? `每杯最多减免 ${-amount} 点醉意，剩余 ${item.turns} 次结算。`
+          : `每杯醉酒值 +${amount}，剩余 ${item.turns} 回合。`
       };
     }
     const rank = this.cardLevel(player, id);
@@ -709,8 +711,17 @@ export class Match {
           totals.degrees += cup.abv;
         }
       }
-      const status = this.effects(p).reduce((sum, effect) => sum + effect.amount, 0);
-      let gain = total + cups.length * status;
+      let bonus = p.status.reduce((sum, effect) => sum + effect.amount, 0);
+      let liver = 0;
+      for (const card of p.hand) {
+        if (card.id === 'liver') liver -= passiveAmount(card);
+        else if (isPassive(card.id)) bonus += passiveAmount(card);
+      }
+      // Only positive changes can be reduced. Keep each cup's sobering effect.
+      let gain = cups.reduce((sum, cup) => {
+        const change = cup.abv + bonus;
+        return sum + (change > 0 ? Math.max(0, change - liver) : change);
+      }, 0);
       if (p.turn.half && chance(p.turn.half, this.rng)) gain = Math.trunc(gain / 2);
       if (p.id === this.anchor && this.has('decree')) gain = -gain;
       raw.set(p.id, total);

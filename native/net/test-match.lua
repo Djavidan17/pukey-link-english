@@ -324,10 +324,12 @@ local function verifyMeterStatuses()
       match.anchor = 2;
       const first = match.player(1);
       first.hand.push({ ...match.card('liver'), level: 1, turns: 1 });
+      first.intox = 10;
       first.overkill = 2;
       match.player(2).turn.forbidden = true;
       match.player(2).turn.need = 2;
       for (const cup of match.cups) cup.abv = 0;
+      Object.assign(match.cups[0], { key: 'water', abv: config.drinks.water.abv });
       nativeMatch = match;
     ]], 1)
     local session = assert(net.rules(source))
@@ -341,13 +343,14 @@ local function verifyMeterStatuses()
         return list
     end
     local first, second = table.unpack(view().players)
-    assert(effects(first).liver:find("-2", 1, true) and effects(first).overkill)
+    assert(effects(first).liver:find("每杯最多减免 2 点醉意，最低减到 0", 1, true) and effects(first).overkill)
     assert(effects(second).protect and effects(second).blocked and effects(second).cups)
     assert(not effects(first).protect and not effects(second).liver)
     assert(session:call("act", 1, view().version, "confirm-cups", 1, 0))
     assert(session:call("act", 2, view().version, "confirm-cups", 6, 0))
     local result = view()
     assert(result.phase == "result")
+    assert(result.last.entries[1].delta == -3 and result.last.entries[1].value == 7)
     assert(not effects(result.players[1]).liver and effects(result.players[1]).overkill)
     assert(not result.players[2].meterStatuses)
     assert(session:call("act", 1, result.version, "continue", 0, 0))

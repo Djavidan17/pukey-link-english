@@ -385,7 +385,10 @@ local function startRoom(mode, gameMode, code, creation)
     roomFailure = nil
     local ok, reason = rooms.start(room, mode, config, gameMode, portraitChoice, code, creation)
     if ok then log("Native lobby " .. mode .. " · " .. config.transport .. " · " .. (room.gameMode or ""))
-    else failedRoom(mode, reason) end
+    else
+        if room.quick then rooms.leave(room) end
+        failedRoom(mode, reason)
+    end
     return ok
 end
 
@@ -1183,6 +1186,7 @@ local function update()
         singleClicksError = problem
     end
     if room then
+        local wasQuick=room.quick
         local hadCode = room.code ~= nil or room.relayCode ~= nil
         local waitingForHost = room.mode == "host" and not room.seat
         local waitingForJoin = room.mode == "join" and not room.seat
@@ -1191,6 +1195,7 @@ local function update()
         elseif waitingForHost and room.mode == "idle" then failedRoom("host", room.status) end
         if waitingForJoin and room.mode == "idle" then failedRoom("join", room.status) end
         if hadCode and room.mode=="idle" then roomFailure=room.status end
+        if wasQuick and room.mode=="idle" and directory then directory.nextRead=0 end
     end
     if not directory and nativeInput then
         local count=require("character_library").load(root,nativeInput)
@@ -1203,12 +1208,32 @@ local function update()
     local browsing=current and current.lobby and not current.createDialog and not current.codeDialog
         and (not room or room.mode=="idle")
     directory:tick(room,browsing,os.time())
+    if room and room.quick and room.redirect and not room.view then
+        local code=room.redirect
+        rooms.leave(room)
+        directory:cancel()
+        directory.joinCode=code
+        directory.retryQuick=true
+        directory.nextRead=0
+    end
     if room and room.seat then
         testConnected=true
+        if room.quick and not room.authority and room.mode=="host" and not room.view
+            and rooms.quickReady(room) and not room.quick.failed then
+            beginMatch()
+            if not room.view then room.quick.failed=roomFailure or "开局失败，请退出房间后重试。" end
+        end
         if testStartSeats and room.mode=="host" and rooms.playerCount(room)==testStartSeats then
             testStartSeats=nil
             beginMatch()
         end
+    end
+    if room and room.quick and room.view and not room.quick.playing then
+        room.quick.playing=true
+        reopenLobby=true
+        disposeHall()
+    elseif room and room.quick and room.quick.playing and not room.view then
+        rooms.leave(room)
     end
     if room and room.view and room.config.scene=="original" then
         if waitingSession then
@@ -1220,7 +1245,7 @@ local function update()
         return
     end
     if nativeSession then closeNativeMatch(); return end
-    if room and room.seat and not room.awaitRoster and not room.leavingUntil and room.config.scene=="original" then
+    if room and room.seat and not room.quick and not room.awaitRoster and not room.leavingUntil and room.config.scene=="original" then
         reopenLobby=true
         updateWaiting()
         return
@@ -1360,7 +1385,7 @@ local function update()
         end
         return
     end
-    if not current.lobby and (reopenLobby or clicked(current.entry)) then
+    if not current.lobby and (reopenLobby or room and room.quick or clicked(current.entry)) then
         reopenLobby=nil
         current.lobby=hall.lobby(ctx,current)
         directory.nextRead=0
@@ -1369,15 +1394,35 @@ local function update()
     end
     if current.lobby then
         local busy=room and room.mode~="idle"
+        if directory.createQuick and not busy then
+            directory:cancel()
+            startRoom("host","party",nil,{quick=true,roomType=directory.pool=="A" and "public" or "casual"})
+            return
+        end
         if directory.joinCode and not busy then
             local code=directory.joinCode
-            directory:cancel()
+            directory.joinCode=nil
+            directory.joining=true
             startRoom("join",nil,code)
             return
         end
-        local action=hall.tickLobby(ctx,current.lobby,directory,busy,roomFailure or (busy and room.status))
+        local q=busy and room.quick
+        local message=roomFailure or (busy and room.status)
+        if q then
+            q.route=room.authority and "A" or room.config.transport=="relay" and "C" or "S"
+            message=q.failed or roomFailure or directory.hostMessage or rooms.reconnectNotice(room)
+                or (not room.seat and room.status or nil)
+        elseif directory.candidates then message=nil end
+        local action=hall.tickLobby(ctx,current.lobby,directory,busy,message,q)
         if action then roomFailure=nil end
-        if action=="exit" then
+        if action=="vote" then
+            local ok,err=rooms.voteQuick(room)
+            if not ok then roomFailure=err end
+        elseif action=="leaveQuick" then
+            rooms.leave(room)
+            directory:cancel()
+            directory.nextRead=0
+        elseif action=="exit" then
             if busy then rooms.leave(room) end
             disposeHall()
             local lib=StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")

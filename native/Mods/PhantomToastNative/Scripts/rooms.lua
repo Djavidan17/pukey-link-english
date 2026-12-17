@@ -227,6 +227,7 @@ function rooms.leave(room)
     room.socket:close()
     room.authority,room.playerId,room.reconnecting,room.beginPending,room.posted,room.listRetry=nil,nil,nil,nil,nil,nil
     room.awaitRoster,room.syncAt=nil,nil
+    room.quick,room.redirect=nil,nil
     clearReconnect(room)
     bar.reset(room)
     room.mode = "idle"
@@ -273,13 +274,28 @@ local function nextSeat(room)
     end
 end
 
+-- The authority sends an absolute vote mask with each roster. Never accept a peer's
+-- claimed seat or a vote count from the wire. A vacant seat cannot retain a vote.
+local function quickRoster(room,count,mask)
+    local q=room.quick or {}
+    q.count,q.mask,q.votes=count,mask,0
+    for i=0,3 do q.votes=q.votes+((mask>>i)&1) end
+    q.voted=(mask & (1 << (room.seat-1)))~=0
+    room.quick=q
+end
+
 local function announce(room)
     local number = rooms.playerCount(room)
+    local suffix=""
+    if room.quick and not room.match then
+        quickRoster(room,number,number>1 and room.quick.mask or 0)
+        suffix=" Q"..room.quick.mask
+    end
     local rules = gameModes[room.gameMode]
     for peer, seat in pairs(room.seats) do
         -- publishMatch sends READY together with the private resume snapshot.
         if not room.resuming[peer] then
-            room.socket:send(peer, ("READY %s %s %d %d"):format(protocolVersion, room.gameMode, number, seat))
+            room.socket:send(peer, ("READY %s %s %d %d%s"):format(protocolVersion, room.gameMode, number, seat, suffix))
         end
     end
     room.status = (room.code or room.relayCode) and ("%s\n%d/%d 在席 · %s"):format(
@@ -355,7 +371,11 @@ function rooms.start(room, mode, config, gameMode, portrait, code, creation)
             (kind=="casual" or kind=="private") and config.transport=="steam") then
             return nil,"房间类型与分区不匹配。"
         end
-        room.roomType,room.roomName=kind,creation.name
+        if creation.quick then
+            if kind=="private" or gameMode~="party" then return nil,"快速房间仅支持公开或休闲常规模式。" end
+            room.quick={count=1,mask=0,votes=0}
+        end
+        room.roomType,room.roomName=kind,room.quick and "快速房间" or creation.name
         room.public,room.wantPublic=kind~="private",kind~="private"
     end
     room.portrait = validPortrait(portrait) and portrait or "fam"
@@ -494,6 +514,7 @@ local function closeMatch(room, message)
 end
 
 local function releaseSeat(room, seat)
+    if room.quick then room.quick.mask=room.quick.mask & ~(1 << (seat-1)) end
     bar.depart(room,seat)
     room.lastRoster, room.lastPositions = nil, nil
     room.walkers[seat], room.walkRate[seat] = nil, nil
@@ -639,7 +660,32 @@ local function publishMatch(room)
     return true
 end
 
+function rooms.quickReady(room)
+    local q=room.quick
+    return q and q.count>=2 and (q.count==4 or q.votes==q.count)
+end
+
+local function vote(room,seat)
+    local q=room.quick
+    if not q or q.count<2 or room.match or room.view then return end
+    local mask=q.mask | (1 << (seat-1))
+    if mask~=q.mask then q.mask=mask;announce(room) end
+    return true
+end
+
+function rooms.voteQuick(room)
+    local q=room.quick
+    if not q or not room.seat or q.count<2 or room.view or q.voted or rooms.quickReady(room) then return end
+    if room.authority or room.mode=="join" then
+        return room.socket:send(room.hostPeer,"VOTE")
+    end
+    return vote(room,room.seat)
+end
+
 function rooms.beginMatch(room, rulesPath, settings)
+    if room.quick and (room.authority or not rooms.quickReady(room)) then
+        return nil,"正在等待其他玩家。"
+    end
     if room.mode ~= "host" or room.match or rooms.playerCount(room) < 2 then
         return nil, "需要至少两名玩家才能开始对局"
     end
@@ -739,6 +785,10 @@ function rooms.play(room, kind, subject, target)
 end
 
 function rooms.returnToLobby(room)
+    if room.quick and room.view and room.view.phase=="ended" then
+        rooms.leave(room)
+        return
+    end
     if room.authority then
         if room.mode=="host" and room.view and room.view.phase=="ended" then
             room.socket:send(1,"FINISH")
@@ -884,6 +934,14 @@ local function receiveHello(room, peer, data)
     room.socket:drop(peer)
 end
 
+local function readyFrame(data,peer)
+    local mode,count,seat,suffix=data:match("^READY "..protocolVersion.." (%a+) ([1-4]) ([1-4])(.*)$")
+    if not mode or peer and (count=="1" or seat=="1") then return end
+    if suffix=="" then return mode,count,seat end
+    local mask=tonumber((suffix:match("^ Q(%d%d?)$")))
+    if mask and mask<=15 then return mode,count,seat,mask end
+end
+
 local function serverStep(room)
     for _=1,16 do
         local event,_,data=room.socket:poll()
@@ -891,10 +949,11 @@ local function serverStep(room)
         if event=="error" then
             rooms.leave(room);room.status=data;return
         end
-        local mode,count,seat=data:match("^READY 20 (%a+) ([1-4]) ([1-4])$")
+        local mode,count,seat,mask=readyFrame(data)
         if mode and gameModes[mode] and mode~="duel" then
             room.gameMode,room.seat,room.hostPeer=mode,tonumber(seat),1
             room.mode=seat=="1" and "host" or "join"
+            if mask then quickRoster(room,tonumber(count),mask) end
             room.status="公开房 · "..count.."/4 在席"
         elseif data:sub(1,4)=="SIP " then
             bar.snapshot(room,data)
@@ -949,6 +1008,8 @@ function rooms.step(room)
             elseif event == "data" then
                 if not room.seats[peer] or data:sub(1, 6) == "HELLO " then
                     receiveHello(room, peer, data)
+                elseif data=="VOTE" then
+                    vote(room,room.seats[peer])
                 elseif not room.match and data:sub(1,4)=="SIP " then
                     bar.service(room,peer,data)
                 elseif not room.match and data:sub(1,2) == "W " then
@@ -987,11 +1048,12 @@ function rooms.step(room)
                     room.handshakeDeadline = os.time() + 22
                 end
             elseif event == "data" then
-                local gameMode, players, seat = data:match("^READY " .. protocolVersion .. " (%a+) ([2-4]) ([2-4])$")
+                local gameMode, players, seat, mask = readyFrame(data,true)
                 local rules = gameModes[gameMode]
                 if rules and tonumber(seat) <= rules.capacity and tonumber(players) <= rules.capacity then
                     room.gameMode = gameMode
                     room.seat = tonumber(seat)
+                    if mask then quickRoster(room,tonumber(players),mask) end
                     room.handshakeDeadline = nil
                     room.status = ("%s\n席位 %s · %s/%d 在席"):format(
                         gameMode == "duel" and "1v1 · 酒客" or rules.label, seat, players, rules.capacity)

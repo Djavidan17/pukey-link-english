@@ -509,12 +509,52 @@ function ui.tickCreate(ctx,p,dir)
     setText(p.hint,p.error or roomHints[p.roomType])
 end
 
-function ui.tickLobby(ctx,p,dir,busy,message)
-    if ctx.escape or ctx.click(p.exit) then return "exit" end
+-- A single modal lives on the hall canvas. The shield consumes pointer input
+-- without changing maps, controller focus or any of the tavern sessions.
+local function quickDialog(ctx,p)
+    local choice=scene.choiceTemplate(p.controller,ctx.valid)
+    local k=kit(ctx,p,choice,choice["Button Style"])
+    local q={}
+    q.shade=k:panel(0,0,1920,1080,{R=.006,G=.002,B=.009,A=.72},20)
+    q.panel=k:panel(475,286,970,508,black,21)
+    q.art=art(ctx,k,"UI/GameOver/daialgue_0316",481,292,958,496,22)
+    q.title=k:label("匹配成功",560,351,800,72,38,mint,23)
+    q.count=k:label("",560,449,800,62,29,ivory,23)
+    q.hint=k:label("",545,526,830,52,21,gold,23)
+    q.start=paperButton(k:button("",609,620,340,78,24))
+    q.leave=paperButton(k:button("退出房间",971,620,340,78,24))
+    return q
+end
+
+function ui.tickLobby(ctx,p,dir,busy,message,quick)
+    local matched=quick and quick.count>=2
+    if matched and not p.matching then p.matching=quickDialog(ctx,p) end
+    local box=p.matching
+    if box then
+        box.shade:SetVisibility(matched and 0 or 1)
+        for _,w in ipairs({box.panel,box.art,box.title,box.count,box.hint}) do w:SetVisibility(matched and 3 or 1) end
+        show(box.start,matched)
+        show(box.leave,matched)
+    end
+    setText(p.exit.label,quick and "退出房间" or "退出大厅")
+    p.exit.button:SetIsEnabled(not matched)
+    if matched then
+        local starting=quick.count==4 or quick.votes==quick.count
+        local canVote=not starting and not quick.voted
+        setText(box.count,("已经匹配人数 %d/4"):format(quick.count))
+        setText(box.start.label,("开始对局 %d/%d"):format(quick.votes,quick.count))
+        setText(box.hint,message or (starting and "正在开始对局…" or
+            quick.voted and "已选择开始，等待其他玩家" or "全员选择开始，或满 4 人自动开局"))
+        box.start.button:SetIsEnabled(canVote)
+        hoverButton(box.start)
+        hoverButton(box.leave)
+        if ctx.escape or ctx.click(box.leave) then return "leaveQuick" end
+        if ctx.click(box.start) and canVote then return "vote" end
+    elseif ctx.escape or ctx.click(p.exit) then return quick and "leaveQuick" or "exit" end
     local available=not busy and not dir.wanted and not dir.joinCode and dir.host~=nil and
         (not dir.pending or dir.pending.cancelled or dir.pending.op=="LIST")
-    local paging=dir.pages>1
-    local empty=#dir.rows==0
+    local paging=not quick and dir.pages>1
+    local empty=#dir.rows==0 and not quick
     for _,action in ipairs(p.actions) do hoverButton(action) end
     local casual=dir.pool=="S"
     local kind=casual and "休闲房" or "公开房"
@@ -546,6 +586,9 @@ function ui.tickLobby(ctx,p,dir,busy,message)
     for _,w in ipairs(p.columns) do w:SetVisibility(empty and 1 or 3) end
     for i,row in ipairs(p.rows) do
         local r=dir.rows[i]
+        if quick and i==1 then
+            r={id="local",name="快速房间",mode="party",quick=true,count=quick.count,route=quick.route or (casual and "S" or "A")}
+        elseif quick then r=nil end
         show(row.btn,r~=nil)
         row.btn.button:SetIsEnabled(available)
         local hot=r and available and row.btn.button:IsHovered()
@@ -560,7 +603,8 @@ function ui.tickLobby(ctx,p,dir,busy,message)
             if row.nameSize~=nameSize then
                 local f=row.labels[1].Font; f.Size=nameSize; row.labels[1]:SetFont(f);row.nameSize=nameSize
             end
-            for j,text in ipairs({r.name,lag,r.mode=="party" and "常规模式" or "快速模式",r.count.." / 4",
+            local label=not r.quick and r.name=="快速房间" and "快速房间（普通房）" or r.name
+            for j,text in ipairs({label,lag,r.mode=="party" and "常规模式" or "快速模式",r.count.." / 4",
                 r.route=="A" and "公开房" or r.route=="S" and "休闲房 · Steam" or r.route=="C" and "休闲房 · 中继" or "未知","加入"}) do
                 setText(row.labels[j],text)
                 tint(row.labels[j],(j==6 or hot) and mint or ivory)
@@ -574,6 +618,7 @@ function ui.tickLobby(ctx,p,dir,busy,message)
         (loading and "正在查找"..kind.."…" or "暂无"..kind)))
     setText(p.hint,(not empty or loading) and "" or (casual and "可创建休闲房或私有房。私有房仅限邀请或房间码加入。" or
         "创建一间公开房，等其他酒客入座吧。"))
+    if quick then message=message or ("快速房间 · 正在匹配 %d/4"):format(quick.count) end
     setText(p.status,message or dir.message or (casual and "仅匹配休闲房 · 房主裁定，普通中继可读取消息" or "仅匹配公开房 · 服务器裁定对局"))
 end
 

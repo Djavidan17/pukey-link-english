@@ -374,3 +374,22 @@ rooms.leave(host)
 local cancel = nextLobby
 pump(function() return not lobbies[cancel] end)
 print("Steam: idle, same-account rejoin, stranger rejected, resume retry, result wait, multiple outages, timeout, leave and disband.")
+
+-- The READY frame carries the flag even for list/code joins; no title matching.
+host,first,second,third=create(11),create(12),create(13),create(14)
+occupants={host,first,second,third}
+assert(rooms.start(host,"host",config,"party","fam",nil,{roomType="casual",quick=true}))
+pump(function()return host.code end)
+for i=2,4 do
+    assert(rooms.start(occupants[i],"join",config,nil,"fam",host.code))
+    pump(function()return occupants[i].quick and occupants[i].quick.count==i end)
+    if i==2 then
+        assert(rooms.voteQuick(first))
+        pump(function()return host.quick.votes==1 and first.quick.voted end)
+        assert(not rooms.beginMatch(host,rules))
+    end
+end
+assert(rooms.quickReady(host) and rooms.beginMatch(host,rules))
+pump(function()return first.view and second.view and third.view end)
+for _,r in ipairs(occupants) do assert(r.quick and #r.view.players==4);rooms.leave(r) end
+print("Steam stand-ins: Quick roster, votes and four-seat start passed.")

@@ -7,12 +7,14 @@ local function parse(data,pool)
     if not tag or #tag~=24 or total>256 or page>=total then return end
     local rows={}
     for line in rest:gmatch("[^\n]+") do
-        local id,mode,count,name,route,extra=line:match("^(%x+)\t(%a+)\t([1-3])\t([^\t]+)\t([ACS])(.*)$")
+        local id,mode,count,name,route,extra=line:match("^(%x+)\t(%a+)\t([1-3])\t([^\t]+)\t([ACSacs])(.*)$")
+        local quick=route and route:match("%l")~=nil
+        if route then route=route:upper() end
         local hint=extra and extra:match("^\t([ -~]+)$")
         if extra and extra~="" and (not hint or #hint>1023 or route=="A") then return end
         if not id or #id~=8 or (mode~="party" and mode~="fast") or (pool=="A")~=(route=="A") or
             #rows>=16 or utf8.len(name)>20 or name:find("[%c<>]") then return end
-        rows[#rows+1]={id=id,name=name,mode=mode,count=tonumber(count),route=route,hint=hint}
+        rows[#rows+1]={id=id,name=name,mode=mode,count=tonumber(count),route=route,hint=hint,quick=quick}
     end
     return rows,tag,page,total
 end
@@ -61,6 +63,7 @@ function directory.new(net,host)
     end
     function d:cancel()
         self.wanted,self.joinCode,self.candidates,self.message=nil,nil,nil,nil
+        self.createQuick,self.joining,self.retryQuick=nil,nil,nil
         if self.pending then self.pending.cancelled=true end
     end
     function d:switch()
@@ -68,17 +71,24 @@ function directory.new(net,host)
         self.pool=self.pool=="A" and "S" or "A"
         self.rows,self.tag,self.page,self.pages,self.nextRead={},nil,0,1,0
     end
+    function d:nextCandidate()
+        if not self.candidates then return end
+        local row=table.remove(self.candidates,1)
+        if row then return self:request("OPEN",row.id) end
+        self.candidates=nil
+        self.createQuick=true
+        self.message="正在创建快速房间…"
+    end
     function d:complete(item,status,data,now,elapsed)
         if item.cancelled or self.pool~=item.pool then return end
         if item.op=="OPEN" then
             local route,_,cipher=cloud.parse(data)
             if status==200 and type(data)=="string" and ((self.pool=="A" and route=="A") or
                 (self.pool=="S" and ((route=="C" and not cipher) or require("steam_rooms").parseCode(data)))) then
-                self.candidates=nil
-                self.joinCode,self.message=data,"正在加入酒馆…";return
+                self.joinCode,self.message=data,"正在加入房间…";return
             end
-            if status==404 and self.candidates and #self.candidates>0 then
-                self:request("OPEN",table.remove(self.candidates,1).id);return
+            if status==404 and self.candidates then
+                self:nextCandidate();return
             end
         elseif status==204 and item.op=="LIST" then
             updateLatency(net,self.rows,elapsed)
@@ -88,8 +98,14 @@ function directory.new(net,host)
             if rows then
                 self.message,self.nextRead,self.backoff=nil,now+15,3
                 if item.op=="QUICK" then
-                    if #rows==0 then self.message=self.pool=="S" and "暂无可匹配的休闲房。" or "暂无可匹配的公开房。";return end
-                    self.candidates=rows;self:request("OPEN",table.remove(rows,1).id)
+                    -- Preserve the directory order within each group.
+                    self.candidates={}
+                    for _,quick in ipairs({true,false}) do
+                        for _,row in ipairs(rows) do
+                            if row.quick==quick then self.candidates[#self.candidates+1]=row end
+                        end
+                    end
+                    self:nextCandidate()
                 else
                     updateLatency(net,rows,elapsed)
                     self.rows,self.tag,self.page,self.pages=rows,tag,page,total
@@ -107,6 +123,7 @@ function directory.new(net,host)
         for _ in pairs(r.seats) do count=count+1 end
         if r.roomType=="private" then return end
         local wanted=not r.encrypted and (r.wantPublic==true or (r.wantPublic==nil and r.public)) and count<4 and not r.match and not r.view
+            and not (r.quick and r.quick.playing)
         local steam=r.code~=nil
         local socket=r.socket
         if steam then
@@ -115,11 +132,14 @@ function directory.new(net,host)
                 r.listRetry=now+60
             end
             socket=r.listing
-            if not socket then return end
+            if not socket then
+                if r.quick and wanted then self.hostMessage="快速房间登记失败，正在等待重试。" end
+                return
+            end
             local event=socket:poll()
             if event=="error" then
                 r.listing,r.posted,r.publicPass=nil,nil,nil
-                self.hostMessage="公开登记失败，可通过 Steam 邀请好友。";return
+                self.hostMessage=r.quick and "快速房间登记失败，正在等待重试。" or "公开登记失败，可通过 Steam 邀请好友。";return
             end
         end
         if not socket or not socket.ready then return end
@@ -155,15 +175,29 @@ function directory.new(net,host)
                 end
             end
         end
-        if r and r.mode=="host" and r.seat and (r.relayCode or r.code) then return self:publish(r,now) end
+        if self.joining then
+            if r and r.seat then self:cancel()
+            elseif not r or r.mode=="idle" then
+                self.joining,self.message=nil,nil
+                if self.retryQuick then
+                    self.retryQuick=nil
+                    self:request("QUICK")
+                else self:nextCandidate() end
+            end
+        end
+        if r and r.mode=="host" and r.seat and (r.relayCode or r.code) then
+            self:publish(r,now)
+            return
+        end
         self.hostMessage=nil
-        if self.pending or not browse or self.joinCode then return end
+        if self.pending or not browse or self.joinCode or self.createQuick then return end
         if not self.wanted and now>=self.nextRead then self:request("LIST",self.page) end
         local item=self.wanted
         if not item then return end
         local parts={item.op,item.value or 0}
         if item.op~="OPEN" then parts[3]=item.op=="LIST" and item.value==self.page and self.tag or "-" end
         if item.op=="LIST" and item.pool=="S" then parts[3]="P"..parts[3] end
+        if item.op~="OPEN" then parts[3]="Q"..parts[3] end
         parts[#parts+1]=item.pool
         if net.directorySend(self.host,table.concat(parts,"\t")) then self.pending,self.wanted=item,nil
         else self.message="暂时无法连接大厅。";self.nextRead=now+5;self.wanted,self.candidates=nil,nil end

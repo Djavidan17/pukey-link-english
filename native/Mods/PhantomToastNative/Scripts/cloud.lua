@@ -115,7 +115,7 @@ function cloud.open(r,route,code)
         if not key then return end
         sock.digest=r.wire(0,key,"owner-v20")
         return signed(("NEW %s %s %d %s %s %s %s"):format(route,r.gameMode,r.config.cap or 34,
-            r.portrait,nick(r),sock.digest,hex(r.roomName)))
+            r.portrait,nick(r),sock.digest,hex(r.roomName))..(r.quick and " Q" or ""))
     end
     function sock:poll()
         if self.closed then return end
@@ -177,6 +177,9 @@ function cloud.open(r,route,code)
                     if roomCode then return "hosted",0,roomCode:sub(5) end
                     return "connected",1
                 end
+            elseif self.hosting and r.quick and msg:sub(1,9)=="REDIRECT " then
+                r.redirect=msg:sub(10)
+                return
             elseif msg=="P" then
             elseif route=="A" then
                 local tag=msg:byte(1)&127

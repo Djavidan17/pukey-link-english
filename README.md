@@ -4,7 +4,9 @@
 
 ## 安装
 
-[下载 PhantomToast-Native-1.2.3.zip](https://github.com/carbondioxidec3d2/pukey-link/releases/download/v1.2.3/PhantomToast-Native-1.2.3.zip)，完整解压到新文件夹后启动 `together.exe`。**协议 20，请同桌玩家一起更新。** 需要安装并登录 Steam，支持原版 Build 27229662、27263398 和 27430232（原版 1.0.3）。进入主菜单后选择「联机游戏」。
+[下载 PhantomToast-Native-1.2.4.zip](https://github.com/carbondioxidec3d2/pukey-link/releases/download/v1.2.4/PhantomToast-Native-1.2.4.zip)，完整解压到新文件夹后启动 `together.exe`。**协议 20，请同桌玩家一起更新。** 需要安装并登录 Steam，支持原版 Build 27229662、27263398 和 27430232（原版 1.0.3）。进入主菜单后选择「联机游戏」。
+
+**快速匹配** 会优先加入当前分区的快速房间，没有可加入的房间时会自动建房。快速房间的玩家留在大厅等候，2～3 人全票同意或满 4 人时直接开局。请使用 v1.2.4 查看和加入快速房间。
 
 从 v1.0.11 升级需手动下载。以后可以在主界面右上角点击「检查更新」。若升级原版 1.0.3 后旧启动器无法启动，请下载上方 ZIP 手动安装并保留旧目录。手动安装只需 ZIP。
 

@@ -125,6 +125,25 @@ press(lobby.next); step(); assert(list.op=="LIST" and list.id==1)
 lobby.rows[1].btn.button.hover=true; step()
 assert(lobby.rows[1].focus.v==3 and lobby.rows[1].bg.v==1)
 assert(lobby.serverMark.v==3 and lobby.casualMark.v==1)
+local q={count=1,votes=0,route="A"}
+local function matchStep() return ui.tickLobby(ctx,lobby,list,true,nil,q) end
+matchStep()
+assert(not lobby.matching and lobby.exit.label.value=="退出房间")
+assert(lobby.rows[1].labels[1].value=="快速房间" and not lobby.rows[1].btn.button.enabled)
+press(lobby.exit);assert(matchStep()=="leaveQuick")
+q.count=2; matchStep()
+local dialog=lobby.matching
+assert(dialog.title.value=="匹配成功" and dialog.count.value=="已经匹配人数 2/4")
+assert(dialog.start.label.value=="开始对局 0/2" and dialog.leave.label.value=="退出房间")
+press(dialog.start);assert(matchStep()=="vote")
+q.count,q.votes,q.voted=3,1,true
+press(dialog.start);assert(not matchStep() and not dialog.start.button.enabled)
+assert(dialog.start.label.value=="开始对局 1/3")
+press(dialog.leave);assert(matchStep()=="leaveQuick")
+ctx.escape=true;assert(matchStep()=="leaveQuick");ctx.escape=false
+q.count=1;matchStep();assert(dialog.shade.v==1 and dialog.start.widget.v==1)
+q.count=4;q.voted=false;matchStep();assert(not dialog.start.button.enabled and dialog.hint.value:find("正在开始"))
+step();assert(lobby.exit.label.value=="退出大厅" and dialog.shade.v==1)
 local public=ui.create(ctx,menu,list.pool)
 ctx.escape=true
 assert(ui.tickCreate(ctx,public,list)=="close")

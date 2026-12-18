@@ -64,10 +64,13 @@ namespace PhantomToast.Native
             var root = Path.Combine(Path.GetFullPath(args[0]),"qa-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             string json = @"{""tag_name"":""v1.0.11"",""prerelease"":false,""draft"":false,""body"":""更新内容"",
-                ""assets"":[{""name"":""PhantomToast-Native-1.0.11.zip"",""size"":9412896,""state"":""uploaded""},
-                {""name"":""PhantomToast-Native-1.0.11.zip.sig"",""size"":384,""state"":""uploaded""}]}";
+                ""assets"":[{""name"":""PUKEY GODDESS SHOT TRICK Phantom Toast v1.0.11.zip"",""size"":9412896,""state"":""uploaded""},
+                {""name"":""PUKEY GODDESS SHOT TRICK Phantom Toast v1.0.11.zip.sig"",""size"":384,""state"":""uploaded""}]}";
             var offer = Parse(json,"1.0.9");
             Expect(offer.Signed && offer.Notes=="更新内容" && offer.Size==9412896);
+            string legacyJson = json.Replace("PUKEY GODDESS SHOT TRICK Phantom Toast v1.0.11", "PhantomToast-Native-1.0.11");
+            var legacyOffer = Parse(legacyJson,"1.0.9");
+            Expect(legacyOffer.Signed && legacyOffer.ZipUrl.EndsWith("/PhantomToast-Native-1.0.11.zip"));
             Expect(Parse(json,"1.0.11")==null && Parse(json,"1.1.0")==null);
             Expect(Updates.IdleTimeoutMs==300000);
             const string mirror="https://pan.quark.cn/s/a9BC_1-x?pwd=xy12";

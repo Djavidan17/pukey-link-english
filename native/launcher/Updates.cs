@@ -19,6 +19,7 @@ namespace PhantomToast.Native
         internal const string Repo = "carbondioxidec3d2/pukey-link";
         internal const string Latest = "https://api.github.com/repos/" + Repo + "/releases/latest";
         internal const string Releases = "https://github.com/" + Repo + "/releases";
+        internal const string PackagePrefix = "PUKEY GODDESS SHOT TRICK Phantom Toast v";
         internal const int MaxZip = 64 * 1024 * 1024;
         internal const int IdleTimeoutMs = 5 * 60 * 1000;
         internal static readonly string Root = Path.Combine(
@@ -47,10 +48,10 @@ namespace PhantomToast.Native
         }
         internal sealed class Offer
         {
-            internal string Version, Notes, Digest, Mirror;
+            internal string Version, Notes, Digest, Mirror, ZipName;
             internal long Size, ZipId, SignatureId;
             internal bool Signed;
-            internal string ZipUrl { get { return Releases + "/download/v" + Version + "/PhantomToast-Native-" + Version + ".zip"; } }
+            internal string ZipUrl { get { return Releases + "/download/v" + Version + "/" + ZipName; } }
         }
         internal static string QuarkLink(string notes)
         {
@@ -101,15 +102,17 @@ namespace PhantomToast.Native
             var mirror = QuarkLink(release.body);
             if (mirror != null && remember != null) remember(mirror);
             if (new Version(version) <= new Version(installed)) return null;
-            var name = "PhantomToast-Native-" + version + ".zip";
+            var name = PackagePrefix + version + ".zip";
+            var legacy = "PhantomToast-Native-" + version + ".zip";
             var assets = (release.assets ?? new Asset[0]).Where(a => a != null && a.state == "uploaded").ToList();
-            var zip = assets.SingleOrDefault(a => a.name == name);
-            var sig = assets.SingleOrDefault(a => a.name == name + ".sig");
+            var zip = assets.SingleOrDefault(a => a.name == name) ?? assets.SingleOrDefault(a => a.name == legacy);
+            var actualName = zip == null ? name : zip.name;
+            var sig = assets.SingleOrDefault(a => a.name == actualName + ".sig");
             var text = Regex.Replace(release.body ?? "", @"[\p{Cf}\x00-\x08\x0b\x0c\x0e-\x1f]", "");
             return new Offer {
                 Version = version, Mirror = mirror, Notes = text.Substring(0, Math.Min(5000, text.Length)),
                 Size = zip == null ? 0 : zip.size, Digest = zip == null ? null : zip.digest,
-                ZipId = zip == null ? 0 : zip.id, SignatureId = sig == null ? 0 : sig.id,
+                ZipName = actualName, ZipId = zip == null ? 0 : zip.id, SignatureId = sig == null ? 0 : sig.id,
                 Signed = zip != null && zip.size > 0 && zip.size <= MaxZip && sig != null && sig.size == 384
             };
         }

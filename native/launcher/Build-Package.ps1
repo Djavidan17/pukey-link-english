@@ -13,7 +13,7 @@ $version=$exe.VersionInfo.ProductVersion
 if ($version -notmatch '^\d+\.\d+\.\d+$' -or $exe.VersionInfo.FileVersion -ne "$version.0") {throw 'Invalid launcher version'}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $output=(New-Item -ItemType Directory -Path $Destination -Force).FullName
-$target=Join-Path $output "PhantomToast-Native-$version.zip"
+$target=Join-Path $output "PUKEY GODDESS SHOT TRICK Phantom Toast v$version.zip"
 if(Test-Path -LiteralPath $target){throw "Package already exists: $target"}
 
 # The release is an explicit inventory. Never copy a profile, a game installation or a whole development tree.

@@ -21,7 +21,7 @@ Copy-Item -LiteralPath native\net\obj\phantomnet.dll -Destination native\Mods\Ph
 & .\native\launcher\Build-Package.ps1
 ```
 
-构建脚本会先编译 Rust 通信库和 C/C++ 网络模块。打包时，脚本编译完整启动器，按清单收集客户端、图标、使用说明和许可，逐项核对后写入 `output/版本包/预览版/PhantomToast-Native-1.3.1.zip`。同名文件存在时可通过 `-Destination` 指定新目录。完整解压后运行 `together.exe`。
+构建脚本会先编译 Rust 通信库和 C/C++ 网络模块。打包时，脚本编译完整启动器，按清单收集客户端、图标、使用说明和许可，逐项核对后写入 `output/版本包/预览版/PUKEY GODDESS SHOT TRICK Phantom Toast v1.3.1.zip`。同名文件存在时可通过 `-Destination` 指定新目录。完整解压后运行 `together.exe`。
 
 聊天输入由 native/net/chat_input.h 和 phantomnet.c 一起编译，运行时使用随源码提供的 chat_art 贴图和帧时长表。
 
@@ -54,3 +54,6 @@ cd native\net
 cl /nologo /std:c++17 /utf-8 /O2 /MT /Foobj\ test-steam-invite.cpp steam_invite.cpp /link /OUT:obj\test-steam-invite.exe
 obj\test-steam-invite.exe
 ```
+
+
+后续版本的 ZIP 和签名文件统一使用 PUKEY GODDESS SHOT TRICK Phantom Toast v<版本>.zip 与同名 .zip.sig。

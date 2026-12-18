@@ -1,4 +1,4 @@
-# 《酒鬼女神的酒诡 朋友的酒（PUKEY GODDESS SHOT TRICK Phantom Toas）》联机模组
+# 《酒鬼女神的酒诡 朋友的酒（PUKEY GODDESS SHOT TRICK Phantom Toast）》联机模组
 
 碳十一制作的 Windows 非官方联机 Mod。在 Steam 原版游戏进程内提供 2～4 人「酒客」模式，可在裁度局或娱乐场开房、匹配。常规模式有 3 条命，极速模式只有 1 条命。
 

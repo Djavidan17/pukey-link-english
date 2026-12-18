@@ -92,6 +92,23 @@ local function build(u)
     frames=frames or assert(loadfile(u.path.."frames.lua"))()
     local root=widget(u,u.p.canvas,"CanvasPanel",0,0,1920,1080,200)
     u.root=root
+    -- Keep a real EditableText in the UI tree as the Windows IME receiver.
+    -- The visible editor remains our custom text row, while Slate handles
+    -- composition, candidate selection, caret editing and committed Unicode.
+    u.imeInput=u.ctx.construct("/Script/UMG.EditableText",u.p.owner)
+    local imeSlot=root:AddChildToCanvas(u.imeInput)
+    -- Keep the receiver over the visible editor's caret area. It remains
+    -- behind the custom chat panel, while Windows can place the IME candidate
+    -- window beside the actual line instead of at an off-screen -8,-8 anchor.
+    imeSlot:SetPosition({X=52,Y=979})
+    imeSlot:SetSize({X=396,Y=52})
+    imeSlot:SetZOrder(-1)
+    u.imeInput:SetVisibility(3)
+    u.imeInput:SetRenderOpacity(0)
+    u.imeInput.ClearKeyboardFocusOnCommit=false
+    u.imeInput.AllowContextMenu=true
+    u.imeInput:SetText(FText(""))
+    u.imeValue=""
     u.tags,u.lines,u.feed,u.icons,u.slices,u.radial={},{},{},{},{},{}
     for i=1,4 do u.tags[i]=sprite(u,root,0,0,158) end
     for i=1,3 do u.feed[i]=row(u,root,32,540+(i-1)*54,800) end
@@ -243,7 +260,17 @@ local function typeText(u,chars,now)
     local display=(u.tail=="" and "说点什么…" or u.tail)..(now%1<.6 and "│" or "")
     if u.lastText~=display then text(u.editor,display);u.lastText=display end
 end
+local function syncIme(u)
+    if not u.imeInput or not u.ctx.valid(u.imeInput) then return end
+    local value=u.imeInput:GetText():ToString()
+    if value~=u.imeValue then
+        u.draft=value
+        u.imeValue=value
+        u.previousDraft=nil
+    end
+end
 local function editor(u,click,chars,now)
+    syncIme(u)
     if hit(click,582,602,82,72) then
         u.net.chatInput(false);u.edit=false;return
     elseif hit(click,529,965,116,64) then chars=chars.."\r"
@@ -260,6 +287,10 @@ local function editor(u,click,chars,now)
         end
     elseif click then u.picker=false end
     typeText(u,chars,now)
+    if u.imeInput and u.imeValue~=u.draft then
+        u.imeInput:SetText(FText(u.draft))
+        u.imeValue=u.draft
+    end
     show(u.pick,u.picker)
     if u.picker then
         for i,v in ipairs(u.icons) do
@@ -276,12 +307,13 @@ local function sector(point)
     if x*x+y*y<135*135 then return end
     return math.floor(math.atan(x,-y)*3/math.pi+.5)%6+1
 end
-local function radial(u,point,click,release,now)
+local function radial(u,point,click,release,now,page)
     local aim=click or point
     local overArrow=hit(aim,826,498,70,89) or hit(aim,1028,498,70,89)
     local j=not overArrow and sector(aim) or nil
     local flip=click and overArrow
     if flip then u.page=1-u.page;j=nil end
+    if page and page~=0 then u.page=(u.page+page)%2;j=nil end
     if release or (click and j) then
         if j then submit(u,"R",u.page*6+j,now) end
         u.net.chatInput(false);u.open=false;return
@@ -292,7 +324,7 @@ local function radial(u,point,click,release,now)
     end
     if u.highlight~=j or u.prevPage~=u.page then
         text(u.title,j and chat.names[u.page*6+j] or "表情")
-        text(u.hint,j and "松开 E 发送" or "Esc 取消")
+        text(u.hint,j and "松开 E 发送" or "A / D 翻页  ·  Esc 取消")
         text(u.number,(u.page+1).." / 2")
         u.highlight,u.prevPage=j,u.page
     end
@@ -344,17 +376,41 @@ local function reactions(u,s,screen,bar,now)
         animate(u,v,icon,elapsed)
     end
 end
+local function worldInputLock(u,locked)
+    if not u.p.controller then return end
+    if locked then
+        if u.inputLocked then return end
+        u.p.controller:SetIgnoreMoveInput(true)
+        u.p.controller:SetIgnoreLookInput(true)
+        u.inputLocked=true
+    elseif u.inputLocked then
+        u.inputLocked=false
+        if u.p.controller.ResetIgnoreMoveInput then u.p.controller:ResetIgnoreMoveInput()
+        else u.p.controller:SetIgnoreMoveInput(false) end
+        if u.p.controller.ResetIgnoreLookInput then u.p.controller:ResetIgnoreLookInput()
+        else u.p.controller:SetIgnoreLookInput(false) end
+    end
+end
 local function cursor(u,bar,want)
-    if not bar or u.cursor==want then return end
+    if bar or (not want and u.inputLocked) then worldInputLock(u,want) end
     local p=u.p
-    if want then
+    if want and not u.cursor then
         u.cursor=true
-        p.controller.bShowMouseCursor=true
-        p.library:SetInputMode_GameAndUIEx(p.controller,p.surface,0,false,true)
-    elseif u.cursor then
+        -- The match viewport captures clicks in the native window, while the
+        -- tavern uses Slate mouse events. Both contexts still need the same
+        -- UI-only focus path so EditableText can receive Windows IME input.
+        if bar then p.controller.bShowMouseCursor=true end
+        -- UI-only routing prevents Backspace, Enter and IME control keys from
+        -- reaching the original 3D interaction layer while chat is active.
+        p.library:SetInputMode_UIOnlyEx(p.controller,u.imeInput or p.surface,0,true)
+        if u.imeInput and u.imeInput.SetUserFocus then
+            u.imeInput:SetUserFocus(p.controller)
+            u.imeInput:SetKeyboardFocus()
+        end
+    elseif not want and u.cursor then
         u.cursor=false
-        if not bar.activity and not bar.menu and not bar.talk then
-            p.controller.bShowMouseCursor=false
+        if not bar or not bar.activity and not bar.menu and not bar.talk then
+            if bar then p.controller.bShowMouseCursor=false end
             p.library:SetInputMode_GameOnly(p.controller,true)
         end
     end
@@ -364,13 +420,13 @@ local function update(u,r,screen,bar,active)
         u.net.chatInput(false)
         if u.root then show(u.root,false) end
         u.picker,u.draft,u.edit,u.open=false,"",false,false
-        if bar then u.cursor=false end
+        cursor(u,bar,false)
         return
     end
     local now=os.clock()
     local click=screen and screen.filteredClick
     local entry=not u.edit and not u.open and hit(click,24,990,210,66)
-    local mode,chars,scroll,x,y,w,h=u.net.chatInput(true,bar~=nil,u.picker,entry)
+    local mode,chars,scroll,page,x,y,w,h=u.net.chatInput(true,bar~=nil,u.picker,entry)
     if entry then screen.filteredClick=nil end
     local s=chat.state(r)
     if not u.root then
@@ -381,8 +437,12 @@ local function update(u,r,screen,bar,active)
     local point=screen and screen.pointer or original.pointer(u.p.controller,u.ctx.valid)
     local tap=match.clickPoint(x,y,w,h)
     u.edit,u.open=mode=="edit",mode=="wheel" or mode=="send"
+    -- Lock the 3D controller as soon as E is held, before the radial wheel
+    -- appears. This prevents a held movement key from moving the pawn during
+    -- the 320 ms wheel-opening threshold.
+    if bar then worldInputLock(u,mode=="hold" or u.open or u.edit) end
     if u.edit then editor(u,tap or click,chars,now) else u.draft,u.picker="",false end
-    if u.open then radial(u,point,tap or click,mode=="send",now) end
+    if u.open then radial(u,point,tap or click,mode=="send",now,page) end
     if screen and (u.open or mode=="send" or (u.edit and
         (hit(point,24,602,640,454) or (u.picker and hit(point,676,690,370,366))))) then
         screen.pointer=nil

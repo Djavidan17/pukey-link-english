@@ -350,15 +350,43 @@ local function clicked(control)
     return true
 end
 
-local function requestUpdate(item)
+local function signalUpdateLauncher()
     -- A per-launch pipe is only a doorbell. No command, URL or process name
     -- comes from the game, and the launcher owns all network and UI work.
     local pipe=updatePipe and updatePipe:match("^PhantomToastUpdate%-%x+$") and
         io.open("\\\\.\\pipe\\"..updatePipe,"rb")
-    if pipe then pipe:close() end
-    log(pipe and "Manual update check requested" or "Update launcher unavailable or busy")
-    item.label:SetText(FText(pipe and "正在检查…" or "请查看启动器"))
-    item.resetAt=os.clock()+2
+    if not pipe then return false end
+    pipe:close()
+    return true
+end
+
+local function requestUpdate(item)
+    -- The game can reach the title screen before the launcher has created its
+    -- listener. Retry briefly so that startup timing does not look like a dead
+    -- button. A directly launched game still reports the real cause clearly.
+    item.updateRetryUntil=os.clock()+1.5
+    item.updateRetryAt=0
+    item.label:SetText(FText("正在连接启动器…"))
+end
+
+local function tickUpdateRequest(item)
+    if not item.updateRetryUntil then return end
+    local now=os.clock()
+    if now < (item.updateRetryAt or 0) then return end
+    item.updateRetryAt=now+0.1
+    if signalUpdateLauncher() then
+        item.updateRetryUntil=nil
+        item.updateRetryAt=nil
+        log("Manual update check requested")
+        item.label:SetText(FText("正在检查…"))
+        item.resetAt=now+2
+    elseif now>=item.updateRetryUntil then
+        item.updateRetryUntil=nil
+        item.updateRetryAt=nil
+        log("Update launcher unavailable or busy; start the game with together.exe")
+        item.label:SetText(FText("启动器未连接"))
+        item.resetAt=now+3
+    end
 end
 
 local function failedRoom(mode, reason)
@@ -1330,11 +1358,12 @@ local function update()
     end
     local check=current.updateButton
     if check and not current.lobby and not current.importer and not current.codeDialog then
+        tickUpdateRequest(check)
         if check.resetAt and os.clock()>=check.resetAt then
             check.label:SetText(FText("检查更新"))
             check.resetAt=nil
         end
-        if clicked(check) and not check.resetAt then requestUpdate(check); return end
+        if clicked(check) and not check.resetAt and not check.updateRetryUntil then requestUpdate(check); return end
     end
     if not current.lobby and not current.importer and clicked(current.importButton) then
         current.importer=hall.importer(ctx,current)

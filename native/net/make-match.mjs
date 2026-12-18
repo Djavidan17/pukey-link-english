@@ -284,8 +284,8 @@ const files = new Map([
 ]);
 
 // A human reviews prose and settlement order. Regeneration alone cannot sign off.
-// The public repository ships the client rule sources. The private service keeps its own server-side review inputs.
-const rust = [];
+const rust = ['', '/action', '/cards', '/settlement', '/view'].map(part =>
+  read('../cloud/src/rules_native' + part + '.rs'));
 const prose = [guide, comparison].map(s => s.replace(/\bv?\d+\.\d+\.\d+\b/g, 'VERSION').replace(/\d{4}-\d\d-\d\d/g, 'DATE'));
 const review = createHash('sha256').update(JSON.stringify([source, rules, adapter, catalog, rust, prose])).digest('hex') + '\n';
 if (mode === '--check') {

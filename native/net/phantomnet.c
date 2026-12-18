@@ -281,6 +281,13 @@ static void name_commit(HWND window) {
     ImmReleaseContext(window, context);
 }
 
+static int chat_ime_key(WPARAM key) {
+    return key == VK_PROCESSKEY || key == VK_PACKET || key == VK_KANA ||
+        key == VK_HANGUL || key == VK_JUNJA || key == VK_FINAL ||
+        key == VK_HANJA || key == VK_CONVERT || key == VK_NONCONVERT ||
+        key == VK_MODECHANGE || key == VK_IME_ON || key == VK_IME_OFF;
+}
+
 // The original menu uses WASD and other printable keys for navigation.
 // Keep these key events out of the menu while Windows sends translated
 // WM_CHAR/IME text to Slate. Keep editor shortcuts and navigation intact.
@@ -289,6 +296,17 @@ static int name_key(WPARAM key) {
         !(GetKeyState(VK_MENU) & 0x8000) && (key == VK_SPACE ||
         (key >= '0' && key <= '9') || (key >= 'A' && key <= 'Z') ||
         (key >= VK_NUMPAD0 && key <= VK_NUMPAD9));
+}
+
+// The room-code editor is a Slate widget, but the original title menu still
+// sees ordinary printable key messages on the native window. Consume those
+// messages while letting WM_CHAR and IME composition reach Slate. Editing and
+// navigation keys remain available to the focused widget.
+static int room_code_key(WPARAM key) {
+    if (!room_code_input || chat_ime_key(key) ||
+        (GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000)) return 0;
+    return ((key >= 0x20 && key <= 0x7e) ||
+         (key >= VK_NUMPAD0 && key <= VK_NUMPAD9));
 }
 
 #include "chat_input.h"
@@ -300,7 +318,7 @@ static LRESULT CALLBACK single_click_window(HWND window, UINT message, WPARAM wp
     switch (message) {
     case WM_IME_STARTCOMPOSITION: composing = 1; ime_echo = 0; break;
     case WM_IME_COMPOSITION:
-        if ((room_name_focus || chat_edit) && (lparam & GCS_RESULTSTR)) name_commit(window);
+        if (room_name_focus && (lparam & GCS_RESULTSTR)) name_commit(window);
         break;
     case WM_IME_ENDCOMPOSITION: composing = ime_echo = 0; break;
     case WM_KEYDOWN:
@@ -309,6 +327,7 @@ static LRESULT CALLBACK single_click_window(HWND window, UINT message, WPARAM wp
             return 0;
         }
         if (name_key(wparam)) return 0;
+        if (room_code_key(wparam)) return 0;
         if (room_code_input && (wparam == 'C' || wparam == 'V') &&
             (GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000)) {
             if (!(lparam & (1L << 30))) room_code_shortcut = wparam;
@@ -317,6 +336,7 @@ static LRESULT CALLBACK single_click_window(HWND window, UINT message, WPARAM wp
         break;
     case WM_KEYUP:
         if (name_key(wparam)) return 0;
+        if (room_code_key(wparam)) return 0;
         if (wparam == VK_ESCAPE && escape_down) {
             escape_down = 0;
             return 0;

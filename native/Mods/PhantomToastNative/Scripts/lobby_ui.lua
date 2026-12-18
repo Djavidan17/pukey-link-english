@@ -590,8 +590,10 @@ function ui.tickLobby(ctx,p,dir,busy,message,quick)
             r={id="local",name="快速房间",mode="party",quick=true,count=quick.count,route=quick.route or (casual and "S" or "A")}
         elseif quick then r=nil end
         show(row.btn,r~=nil)
-        row.btn.button:SetIsEnabled(available)
-        local hot=r and available and row.btn.button:IsHovered()
+        local joinable=available and r~=nil and not r.playing
+        row.btn.button:SetIsEnabled(joinable)
+        if not joinable then row.btn.held,row.btn.fired=false,false end
+        local hot=joinable and row.btn.button:IsHovered()
         row.bg:SetVisibility(r and not hot and 3 or 1)
         row.focus:SetVisibility(hot and 3 or 1)
         row.arrow:SetVisibility(hot and 3 or 1)
@@ -605,11 +607,11 @@ function ui.tickLobby(ctx,p,dir,busy,message,quick)
             end
             local label=not r.quick and r.name=="快速房间" and "快速房间（普通房）" or r.name
             for j,text in ipairs({label,lag,r.mode=="party" and "常规模式" or "快速模式",r.count.." / 4",
-                r.route=="A" and "公开房" or r.route=="S" and "休闲房 · Steam" or r.route=="C" and "休闲房 · 中继" or "未知","加入"}) do
+                r.route=="A" and "公开房" or r.route=="S" and "休闲房 · Steam" or r.route=="C" and "休闲房 · 中继" or "未知",r.playing and "游戏中" or "加入"}) do
                 setText(row.labels[j],text)
-                tint(row.labels[j],(j==6 or hot) and mint or ivory)
+                tint(row.labels[j],j==6 and r.playing and gold or (j==6 or hot) and mint or ivory)
             end
-            if available and ctx.click(row.btn) then dir:request("OPEN",r.id) end
+            if joinable and ctx.click(row.btn) then dir:request("OPEN",r.id) end
         else row.id=nil end
     end
     setText(p.page,(dir.page+1).." / "..dir.pages)

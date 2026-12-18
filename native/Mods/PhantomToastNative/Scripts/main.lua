@@ -12,6 +12,7 @@ local testRole = os.getenv("PHANTOM_NATIVE_TEST_ROLE")
 local testMode = os.getenv("PHANTOM_NATIVE_TEST_MODE")
 local testStartSeats = tonumber(os.getenv("PHANTOM_NATIVE_TEST_START_SEATS"))
 local rooms = require("rooms")
+local chatUI = require("chat_ui")
 local matchUI = require("match_ui")
 local originalScene = require("original_scene")
 local waiting = require("bar_scene")
@@ -692,6 +693,9 @@ local function updateMatch(presentation, useOriginal)
     local okPointer, point = pcall(originalScene.pointer, presentation.controller, valid)
     screen.pointer = okPointer and point or nil
     local escape = presentation.capturesMouse and nativeInput.pollEscape and nativeInput.pollEscape()
+    if useOriginal then
+        chatUI.tick(ctx,presentation,nativeInput,room,screen,nil,not screen.matchMenu.open and not escape)
+    end
     if matchUI.updateMenu(screen, room.view, escape, room.authority) then
         rooms.returnToLobby(room)
         return
@@ -963,6 +967,7 @@ local function updateMatch(presentation, useOriginal)
 end
 
 local function closeNativeMatch()
+    if nativeInput and nativeInput.chatInput then nativeInput.chatInput(false) end
     local presentation = nativeSession.presentation
     if presentation then
         if presentation.matchScreen then
@@ -1061,6 +1066,7 @@ if RegisterLoadMapPostHook then
 end
 
 local function closeWaiting(travel,detached)
+    if nativeInput and nativeInput.chatInput then nativeInput.chatInput(false) end
     local session=waitingSession
     if not session then return end
     waitingSession=nil
@@ -1136,6 +1142,9 @@ local function updateWaiting()
     if not waiting.ready(session.scene) then return end
     if not session.ui then session.ui=hall.room(ctx,session.p) end
     local action=hall.tickRoom(ctx,session.ui,session.scene,room,directory,now)
+    local scene=session.scene
+    chatUI.tick(ctx,session.p,nativeInput,room,nil,scene,
+        not session.ui.inMenu and not scene.activity and not scene.menu and not scene.talk and not action)
     if not session.uncovered then
         if valid(session.cover) then session.cover:RemoveFromParent() end
         session.cover=nil

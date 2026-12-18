@@ -58,6 +58,19 @@ meter.sync(state, view)
 assert(state.values[2] == 44 and not meter.step(state, time))
 
 local board = require("world_meter")
+local swatches={}
+for id=1,4 do
+    local color=board.nameColor(4,id,false)
+    assert(color.A==1 and color==board.nameColor(3,id,true))
+    for _,old in ipairs(swatches) do
+        assert(color.R~=old.R or color.G~=old.G or color.B~=old.B)
+    end
+    swatches[id]=color
+end
+for id=1,4 do
+    assert(board.nameColor(2,id,true)==swatches[1])
+    assert(board.nameColor(2,id,false)==swatches[2])
+end
 local models = require("meter_meshes")
 for _, count in ipairs({ 3, 4 }) do
     local model = models[count]
@@ -190,10 +203,12 @@ local function paletteFor(roster, selfId)
             assert(material.Color and material.GlowColor and material.VeinColor)
         end
         tints[id], bubbleColors[id] = material.Color or material, g.bubbles["User.BubbleColor"]
+        assert(board.nameColor(#seats,id,id==selfId)==bubbleColors[id], "Chat and meter colors differ")
     end
     return tints, bubbleColors
 end
 paletteFor({ players[1], players[3] }, 3)
+paletteFor({ players[1], players[3] }, 1)
 local expectedTints, expectedBubbles = paletteFor(players, 1)
 for _, group in ipairs({ players, { players[1], players[2], players[3] }, { players[1], players[3], players[4] } }) do
     for _, viewer in ipairs(group) do

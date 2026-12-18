@@ -7,14 +7,16 @@ local function parse(data,pool)
     if not tag or #tag~=24 or total>256 or page>=total then return end
     local rows={}
     for line in rest:gmatch("[^\n]+") do
-        local id,mode,count,name,route,extra=line:match("^(%x+)\t(%a+)\t([1-3])\t([^\t]+)\t([ACSacs])(.*)$")
+        local id,mode,count,name,route,flag,extra=line:match("^(%x+)\t(%a+)\t([1-4])\t([^\t]+)\t([ACSacs])(!?)(.*)$")
+        local playing=flag=="!"
+        if count=="4" and not playing then return end
         local quick=route and route:match("%l")~=nil
         if route then route=route:upper() end
         local hint=extra and extra:match("^\t([ -~]+)$")
         if extra and extra~="" and (not hint or #hint>1023 or route=="A") then return end
         if not id or #id~=8 or (mode~="party" and mode~="fast") or (pool=="A")~=(route=="A") or
             #rows>=16 or utf8.len(name)>20 or name:find("[%c<>]") then return end
-        rows[#rows+1]={id=id,name=name,mode=mode,count=tonumber(count),route=route,hint=hint,quick=quick}
+        rows[#rows+1]={id=id,name=name,mode=mode,count=tonumber(count),route=route,hint=hint,quick=quick,playing=playing}
     end
     return rows,tag,page,total
 end
@@ -53,6 +55,11 @@ function directory.new(net,host)
         quickRetryAt=0,quickRetryMessage=nil}
     function d:request(op,value)
         if self.wanted or not self.host or self.joinCode then return false end
+        if op=="OPEN" and not self.candidates then
+            for _,row in ipairs(self.rows) do
+                if row.id==value and row.playing then return false end
+            end
+        end
         if op=="QUICK" and os.time()<self.quickRetryAt then
             local left=self.quickRetryAt-os.time()
             self.message=self.quickRetryMessage or ("快速匹配暂时受限，请在 %d 秒后重试。"):format(left)
@@ -109,7 +116,7 @@ function directory.new(net,host)
                     self.candidates={}
                     for _,quick in ipairs({true,false}) do
                         for _,row in ipairs(rows) do
-                            if row.quick==quick then self.candidates[#self.candidates+1]=row end
+                            if not row.playing and row.quick==quick then self.candidates[#self.candidates+1]=row end
                         end
                     end
                     self:nextCandidate()
@@ -122,7 +129,7 @@ function directory.new(net,host)
         end
         self.candidates=nil
         local limited=status==429
-        self.message=status==404 and "房间已关闭或已满。" or (limited and "请求频繁，请稍后再试。" or "大厅连接失败，请稍后重试。")
+        self.message=status==404 and "房间已开局、已满或已关闭。" or (limited and "请求频繁，请稍后再试。" or "大厅连接失败，请稍后重试。")
         if limited and item.op=="QUICK" then
             self.quickRetryAt=now+30
             self.quickRetryMessage="快速匹配查询频繁，请在 30 秒后重试。"
@@ -134,9 +141,20 @@ function directory.new(net,host)
         local count=1
         for _ in pairs(r.seats) do count=count+1 end
         if r.roomType=="private" then return end
-        local wanted=not r.encrypted and (r.wantPublic==true or (r.wantPublic==nil and r.public)) and count<4 and not r.match and not r.view
-            and not (r.quick and r.quick.playing)
         local steam=r.code~=nil
+        local playing=not not (r.match or r.view or (r.quick and r.quick.playing))
+        local wanted=not r.encrypted and (r.wantPublic==true or (r.wantPublic==nil and r.public))
+            and (not steam or count<4 or playing)
+        if wanted and playing and not steam then
+            -- The authoritative server and the relay already know when admission closes.
+            if r.posted then r.posted.playing=true end
+            return
+        end
+        if playing and r.view and r.view.players then
+            count=0
+            for _,p in ipairs(r.view.players) do if not p.departed then count=count+1 end end
+            count=math.max(1,count)
+        end
         local socket=r.socket
         if steam then
             if not r.listing and wanted and now>=(r.listRetry or 0) then
@@ -159,16 +177,19 @@ function directory.new(net,host)
         end
         if not socket or not socket.ready then return end
         if wanted then
-            if r.posted and r.posted.count==count and now<r.posted.next then return end
+            if r.posted and r.posted.playing==playing and r.posted.count==count and now<r.posted.next then return end
             local cmd=r.posted and "BEAT" or "PUT"
-            if steam then
+            if steam and playing then
+                r.publicPass=nil
+                cmd="PLAY "..count
+            elseif steam then
                 r.publicPass=r.publicPass or net.randomToken()
                 if not r.publicPass then return end
                 cmd=cmd.." "..count.." "..r.code:match("^%d+").."-"..r.publicPass
             end
             if socket:publish(cmd) then
                 local hint=publishLatency(net,socket,steam,r.posted and r.posted.hint)
-                r.posted={count=count,next=now+25,hint=hint}
+                r.posted={count=count,next=now+25,hint=hint,playing=playing}
                 self.hostMessage=nil
             end
         elseif r.posted then
@@ -211,7 +232,7 @@ function directory.new(net,host)
         if not item then return end
         local parts={item.op,item.value or 0}
         if item.op~="OPEN" then parts[3]=item.op=="LIST" and item.value==self.page and self.tag or "-" end
-        if item.op=="LIST" and item.pool=="S" then parts[3]="P"..parts[3] end
+        if item.op=="LIST" then parts[3]=(item.pool=="S" and "PG" or "G")..parts[3] end
         if item.op~="OPEN" then parts[3]="Q"..parts[3] end
         parts[#parts+1]=item.pool
         if net.directorySend(self.host,table.concat(parts,"\t")) then self.pending,self.wanted=item,nil

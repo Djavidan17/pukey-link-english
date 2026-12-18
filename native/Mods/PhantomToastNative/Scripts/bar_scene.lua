@@ -577,6 +577,7 @@ local function display(s,r,seat,point,k,now)
     local yaw=math.deg(math.atan(p.Y-eye.Y,p.X-eye.X))
     local dist=(p.X-eye.X)^2+(p.Y-eye.Y)^2
     local hide=dist<28^2 or s.activity~=nil or s.talk~=nil or s.state.inside==true
+    w.chatHidden=hide
     w.actor:SetActorHiddenInGame(hide)
     local bob=6*math.sin(now*2.6+seat*1.7)
     local center=p.Z+34+bob

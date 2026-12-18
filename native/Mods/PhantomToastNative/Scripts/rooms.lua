@@ -1,4 +1,5 @@
 local rooms = {}
+local chat = require("chat")
 local maxSlot = 32
 local maxTurn = 2147483647
 local protocolVersion = "20"
@@ -223,6 +224,7 @@ local function clearReconnect(room)
 end
 
 function rooms.leave(room)
+    room.chat,room.chatReady=nil,nil
     if room.listing then room.listing:close();room.listing=nil end
     room.socket:close()
     room.authority,room.playerId,room.reconnecting,room.beginPending,room.posted,room.listRetry=nil,nil,nil,nil,nil,nil
@@ -917,6 +919,7 @@ local function receiveHello(room, peer, data)
         updateAdmission(room)
         announce(room)
         publishMatch(room)
+        room.socket:send(peer,"CHAT1")
         return
     elseif existing then return
     else
@@ -927,6 +930,7 @@ local function receiveHello(room, peer, data)
             room.lastRoster = nil
             if room.code then room.socket:send(peer, "SHARE " .. room.code) end
             announce(room)
+            room.socket:send(peer,"CHAT1")
             return
         end
         room.socket:send(peer, room.match and "BUSY" or "FULL")
@@ -950,7 +954,8 @@ local function serverStep(room)
             rooms.leave(room);room.status=data;return
         end
         local mode,count,seat,mask=readyFrame(data)
-        if mode and gameModes[mode] and mode~="duel" then
+        if chat.receive(room,data) then -- out-of-band, never clear beginPending
+        elseif mode and gameModes[mode] and mode~="duel" then
             room.gameMode,room.seat,room.hostPeer=mode,tonumber(seat),1
             room.mode=seat=="1" and "host" or "join"
             if mask then quickRoster(room,tonumber(count),mask) end
@@ -1008,6 +1013,8 @@ function rooms.step(room)
             elseif event == "data" then
                 if not room.seats[peer] or data:sub(1, 6) == "HELLO " then
                     receiveHello(room, peer, data)
+                elseif data:sub(1,4)=="SAY " then
+                    chat.forward(room,room.seats[peer],data:sub(5))
                 elseif data=="VOTE" then
                     vote(room,room.seats[peer])
                 elseif not room.match and data:sub(1,4)=="SIP " then
@@ -1050,7 +1057,8 @@ function rooms.step(room)
             elseif event == "data" then
                 local gameMode, players, seat, mask = readyFrame(data,true)
                 local rules = gameModes[gameMode]
-                if rules and tonumber(seat) <= rules.capacity and tonumber(players) <= rules.capacity then
+                if peer==room.hostPeer and chat.receive(room,data) then
+                elseif rules and tonumber(seat) <= rules.capacity and tonumber(players) <= rules.capacity then
                     room.gameMode = gameMode
                     room.seat = tonumber(seat)
                     if mask then quickRoster(room,tonumber(players),mask) end

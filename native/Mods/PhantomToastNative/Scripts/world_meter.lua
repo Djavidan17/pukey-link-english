@@ -269,10 +269,19 @@ local function bounds(project, transform, left, right, zLow, zHigh, depth)
     return { x = x0, y = y0, width = x1 - x0, height = y1 - y0 }
 end
 
-local function colorGauge(object, gauge, seat, valid)
+local function paletteSlot(count, id, own)
     -- The two-player board uses the original YOU / opponent convention.
     -- In larger rooms the authority's seat ID is stable across viewpoints.
-    local slot = object.count == 2 and (seat.own and 1 or 2) or seat.player.id
+    return count == 2 and (own and 1 or 2) or id
+end
+
+function board.nameColor(count, id, own)
+    -- The liquid's bubble tint is the bright swatch shared by all four shaders.
+    return seatPalette[paletteSlot(count, id, own)].bubble
+end
+
+local function colorGauge(object, gauge, seat, valid)
+    local slot = paletteSlot(object.count, seat.player.id, seat.own)
     local palette = seatPalette[slot]
     local stock = slot == 1 and object.materials.playerLiquid or object.materials.opponentLiquid
     local component = gauge.component

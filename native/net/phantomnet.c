@@ -291,13 +291,16 @@ static int name_key(WPARAM key) {
         (key >= VK_NUMPAD0 && key <= VK_NUMPAD9));
 }
 
+#include "chat_input.h"
+
 static LRESULT CALLBACK single_click_window(HWND window, UINT message, WPARAM wparam, LPARAM lparam,
                                             UINT_PTR id, DWORD_PTR data) {
     (void)data;
+    if (chat_window(window,message,wparam,lparam)) return 0;
     switch (message) {
     case WM_IME_STARTCOMPOSITION: composing = 1; ime_echo = 0; break;
     case WM_IME_COMPOSITION:
-        if (room_name_focus && (lparam & GCS_RESULTSTR)) name_commit(window);
+        if ((room_name_focus || chat_edit) && (lparam & GCS_RESULTSTR)) name_commit(window);
         break;
     case WM_IME_ENDCOMPOSITION: composing = ime_echo = 0; break;
     case WM_KEYDOWN:
@@ -558,6 +561,8 @@ __declspec(dllexport) int luaopen_phantomnet(lua_State *L) {
     lua_setfield(L, -2, "pollEscape");
     lua_pushcfunction(L, capture_back_key);
     lua_setfield(L, -2, "captureBack");
+    lua_pushcfunction(L, chat_poll);
+    lua_setfield(L, -2, "chatInput");
     lua_pushcfunction(L, room_name_text);
     lua_setfield(L, -2, "roomNameText");
     lua_pushcfunction(L, capture_room_code);

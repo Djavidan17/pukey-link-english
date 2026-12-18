@@ -120,7 +120,17 @@ for i,row in ipairs(lobby.rows) do
     for j=1,5 do assert(row.labels[j].x+row.labels[j].w<row.labels[j+1].x) end
     press(row.btn); step(); assert(list.op=="OPEN" and list.id=="id"..i)
 end
+list.op=nil
+list.rows[1].playing=true
+list.rows[1].count=4
+lobby.rows[1].btn.button.hover=true
+press(lobby.rows[1].btn);step()
+assert(not list.op and not lobby.rows[1].btn.button.enabled)
+assert(lobby.rows[1].labels[6].value=="游戏中" and lobby.rows[1].labels[4].value=="4 / 4")
+assert(lobby.rows[1].focus.v==1 and lobby.rows[1].arrow.v==1)
+list.rows[1].playing=false;list.rows[1].count=2
 list.rows[1].ms=nil;step();assert(lobby.rows[1].labels[2].value=="—")
+assert(not list.op and lobby.rows[1].btn.button.enabled and lobby.rows[1].labels[6].value=="加入")
 press(lobby.next); step(); assert(list.op=="LIST" and list.id==1)
 lobby.rows[1].btn.button.hover=true; step()
 assert(lobby.rows[1].focus.v==3 and lobby.rows[1].bg.v==1)

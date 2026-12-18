@@ -84,7 +84,7 @@ local function exercise(role,exit,destination)
         create=function() assert(menu.lobby); events[#events+1]="create"; return {} end,
         tickLobby=noop,tickCreate=noop
     }
-    local modules={rooms=rooms,match_ui={},original_scene=original,bar_scene=bar,lobby_ui=hall,
+    local modules={rooms=rooms,chat_ui={tick=noop},match_ui={},original_scene=original,bar_scene=bar,lobby_ui=hall,
         meter_state={},portraits={readChoice=noop}}
     local env=setmetatable({
         require=function(name) return assert(modules[name],name) end,

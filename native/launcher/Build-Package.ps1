@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param([string]$Destination=(Join-Path $PSScriptRoot '..\..\output\版本包\预览版'))
 $ErrorActionPreference='Stop'
 $native=(Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName
@@ -20,7 +20,7 @@ if(Test-Path -LiteralPath $target){throw "Package already exists: $target"}
 $mod='Mods/PhantomToastNative'
 $scripts="$mod/Scripts"
 $modules=@(
-    'bar_drink','bar_scene','character_animations','character_library','cloud','directory','fam_animations',
+    'bar_drink','bar_scene','chat','chat_ui','character_animations','character_library','cloud','directory','fam_animations',
     'glass_shuffle','lobby_ui','main','match_ui','meter_meshes','meter_state','original_scene','portraits',
     'private_relay','rooms','seat_layout','status_icons','steam_rooms','tavern','trick_catalog','world_light',
     'world_meter','world_portraits','world_table'
@@ -31,11 +31,14 @@ $files=@(
     'Licenses/UE4SS-LICENSE','Licenses/QuickJS-LICENSE','Licenses/Lua-License-and-Readme.html',
     "$mod/enabled.txt","$scripts/match-rules.js","$scripts/phantomnet.dll","$scripts/title.png"
 )
+$files+=@(1..12 | ForEach-Object{"$scripts/chat_art/e$_.png"})
+$files+=@('slice.png','selected.png','wine.png','smile.png','frames.lua' | ForEach-Object{"$scripts/chat_art/$_"})
 $files+=@($modules|ForEach-Object{"$scripts/$_.lua"})
 $files+=@($assets|ForEach-Object{"$scripts/status/$_.png"})
 $paths=[ordered]@{'together.exe'=$exe.FullName}
 foreach($rel in $files){
-    $item=Get-Item -LiteralPath (Join-Path $native $rel)
+    $root=if ($rel -like "Licenses/*") { Split-Path -Parent $native } else { $native }
+    $item=Get-Item -LiteralPath (Join-Path $root $rel)
     if(!$item.Length -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Invalid input: $rel"}
     $paths.Add($rel,$item.FullName)
 }

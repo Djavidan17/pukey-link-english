@@ -284,10 +284,9 @@ const files = new Map([
 ]);
 
 // A human reviews prose and settlement order. Regeneration alone cannot sign off.
-const rust = ['', '/action', '/cards', '/settlement', '/view'].map(part =>
-  read('../cloud/src/rules_native' + part + '.rs'));
+// This public client tree ships the shared wire library only. Server rules are checked in the full development tree.
 const prose = [guide, comparison].map(s => s.replace(/\bv?\d+\.\d+\.\d+\b/g, 'VERSION').replace(/\d{4}-\d\d-\d\d/g, 'DATE'));
-const review = createHash('sha256').update(JSON.stringify([source, rules, adapter, catalog, rust, prose])).digest('hex') + '\n';
+const review = createHash('sha256').update(JSON.stringify([source, rules, adapter, catalog, prose])).digest('hex') + '\n';
 if (mode === '--check') {
   for (const [path, content] of files) {
     if (read(path) !== content.replace(/\r\n/g, '\n')) throw new Error('未同步生成文件 ' + path + '，请运行 net/make-match.mjs');

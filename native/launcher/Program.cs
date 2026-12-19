@@ -21,7 +21,7 @@ namespace PhantomToast.Native
     internal static class Program
     {
         private const string Project = "PUKEY_GODDESS_SHOT_TRICK";
-        internal const string Release = "1.3.1";
+        internal const string Release = "1.3.2";
         private const string ExecutableName = Project + "-Win64-Shipping.exe";
         private const string Binary = Project + @"\Binaries\Win64";
         private const string Toc = Project + @"\Content\Paks\" + Project + "-Windows.utoc";

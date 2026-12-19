@@ -53,6 +53,92 @@ local function texture(u,key)
     end
     return t
 end
+
+-- The game's Slate hardware cursor is not drawn reliably by the native
+-- viewport after an input-mode handoff.  Keep the operating-system arrow as
+-- the bottom layer and add the same CommonUI virtual pointer that the game
+-- uses for its modal UI as a normal, hit-test-invisible widget.  This gives
+-- chat and the reaction wheel a visible in-game cursor even when the native
+-- cursor is suppressed by another scene layer.
+local virtualPointerClass =
+    "/Engine/Plugins/Runtime/CommonUI/Content/WBP_VirtualPointer.WBP_VirtualPointer_C"
+local virtualPointerMaterial =
+    "/Engine/Plugins/Runtime/CommonUI/Content/M_UI_VirtualPointer.M_UI_VirtualPointer"
+local function gamePointer(u,point,want)
+    if not want then
+        if u.virtualPointer and u.ctx.valid(u.virtualPointer) then
+            show(u.virtualPointer,false)
+        end
+        return
+    end
+    if not u.virtualPointer or not u.ctx.valid(u.virtualPointer) then
+        local ok,widgetOrError=pcall(function()
+            local cls=StaticFindObject(virtualPointerClass)
+            if not u.ctx.valid(cls) then
+                local loadedOk,loaded=pcall(LoadAsset,virtualPointerClass)
+                cls=loadedOk and u.ctx.valid(loaded) and loaded or StaticFindObject(virtualPointerClass)
+            end
+            if not u.ctx.valid(cls) and class then
+                local classOk,classValue=pcall(class,virtualPointerClass)
+                cls=classOk and u.ctx.valid(classValue) and classValue or nil
+            end
+            local lib=StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+            assert(u.ctx.valid(lib),"UMG widget library unavailable")
+            local w
+            if u.ctx.valid(cls) then
+                local createOk,created=pcall(function()
+                    return lib:Create(u.p.controller,cls,u.p.controller)
+                end)
+                if createOk and u.ctx.valid(created) then w=created end
+            end
+            -- Some builds do not expose the generated CommonUI class through
+            -- StaticFindObject even though the material is cooked.  The
+            -- material is the same cursor art used by WBP_VirtualPointer, so
+            -- use it on a plain Image as a compatible fallback.
+            if not w then
+                local mat=StaticFindObject(virtualPointerMaterial)
+                if not u.ctx.valid(mat) then
+                    local loadedOk,loaded=pcall(LoadAsset,virtualPointerMaterial)
+                    mat=loadedOk and u.ctx.valid(loaded) and loaded or StaticFindObject(virtualPointerMaterial)
+                end
+                assert(u.ctx.valid(mat),"CommonUI virtual pointer asset unavailable")
+                w=u.ctx.construct("/Script/UMG.Image",u.p.owner)
+                assert(u.ctx.valid(w),"CommonUI virtual pointer image unavailable")
+                local brushOk=pcall(function() w:SetBrushFromMaterial(mat) end)
+                assert(brushOk,"CommonUI virtual pointer material unavailable")
+            end
+            local slot=u.p.canvas:AddChildToCanvas(w)
+            slot:SetPosition({X=0,Y=0})
+            -- WBP_VirtualPointer is authored at a 64 px cursor size.  A
+            -- fixed canvas slot keeps the hotspot stable across DPI scales.
+            slot:SetSize({X=64,Y=64})
+            slot:SetZOrder(400)
+            w:SetVisibility(3)
+            -- WBP_VirtualPointer exposes the cursor image as Image_Pointer.
+            -- Make that child visible explicitly because some cooked builds
+            -- leave the CommonUI visual-state widget collapsed until its
+            -- input subsystem sends the first state transition.
+            pcall(function()
+                if u.ctx.valid(w.Image_Pointer) then w.Image_Pointer:SetVisibility(3) end
+            end)
+            pcall(function() w:SetRenderOpacity(1) end)
+            return w
+        end)
+        if not ok then
+            u.ctx.log("CommonUI virtual pointer unavailable: "..tostring(widgetOrError))
+            u.virtualPointerFailed=true
+            return
+        end
+        u.virtualPointer=widgetOrError
+        u.ctx.log("CommonUI virtual pointer attached")
+    end
+    if u.virtualPointerFailed or not u.ctx.valid(u.virtualPointer) then return end
+    if point then
+        local slot=u.virtualPointer.Slot
+        if slot then slot:SetPosition({X=point.x,Y=point.y}) end
+    end
+    show(u.virtualPointer,true)
+end
 -- A clipped image over a prepacked sprite sheet. No per-frame decoding or file IO.
 local function sprite(u,parent,x,y,size)
     local box=widget(u,parent,"CanvasPanel",x,y,size,size,5)
@@ -83,32 +169,51 @@ local function animate(u,v,id,ms)
     if not v.on then show(v.box,true);v.on=true end
 end
 local function row(u,parent,x,y,wide)
-    local w=widget(u,parent,"CanvasPanel",x,y,wide or 602,51,3)
+    local total=wide or 602
+    local w=widget(u,parent,"CanvasPanel",x,y,total,51,3)
     local name=label(u,w,"",0,6,132,42,19)
-    local body=label(u,w,"",136,5,(wide or 602)-136,44,20)
-    return {w=w,name=name,body=body,icon=sprite(u,w,136,1,46)}
+    local body=label(u,w,"",136,5,total-136,44,20)
+    return {w=w,name=name,body=body,icon=sprite(u,w,136,1,46),wide=total,bodyX=136}
 end
 local function build(u)
     frames=frames or assert(loadfile(u.path.."frames.lua"))()
     local root=widget(u,u.p.canvas,"CanvasPanel",0,0,1920,1080,200)
     u.root=root
-    -- Keep a real EditableText in the UI tree as the Windows IME receiver.
+    -- Match the stock dialogue path with a transparent, hit-testable shield.
+    -- The artwork stays above it while Slate can draw the game's cursor image
+    -- instead of leaving only the native fallback arrow visible.
+    local shield=u.ctx.construct("/Script/UMG.Button",u.p.owner)
+    local shieldSlot=u.p.canvas:AddChildToCanvas(shield)
+    shieldSlot:SetPosition({X=0,Y=0})
+    shieldSlot:SetSize({X=1920,Y=1080})
+    shieldSlot:SetZOrder(150)
+    pcall(function() shield:SetBackgroundColor({R=0,G=0,B=0,A=0}) end)
+    shield:SetVisibility(1)
+    u.cursorShield=shield
+    -- Keep a real EditableText in the same viewport canvas as the chat layer.
     -- The visible editor remains our custom text row, while Slate handles
     -- composition, candidate selection, caret editing and committed Unicode.
+    --
+    -- This receiver must not be a child of `root`.  `root` is deliberately
+    -- HitTestInvisible because it only draws the chat overlay.  A focusable
+    -- child below a HitTestInvisible parent is excluded from Slate's hit-test
+    -- and keyboard-focus path, even when SetKeyboardFocus is called from Lua.
+    -- The old arrangement therefore reported a visible chat box but never
+    -- gave Windows a stable EditableText target.
     u.imeInput=u.ctx.construct("/Script/UMG.EditableText",u.p.owner)
-    local imeSlot=root:AddChildToCanvas(u.imeInput)
-    -- Keep the receiver over the visible editor's caret area. It remains
-    -- behind the custom chat panel, while Windows can place the IME candidate
-    -- window beside the actual line instead of at an off-screen -8,-8 anchor.
+    local imeSlot=u.p.canvas:AddChildToCanvas(u.imeInput)
+    -- Keep the receiver over the visible editor's caret area. It is fully
+    -- transparent and only shown while editing, so the artwork is unchanged.
     imeSlot:SetPosition({X=52,Y=979})
     imeSlot:SetSize({X=396,Y=52})
-    imeSlot:SetZOrder(-1)
-    u.imeInput:SetVisibility(3)
+    imeSlot:SetZOrder(250)
+    u.imeInput:SetVisibility(1)
     u.imeInput:SetRenderOpacity(0)
+    pcall(function() u.imeInput:SetIsEnabled(true) end)
+    pcall(function() u.imeInput:SetIsReadOnly(false) end)
     u.imeInput.ClearKeyboardFocusOnCommit=false
     u.imeInput.AllowContextMenu=true
     u.imeInput:SetText(FText(""))
-    u.imeValue=""
     u.tags,u.lines,u.feed,u.icons,u.slices,u.radial={},{},{},{},{},{}
     for i=1,4 do u.tags[i]=sprite(u,root,0,0,158) end
     for i=1,3 do u.feed[i]=row(u,root,32,540+(i-1)*54,800) end
@@ -171,6 +276,27 @@ local function split(s,width)
     return lines
 end
 local function drawRow(u,v,e,now)
+    local name=e and e.name or ""
+    local bodyX=136
+    if name~="" then
+        local pixels=0
+        for _,cp in utf8.codes(name) do
+            if cp==32 then pixels=pixels+9
+            elseif cp<128 then pixels=pixels+11
+            else pixels=pixels+19 end
+        end
+        -- One visible space follows the player ID.  Keep a small safety
+        -- margin while allowing short IDs to pull the message left.
+        -- The font outline adds a few pixels beyond the nominal glyph width.
+        -- Keep a stable one-space gap even for a one-character Chinese ID.
+        bodyX=math.max(42,math.min(v.wide-40,pixels+18))
+    end
+    if v.bodyX~=bodyX then
+        v.bodyX=bodyX
+        v.name.Slot:SetSize({X=math.max(1,bodyX-10),Y=42})
+        v.body.Slot:SetPosition({X=bodyX,Y=5})
+        v.body.Slot:SetSize({X=math.max(1,v.wide-bodyX),Y=44})
+    end
     if e then
         local tint=meter.nameColor(u.seatCount,e.seat,e.seat==u.room.seat)
         if v.tint~=tint then
@@ -238,13 +364,20 @@ local function submit(u,kind,value,now)
     end
     return ok
 end
+-- Apply committed native text.  The first v1.3.1 build used this path and it
+-- remains stable when Slate focus is delayed or an IME changes composition.
+-- Native chatInput returns UTF-8 WM_CHAR and GCS_RESULTSTR text.  The player
+-- still chooses the keyboard layout and IME in Windows, while Lua owns the
+-- visible draft and the 60-character limit.
 local function typeText(u,chars,now)
-    for _,c in utf8.codes(chars) do
+    for _,c in utf8.codes(chars or "") do
         if c==8 then
             u.draft=u.draft:sub(1,(utf8.offset(u.draft,-1) or 1)-1)
         elseif c==13 then
             if u.draft:find("%S") and submit(u,"T",u.draft,now) then u.draft="" end
-        elseif c>=32 and utf8.len(u.draft)<60 then u.draft=u.draft..utf8.char(c) end
+        elseif c>=32 and utf8.len(u.draft)<60 then
+            u.draft=u.draft..utf8.char(c)
+        end
     end
     if u.previousDraft~=u.draft then
         local start,width=#u.draft+1,0
@@ -260,20 +393,11 @@ local function typeText(u,chars,now)
     local display=(u.tail=="" and "说点什么…" or u.tail)..(now%1<.6 and "│" or "")
     if u.lastText~=display then text(u.editor,display);u.lastText=display end
 end
-local function syncIme(u)
-    if not u.imeInput or not u.ctx.valid(u.imeInput) then return end
-    local value=u.imeInput:GetText():ToString()
-    if value~=u.imeValue then
-        u.draft=value
-        u.imeValue=value
-        u.previousDraft=nil
-    end
-end
+
 local function editor(u,click,chars,now)
-    syncIme(u)
     if hit(click,582,602,82,72) then
         u.net.chatInput(false);u.edit=false;return
-    elseif hit(click,529,965,116,64) then chars=chars.."\r"
+    elseif hit(click,529,965,116,64) then chars=(chars or "").."\r"
     elseif hit(click,460,956,69,88) then u.picker=not u.picker
     elseif u.picker and hit(click,676,690,370,366) then
         if click.y>=986 then
@@ -287,7 +411,11 @@ local function editor(u,click,chars,now)
         end
     elseif click then u.picker=false end
     typeText(u,chars,now)
-    if u.imeInput and u.imeValue~=u.draft then
+    -- Keep a real EditableText in the focus path for Windows IME activation
+    -- and candidate placement.  It is a receiver only.  Lua's native queue
+    -- above remains the source of committed text, so GetText() is never used
+    -- to overwrite a draft when Slate reports an empty value.
+    if u.imeInput and u.ctx.valid(u.imeInput) and u.imeValue~=u.draft then
         u.imeInput:SetText(FText(u.draft))
         u.imeValue=u.draft
     end
@@ -377,42 +505,92 @@ local function reactions(u,s,screen,bar,now)
     end
 end
 local function worldInputLock(u,locked)
-    if not u.p.controller then return end
+    local c=u.p.controller
+    if not c then return end
     if locked then
-        if u.inputLocked then return end
-        u.p.controller:SetIgnoreMoveInput(true)
-        u.p.controller:SetIgnoreLookInput(true)
+        -- The stock dialogue and match layers may reset these flags after a
+        -- focus handoff. Reassert both locks for every frame while the modal
+        -- editor or wheel is open, so movement and camera look never leak.
+        if c.IsMoveInputIgnored and not c:IsMoveInputIgnored() then c:SetIgnoreMoveInput(true)
+        elseif not c.IsMoveInputIgnored then c:SetIgnoreMoveInput(true) end
+        if c.IsLookInputIgnored and not c:IsLookInputIgnored() then c:SetIgnoreLookInput(true)
+        elseif not c.IsLookInputIgnored then c:SetIgnoreLookInput(true) end
         u.inputLocked=true
     elseif u.inputLocked then
         u.inputLocked=false
-        if u.p.controller.ResetIgnoreMoveInput then u.p.controller:ResetIgnoreMoveInput()
-        else u.p.controller:SetIgnoreMoveInput(false) end
-        if u.p.controller.ResetIgnoreLookInput then u.p.controller:ResetIgnoreLookInput()
-        else u.p.controller:SetIgnoreLookInput(false) end
+        if c.ResetIgnoreMoveInput then c:ResetIgnoreMoveInput()
+        else c:SetIgnoreMoveInput(false) end
+        if c.ResetIgnoreLookInput then c:ResetIgnoreLookInput()
+        else c:SetIgnoreLookInput(false) end
     end
 end
-local function cursor(u,bar,want)
-    if bar or (not want and u.inputLocked) then worldInputLock(u,want) end
+local function cursor(u,bar,want,keepLock)
+    -- Chat must own both keyboard and pointer input in the tavern and in the
+    -- native match viewport.  The latter has no `bar` object, so do not use
+    -- its presence as a gate for the movement and camera lock.
+    if want or not keepLock then worldInputLock(u,want) end
     local p=u.p
-    if want and not u.cursor then
+    if want then
+        -- Other scene layers can restore GameOnly input after this tick, for
+        -- example when the native match scene finishes a transition. Reapply
+        -- the focus path only when the cursor flag shows that happened.
+        -- Calling SetKeyboardFocus every frame interrupts IME composition.
+        -- Do not use HasKeyboardFocus() as a per-frame trigger.  In UE4SS
+        -- builds that property can report false while Slate is applying the
+        -- focus change, even though the next native message will reach the
+        -- EditableText. Re-entering UIOnlyEx on every tick resets the Windows
+        -- input context and causes the active keyboard layout to appear to
+        -- toggle between languages. Establish focus once when chat opens,
+        -- then leave the IME composition untouched until the user closes it.
+        local needFocus=not u.cursor
+        if not u.cursor then
+            u.oldClickEvents=p.controller.bEnableClickEvents
+            u.oldMouseOverEvents=p.controller.bEnableMouseOverEvents
+        end
         u.cursor=true
-        -- The match viewport captures clicks in the native window, while the
-        -- tavern uses Slate mouse events. Both contexts still need the same
-        -- UI-only focus path so EditableText can receive Windows IME input.
-        if bar then p.controller.bShowMouseCursor=true end
-        -- UI-only routing prevents Backspace, Enter and IME control keys from
-        -- reaching the original 3D interaction layer while chat is active.
-        p.library:SetInputMode_UIOnlyEx(p.controller,u.imeInput or p.surface,0,true)
-        if u.imeInput and u.imeInput.SetUserFocus then
-            u.imeInput:SetUserFocus(p.controller)
-            u.imeInput:SetKeyboardFocus()
+        p.controller.bShowMouseCursor=true
+        p.controller.bEnableClickEvents=true
+        p.controller.bEnableMouseOverEvents=true
+        if u.cursorShield then show(u.cursorShield,true) end
+        if u.imeInput and u.ctx.valid(u.imeInput) then
+            -- Visible is required for Slate to accept keyboard focus.  The
+            -- widget remains transparent, and is collapsed again on close.
+            u.imeInput:SetVisibility(0)
+        end
+        if needFocus then
+            -- Chat is modal. UI-only routing prevents the original game from
+            -- consuming Backspace, Enter, layout-switch keys or committed
+            -- WM_CHAR text before Slate's EditableText sees them. Movement
+            -- and look are locked separately every frame below.
+            -- Match the stock dialogue option path. The final `true` keeps
+            -- the viewport cursor owned by Slate while the modal editor is
+            -- open. Re-enter this path only once per chat opening so Windows
+            -- does not rebuild the IME context every frame.
+            p.library:SetInputMode_UIOnlyEx(p.controller,u.cursorShield or u.imeInput or p.surface,0,true)
+            p.controller.bShowMouseCursor=true
+            p.controller.bEnableClickEvents=true
+            p.controller.bEnableMouseOverEvents=true
+            if u.imeInput and u.imeInput.SetUserFocus then
+                u.imeInput:SetUserFocus(p.controller)
+                u.imeInput:SetKeyboardFocus()
+            end
+        end
+        if needFocus and u.imeInput and u.ctx.valid(u.imeInput) and u.ctx.log then
+            u.ctx.log("Chat Slate focus requested mode=ui-only")
         end
     elseif not want and u.cursor then
         u.cursor=false
+        if u.imeInput and u.ctx.valid(u.imeInput) then
+            u.imeInput:SetVisibility(1)
+        end
+        if u.cursorShield then show(u.cursorShield,false) end
         if not bar or not bar.activity and not bar.menu and not bar.talk then
-            if bar then p.controller.bShowMouseCursor=false end
+            p.controller.bShowMouseCursor=false
             p.library:SetInputMode_GameOnly(p.controller,true)
         end
+        if u.oldClickEvents~=nil then p.controller.bEnableClickEvents=u.oldClickEvents end
+        if u.oldMouseOverEvents~=nil then p.controller.bEnableMouseOverEvents=u.oldMouseOverEvents end
+        u.oldClickEvents,u.oldMouseOverEvents=nil,nil
     end
 end
 local function update(u,r,screen,bar,active)
@@ -421,6 +599,7 @@ local function update(u,r,screen,bar,active)
         if u.root then show(u.root,false) end
         u.picker,u.draft,u.edit,u.open=false,"",false,false
         cursor(u,bar,false)
+        gamePointer(u,nil,false)
         return
     end
     local now=os.clock()
@@ -436,11 +615,11 @@ local function update(u,r,screen,bar,active)
     show(u.root,true)
     local point=screen and screen.pointer or original.pointer(u.p.controller,u.ctx.valid)
     local tap=match.clickPoint(x,y,w,h)
-    u.edit,u.open=mode=="edit",mode=="wheel" or mode=="send"
-    -- Lock the 3D controller as soon as E is held, before the radial wheel
-    -- appears. This prevents a held movement key from moving the pawn during
-    -- the 320 ms wheel-opening threshold.
-    if bar then worldInputLock(u,mode=="hold" or u.open or u.edit) end
+    u.edit,u.open=mode=="edit" or mode=="submit",mode=="wheel" or mode=="send"
+    -- Lock movement and camera as soon as E is held, before the radial wheel
+    -- appears.  This also applies to the native match viewport where `bar` is
+    -- nil.
+    worldInputLock(u,mode=="hold" or u.open or u.edit)
     if u.edit then editor(u,tap or click,chars,now) else u.draft,u.picker="",false end
     if u.open then radial(u,point,tap or click,mode=="send",now,page) end
     if screen and (u.open or mode=="send" or (u.edit and
@@ -448,7 +627,11 @@ local function update(u,r,screen,bar,active)
         screen.pointer=nil
         if u.open or mode=="send" then screen.filteredClick=nil end
     end
-    cursor(u,bar,u.open or u.edit)
+    cursor(u,bar,u.open or u.edit,mode=="hold")
+    -- Use the viewport position directly instead of screen.pointer, which is
+    -- intentionally cleared after modal clicks are consumed.  The overlay is
+    -- visual only and therefore never changes hit testing or click routing.
+    gamePointer(u,original.pointer(u.p.controller,u.ctx.valid) or point,u.open or u.edit)
     show(u.box,u.edit);show(u.wheel,u.open)
     history(u,s,now,scroll)
     reactions(u,s,screen,bar,now)

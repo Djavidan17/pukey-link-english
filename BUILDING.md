@@ -21,11 +21,11 @@ Copy-Item -LiteralPath native\net\obj\phantomnet.dll -Destination native\Mods\Ph
 & .\native\launcher\Build-Package.ps1
 ```
 
-构建脚本会先编译 Rust 通信库和 C/C++ 网络模块。打包时，脚本编译完整启动器，按清单收集客户端、图标、使用说明和许可，逐项核对后写入 `output/版本包/预览版/PUKEY GODDESS SHOT TRICK Phantom Toast v1.3.1.zip`。同名文件存在时可通过 `-Destination` 指定新目录。完整解压后运行 `together.exe`。
+构建脚本会先编译 Rust 通信库和 C/C++ 网络模块。打包时，脚本编译完整启动器，按清单收集客户端、图标、使用说明和许可，逐项核对后写入 `output/版本包/预览版/PUKEY GODDESS SHOT TRICK Phantom Toast v1.3.2.zip`。同名文件存在时可通过 `-Destination` 指定新目录。完整解压后运行 `together.exe`。
 
 聊天输入由 native/net/chat_input.h 和 phantomnet.c 一起编译，运行时使用随源码提供的 chat_art 贴图和帧时长表。
 
-本仓库包含 Windows 客户端和共享通信库。裁度局由线上服务提供。自行编译的 ZIP 可手动安装。启动器只接受通过内置公钥验证的正式更新包。
+本仓库包含 Windows 客户端和共享通信库。公开版的 `make-match.mjs --check` 校验客户端规则、图鉴和说明书，维护者另在完整开发目录核对裁度局的 Rust 规则。裁度局由线上服务提供。自行编译的 ZIP 可手动安装。启动器只接受通过内置公钥验证的正式更新包。
 
 ## 回归测试
 

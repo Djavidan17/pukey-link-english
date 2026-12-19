@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([string]$Destination=(Join-Path $PSScriptRoot '..\..\output\版本包\预览版'))
 $ErrorActionPreference='Stop'
 $native=(Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName

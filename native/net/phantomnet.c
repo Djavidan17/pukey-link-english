@@ -300,12 +300,14 @@ static int name_key(WPARAM key) {
 
 // The room-code editor is a Slate widget, but the original title menu still
 // sees ordinary printable key messages on the native window. Consume those
-// messages while letting WM_CHAR and IME composition reach Slate. Editing and
-// navigation keys remain available to the focused widget.
+// messages while letting WM_CHAR and IME composition reach Slate. Keep Backspace
+// inside the focused widget too. The stock title menu treats VK_BACK as a
+// page-navigation command, so letting its keydown through makes the room-code
+// editor appear to edit while also moving the main page.
 static int room_code_key(WPARAM key) {
     if (!room_code_input || chat_ime_key(key) ||
         (GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000)) return 0;
-    return ((key >= 0x20 && key <= 0x7e) ||
+    return (key == VK_BACK || (key >= 0x20 && key <= 0x7e) ||
          (key >= VK_NUMPAD0 && key <= VK_NUMPAD9));
 }
 
@@ -390,10 +392,20 @@ static LRESULT CALLBACK single_click_window(HWND window, UINT message, WPARAM wp
     }
     case WM_KILLFOCUS:
     case WM_CANCELMODE:
-        escape_down = 0;
-        room_name_focus = composing = name_count = ime_echo = 0;
-        captured_press = queued_click = queued_escape = 0;
-        room_code_shortcut = 0;
+        // Opening an IME candidate window can briefly move native focus or
+        // send WM_CANCELMODE.  Keep the active chat composition alive until
+        // Slate commits it.  Room-name cleanup remains unchanged when the
+        // chat editor is not active.
+        if (!chat_edit) {
+            escape_down = 0;
+            room_name_focus = composing = name_count = ime_echo = 0;
+            captured_press = queued_click = queued_escape = 0;
+            room_code_shortcut = 0;
+        } else {
+            escape_down = 0;
+            captured_press = queued_click = queued_escape = 0;
+            room_code_shortcut = 0;
+        }
         break;
     case WM_NCDESTROY:
         capture_back = escape_down = 0;

@@ -79,7 +79,8 @@ def export(path, count):
     yield "        lanes = {" + ", ".join(array(lane) for lane in lanes) + "},"
     if verts:
         yield "        verts = {"
-        yield from ("            " + array(vert) + "," for vert in verts)
+        for offset in range(0, len(verts), 6):
+            yield "            " + ",".join(map(array, verts[offset:offset + 6])) + ","
         yield "        },"
         yield "        indices = {"
         for offset in range(0, len(indices), 36):

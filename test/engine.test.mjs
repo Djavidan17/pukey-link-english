@@ -735,6 +735,32 @@ test('doping draws locked-rank passive cards per cup, stacks for two settlements
   }
 });
 
+test('liver reduces only positive gains per cup and preserves water even in mixed drinks', () => {
+  for (const [keys, livers, hangover, delta] of [
+    [['water', 'water'], 0, false, -6],
+    [['water', 'water'], 1, false, -6],
+    [['hellmouth', 'hellmouth'], 1, false, 0],
+    [['hellmouth', 'spirit'], 1, false, 5],
+    [['water', 'spirit'], 1, false, 2],
+    [['water', 'hellmouth'], 1, false, -3],
+    [['water', 'hellmouth'], 1, true, -2],
+    [['hellquila', 'spirit'], 2, false, 1]
+  ]) {
+    const match = fixture({ cap: 94 }, 2);
+    match.chooseRules = () => [];
+    const [id] = firstRound(match);
+    const p = match.player(id);
+    p.intox = 20;
+    p.hand = Array.from({length: livers}, () => ({ ...match.card('liver'), level: 3, turns: 2 }));
+    if (hangover) p.hand.push({ ...match.card('badDrunk'), level: 0, turns: 2 });
+    p.turn.need = keys.length;
+    keys.forEach((key, i) => Object.assign(match.cups[i], { key, abv: config.drinks[key].abv }));
+    selectAll(match);
+    const entry = match.last.entries.find(item => item.id === id);
+    assert.deepEqual([entry.delta, entry.value], [delta, 20 + delta], keys.join('+'));
+  }
+});
+
 test('hangover replaces one random card per nonempty hand with a fixed rank passive', () => {
   for (const size of [2, 3, 4]) {
     const match = fixture({ speed: size === 3 ? 'fast' : 'normal', cap: 94 }, size);

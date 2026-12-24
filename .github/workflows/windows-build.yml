@@ -30,6 +30,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
       - name: Download dependencies
         run: |
           $ErrorActionPreference = 'Stop'
@@ -69,14 +74,14 @@ jobs:
           $dll = (Resolve-Path -LiteralPath native\net\obj\phantomnet.dll).Path.Replace('\', '/')
           $lua = '.\native\net\obj\lua.exe'
           $failed = @()
-          function Test-Step($name, [scriptblock]$command) {
-            Write-Host "::group::$name"
+          function Test-Step($label, [scriptblock]$action) {
+            Write-Host "::group::$label"
             $global:LASTEXITCODE = 0
-            & $command
+            & $action
             $code = $LASTEXITCODE
             Write-Host '::endgroup::'
-            if ($code) { $script:failed += $name; Write-Host "::error::$name failed with exit code $code" }
-            else { Write-Host "Passed: $name" }
+            if ($code) { $script:failed += $label; Write-Host "::error::$label failed with exit code $code" }
+            else { Write-Host "Passed: $label" }
           }
           Test-Step 'engine' { node --test --test-isolation=none test/engine.test.mjs }
           $native = @("$dll", "$scripts/rooms.lua", "$scripts/match-rules.js")

@@ -32,24 +32,24 @@ local function reject(name,expected)
     local role,why=lib.submit(root,api,name,slots)
     assert(not role and why:find(expected,1,true) and not files[manifest],why)
 end
-reject(" 　","1～16")
-reject(("字"):rep(17),"1～16")
+reject(" 　","1–16")
+reject(("字"):rep(17),"1–16")
 for i,key in ipairs(lib.slots) do
     slots[key]=nil
-    reject("演示",lib.names[i])
+    reject("Demo",lib.names[i])
     slots[key]={image}
 end
 slots.idle={sample(3,6001)}
-reject("演示","6 秒")
+reject("Demo","6 seconds")
 slots.idle={}
 for n=4,36 do slots.idle[#slots.idle+1]=sample(n,0) end
-reject("演示","32")
+reject("Demo","32")
 table.remove(slots.idle)
-assert(not lib.submit(root,{wire=net.wire,characterSave=function() return false end},"演示",slots))
+assert(not lib.submit(root,{wire=net.wire,characterSave=function() return false end},"Demo",slots))
 assert(#require("character_animations").list==0)
 slots.idle={movie,image,movie}
-local role=assert(lib.submit(root,api,"  演示  ",slots))
-assert(#role.id==24 and role.name=="演示" and #role.clips.idle==2)
+local role=assert(lib.submit(root,api,"  Demo  ",slots))
+assert(#role.id==24 and role.name=="Demo" and #role.clips.idle==2)
 assert(role.clips.idle[2].ms==6000 and role.clips.idle[2].chroma)
 local id=role.id
 slots.idle={image,movie}
@@ -65,7 +65,7 @@ for i=1,48 do
 end
 assert(variants[image.hash] and variants[movie.hash])
 slots.drink={movie}
-assert(lib.submit(root,api,"另一套",slots).id~=id)
+assert(lib.submit(root,api,"Another set",slots).id~=id)
 local steam={config={transport="steam"}}
 local function reload(text)
     files[manifest]=text

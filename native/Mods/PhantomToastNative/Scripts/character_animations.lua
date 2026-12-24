@@ -40,5 +40,5 @@ function characters.open(player, profile, key, readSource)
 end
 
 -- Example: Portraits\guest01.png and Portraits\guest01\{idle,cheer,...}.mp4
--- characters.registerFiles("guest01", "新酒客")
+-- characters.registerFiles("guest01", "New Guest")
 return characters

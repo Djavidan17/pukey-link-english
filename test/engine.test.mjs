@@ -150,7 +150,7 @@ test('turn timeout selects only available cups without replacement and respects 
     assert.ok(taken.every(id => legal.includes(id)));
     assert.equal(match.cups[1].owner, first);
     if (size === 2) assert.equal(match.phase, 'result');
-    assert.ok(match.log.some(line => line.includes('行动超时')));
+    assert.ok(match.log.some(line => line.includes('ran out of time')));
   }
 });
 
@@ -223,7 +223,7 @@ test('double and triple combine to x6 for deal, inspection, conversion and settl
     p.intox = 3;
     p.hand = [m.card('heaven'),m.card('heaven')];
     assert.ok(m.view(p.id).offer.every(c => c.abv === 6));
-    assert.match(m.view(p.id).rules.find(r => r.key === 'triple').description,/六倍/);
+    assert.match(m.view(p.id).rules.find(r => r.key === 'triple').description,/six times/);
     m.act(p.id,{type:'play',card:p.hand[0].uid,cup:2});
     m.rng = n => n-1;
     m.act(p.id,{type:'play',card:p.hand[0].uid,cup:3});
@@ -325,7 +325,7 @@ test('the restriction card describes the shared type at each viewer’s level ev
 test('opening soul picks are private, stack once per drink, and boost the shared pool throughout the match', () => {
   const match = fixture({}, 4);
   for (const { id } of match.players) assert.equal(match.view(id).local.soulOptions, undefined);
-  for (const choice of [0, 1]) assert.throws(() => match.act('0', { type: 'choose-soul', choice }), /候选/);
+  for (const choice of [0, 1]) assert.throws(() => match.act('0', { type: 'choose-soul', choice }), /soul options/);
   const random = match.rng;
   const points = [5, 5, 2, 1, 0, 3];
   match.rng = () => points.shift();
@@ -333,7 +333,7 @@ test('opening soul picks are private, stack once per drink, and boost the shared
   assert.equal(match.phase, 'dice');
   assert.deepEqual(match.dice.candidates, ['0', '1']);
   assert.equal(match.view('0').local.soulOptions, undefined);
-  assert.throws(() => match.act('0', { type: 'choose-soul', choice: 0 }), /候选/);
+  assert.throws(() => match.act('0', { type: 'choose-soul', choice: 0 }), /soul options/);
   rolls(match);
   match.rng = random;
   assert.equal(match.phase, 'souls');
@@ -352,11 +352,11 @@ test('opening soul picks are private, stack once per drink, and boost the shared
   });
   const first = offers.find(entry => offers.some(other => other.id !== entry.id && other.soul.key === entry.soul.key));
   const second = offers.find(entry => entry.id !== first.id && entry.soul.key === first.soul.key);
-  assert.throws(() => match.act(first.id, { type: 'roll' }), /轮到/);
-  assert.throws(() => match.act(first.id, { type: 'choose-soul', choice: 4 }), /候选/);
+  assert.throws(() => match.act(first.id, { type: 'roll' }), /It isn.t your turn yet/);
+  assert.throws(() => match.act(first.id, { type: 'choose-soul', choice: 4 }), /soul options/);
   match.act(first.id, { type: 'choose-soul', choice: first.choice });
   assert.equal(match.act(first.id, { type: 'choose-soul', choice: first.choice }), false);
-  assert.throws(() => match.act(first.id, { type: 'choose-soul', choice: first.choice % 3 + 1 }), /已经完成/);
+  assert.throws(() => match.act(first.id, { type: 'choose-soul', choice: first.choice % 3 + 1 }), /already chosen/);
   match.act(second.id, { type: 'choose-soul', choice: second.choice });
   assert.deepEqual(match.view(second.id).activeSouls, [first.soul]);
   const choicesSeen = match.view(second.id).players;
@@ -365,7 +365,7 @@ test('opening soul picks are private, stack once per drink, and boost the shared
   assert.equal(match.view(first.id).local.soulOptions, undefined);
   assert.equal(match.phase, 'souls');
   assert.equal(match.round, 0);
-  assert.throws(() => match.act(match.dice.leader, { type: 'direction', direction: 1 }), /轮到/);
+  assert.throws(() => match.act(match.dice.leader, { type: 'direction', direction: 1 }), /It isn.t your turn yet/);
   const skipped = match.players.filter(({ id }) => id !== first.id && id !== second.id);
   for (const { id } of skipped) {
     match.act(id, { type: 'choose-soul', choice: 0 });
@@ -389,7 +389,7 @@ test('opening soul picks are private, stack once per drink, and boost the shared
     match.makeCups();
     assert.deepEqual(limits.slice(0, 7), Array(7).fill(expectedWeight));
   }
-  assert.throws(() => match.act(first.id, { type: 'choose-soul', choice: first.choice % 3 + 1 }), /候选/);
+  assert.throws(() => match.act(first.id, { type: 'choose-soul', choice: first.choice % 3 + 1 }), /soul options/);
 
   const duel = fixture({ mode: 'duel' }, 2);
   assert.equal(duel.view('0').local.soulOptions, undefined);
@@ -513,7 +513,7 @@ test('personal cap souls affect only their owner, once, across normal and penalt
     const view = match.view('1');
     assert.deepEqual(view.players.map(p => p.cap), [94 + bonus, 94, 94 + bonus]);
     assert.deepEqual(view.activeSouls.map(s => s.key), [key]);
-    assert.equal(view.activeSouls[0].effect, '醉酒上限 +' + bonus);
+    assert.equal(view.activeSouls[0].effect, 'Max intoxication +' + bonus);
     assert.ok(view.players.every(p => p.cards === 2));
     match.player('0').capLoss += 2;
     match.player('0').capBonus += 3;
@@ -570,8 +570,8 @@ test('cursed exchange is private, once per turn, consumes the original slot and 
     const [p, other] = match.players;
     match.beginRound(['0', '1', '2', '3']);
     const swap = (card, id = '0') => match.act(id, { type: 'swap-card', card });
-    assert.throws(() => swap(other.hand[0].uid, '1'), /轮到/);
-    assert.throws(() => swap(other.hand[0].uid), /自己的手牌/);
+    assert.throws(() => swap(other.hand[0].uid, '1'), /isn't your turn/);
+    assert.throws(() => swap(other.hand[0].uid), /your own hand/);
     p.hand = [{ ...match.card('badDrunk'), level: 0, turns: 2 }, match.card('cool')];
     const keep = p.hand[1];
     match.rules = ['tax', 'ban'];
@@ -586,21 +586,21 @@ test('cursed exchange is private, once per turn, consumes the original slot and 
     assert.equal(match.effects(p).length, 0);
     assert.equal(p.intox, 0);
     assert.equal(match.totals.get('0').tricks, 0);
-    assert.match(match.view('0').local.cards[0].disabled, /全桌禁用/);
+    assert.match(match.view('0').local.cards[0].disabled, /banned for everyone/);
     assert.equal(match.view('0').local.canSwap, undefined);
     assert.deepEqual(match.view('1').local.cards, before.local.cards);
     assert.equal(match.view('0').shuffleId, before.shuffleId);
-    assert.throws(() => swap(keep.uid), /不能免费换牌/);
+    assert.throws(() => swap(keep.uid), /can't use a free swap/);
     match.beginRound(['1', '0']);
-    assert.throws(() => swap(other.hand[0].uid, '1'), /不能免费换牌/);
+    assert.throws(() => swap(other.hand[0].uid, '1'), /can't use a free swap/);
     for (let index = 0; index < 9; index++) {
       match.beginRound(['0'], 'penalty');
       p.hand = [match.card('check')];
       p.turn.selectOnly = true;
-      assert.throws(() => swap(p.hand[0].uid), /不能免费换牌/);
+      assert.throws(() => swap(p.hand[0].uid), /can't use a free swap/);
       p.turn.selectOnly = false;
       p.overflow = true;
-      assert.throws(() => swap(p.hand[0].uid), /弃至上限/);
+      assert.throws(() => swap(p.hand[0].uid), /Discard down to the hand limit/);
       p.overflow = false;
       match.rng = max => index % max;
       swap(p.hand[0].uid);
@@ -670,9 +670,9 @@ test('party trick tax uses the rank at play time, charges only valid plays and s
     player.hand = [card];
     player.intox = intox;
     const view = match.view(id);
-    assert.ok(view.local.cards[0].details.includes('出牌后醉酒值 +' + extra));
+    assert.ok(view.local.cards[0].details.includes('intoxication +' + extra + ' when played.'));
     assert.equal(view.local.cards[0].disabled, '');
-    assert.throws(() => match.act(id, { type: 'play', card: card.uid, cup: 99 }), /酒杯/);
+    assert.throws(() => match.act(id, { type: 'play', card: card.uid, cup: 99 }), /Choose a glass/);
     assert.equal(player.intox, intox);
     match.act(id, { type: 'play', card: card.uid, cup: 1 });
     assert.equal(match.view(other).players.find(seat => seat.id === id).intox, intox + extra);
@@ -683,7 +683,7 @@ test('party trick tax uses the rank at play time, charges only valid plays and s
   player.hand = [coolOff];
   player.intox = 2;
   match.act(id, { type: 'play', card: coolOff.uid });
-  assert.equal(player.intox, 4, '冷静 resolves before adding the tax');
+  assert.equal(player.intox, 4, 'Cool Off resolves before adding the tax');
 });
 
 test('party trick tax still counts in simultaneous settlement when hammer ends the turn', () => {
@@ -700,7 +700,7 @@ test('party trick tax still counts in simultaneous settlement when hammer ends t
   match.act(last, { type: 'play', card: hammer.uid, cup: 2 });
   const result = match.last.entries.find(entry => entry.id === last);
   assert.equal(result.value, 35);
-  assert.equal(result.status, '醉倒');
+  assert.equal(result.status, 'Knocked Out');
   assert.equal(result.animationCups, 0);
   assert.equal(player.lives, 2);
 });
@@ -713,12 +713,12 @@ test('duel trick tax still checks and spends 100 coins per card', () => {
   player.intox = 1;
   match.rules = ['tax'];
   match.coins = 99;
-  assert.throws(() => match.act(player.id, { type: 'play', card: card.uid, cup: 1 }), /金币不足/);
+  assert.throws(() => match.act(player.id, { type: 'play', card: card.uid, cup: 1 }), /Not enough coins/);
   match.coins = 100;
   match.act(player.id, { type: 'play', card: card.uid, cup: 1 });
   assert.equal(match.coins, 0);
   assert.equal(player.intox, 1);
-  assert.match(match.view(player.id).rules[0].description, /100金币/);
+  assert.match(match.view(player.id).rules[0].description, /100 coins/);
 });
 
 test('4 seats receive 7 cups, keep hidden information private, and rotate last seat into first', () => {
@@ -751,7 +751,7 @@ test('bell levels show and roll the same per-opponent thresholds', () => {
     const p = match.player(id);
     p.intox = [10, 22, 34, 46][level];
     p.hand = [match.card('bell')];
-    assert.equal(match.view(id).local.cards[0].details, '命中概率 ' + chance + '%。');
+    assert.equal(match.view(id).local.cards[0].details, chance + '% chance to hit.');
     const rolls = [chance - 1, chance, 99];
     match.rng = max => { assert.equal(max, 100); return rolls.shift(); };
     match.act(id, { type: 'play', card: p.hand[0].uid });
@@ -788,7 +788,7 @@ test('doping draws locked-rank passive cards per cup, stacks for two settlements
       const cards = match.view(id).local.cards.filter(c => c.id === 'liver');
       assert.equal(cards.length, 2);
       assert.ok(cards.every(c => c.turns === turns && c.level === level && c.disabled));
-      assert.throws(() => match.play(p, { card: cards[0].uid }), /被动牌/);
+      assert.throws(() => match.play(p, { card: cards[0].uid }), /Passive card/);
       assert.equal(serve(), 9 - 2 * value);
     }
     assert.equal(p.hand.some(c => c.id === 'liver'), false);
@@ -841,10 +841,10 @@ test('hangover replaces one random card per nonempty hand with a fixed rank pass
       assert.equal(match.effects(p).length, bad.length);
       if (!index) continue;
       const [card] = bad;
-      assert.equal(card.name, '烂醉');
+      assert.equal(card.name, 'Bad Buzz');
       assert.ok(card.disabled && card.level === 0 && card.turns === 2 && card.target === 'passive');
-      assert.match(card.details, /[+]1，剩余 2/);
-      assert.throws(() => match.play(p, {card: card.uid}), /被动牌/);
+      assert.match(card.details, /[+]1 per glass\. Rounds left: 2/);
+      assert.throws(() => match.play(p, {card: card.uid}), /Passive card/);
     }
     assert.equal(match.canDraw('badDrunk'), false);
   }
@@ -867,7 +867,7 @@ test('hangover applies from the first drink per cup, survives chaos, expires aft
   match.continue();
   const retained = match.view(id).local.cards.find(c => c.uid === uid);
   assert.equal(retained.turns, 1);
-  assert.match(retained.details, /剩余 1/);
+  assert.match(retained.details, /left: 1/);
   assert.equal(drink(), 2);
   assert.equal(match.effects(p).length, 0);
   assert.ok(!p.hand.some(c => c.id === 'badDrunk'));
@@ -908,7 +908,7 @@ test('liver counts toward the hand limit and discarding it removes its effect im
   assert.equal(match.view(id).local.discardNeed, 1);
   assert.equal(match.effects(p).at(-1).amount, -4);
   match.act(id, { type: 'discard', card: liver.uid });
-  assert.equal(match.effects(p).some(e => e.name === '恶魔之肝'), false);
+  assert.equal(match.effects(p).some(e => e.name === "Demon's Liver"), false);
 });
 
 test('bell hits accumulate without blocking play, and the last available cup ends actions', () => {
@@ -957,8 +957,8 @@ test('each hammer replaces one cup, other cards lock and zero hands off exactly 
     assert.equal(match.active, second);
     assert.equal(q.turn.need, 2);
     assert.equal(match.view(second).local.cards[0].disabled, '');
-    assert.throws(() => match.act(second, {type: 'play', card: q.hand.at(-1).uid, cup: 3}), /碎杯/);
-    assert.throws(() => smash(2), /尚未被选/);
+    assert.throws(() => match.act(second, {type: 'play', card: q.hand.at(-1).uid, cup: 3}), /Breakthrough/);
+    assert.throws(() => smash(2), /hasn't been taken/);
     assert.equal(q.turn.need, 2);
     smash(3);
     assert.equal(q.turn.need, 1);
@@ -993,9 +993,9 @@ test('cup confirmation validates the full selection before locking any cup', () 
   const player = match.player(first);
   player.turn.need = 2;
   match.cups[1].broken = true;
-  assert.throws(() => match.act(first, { type: 'confirm-cups', cups: [1] }), /本回合所需/);
-  assert.throws(() => match.act(first, { type: 'confirm-cups', cups: [1, 1] }), /本回合所需/);
-  assert.throws(() => match.act(first, { type: 'confirm-cups', cups: [1, 2] }), /已经无法选择/);
+  assert.throws(() => match.act(first, { type: 'confirm-cups', cups: [1] }), /number of glasses required/);
+  assert.throws(() => match.act(first, { type: 'confirm-cups', cups: [1, 1] }), /number of glasses required/);
+  assert.throws(() => match.act(first, { type: 'confirm-cups', cups: [1, 2] }), /can no longer be taken/);
   assert.deepEqual(player.turn.takes, []);
   assert.equal(match.cups[0].owner, null);
   match.act(first, { type: 'confirm-cups', cups: [1, 3] });
@@ -1047,7 +1047,7 @@ test('fast party mode starts with one life and skips self-penalty on elimination
   match.cups.forEach(cup => Object.assign(cup, { key: 'hellmouth', abv: 1 }));
   selectAll(match);
   assert.equal(match.player(first).lives, 0);
-  assert.equal(match.last.entries[0].status, '淘汰');
+  assert.equal(match.last.entries[0].status, 'Eliminated');
   assert.equal(match.phase, 'result');
   assert.deepEqual(match.penalty, []);
 });
@@ -1165,15 +1165,15 @@ test('one ban applies across seats, all copies and newly granted cards, then cle
       assert.equal(state.local.bannedCard.id, 'check');
       assert.equal(state.local.bannedCard.level, p.id === first ? 2 : 0);
       assert.equal(state.local.limitedCard, undefined);
-      assert.equal(state.roundBanCard, '查验');
-      assert.match(state.rules[0].description, /查验/);
+      assert.equal(state.roundBanCard, 'Check');
+      assert.match(state.rules[0].description, /Check/);
       assert.equal(match.cardProblem(p, 'reset'), '');
-      for (const card of p.hand.slice(0, 2)) assert.throws(() => match.play(p, {card: card.uid, cup:1}), /全桌禁用/);
+      for (const card of p.hand.slice(0, 2)) assert.throws(() => match.play(p, {card: card.uid, cup:1}), /banned for everyone/);
     }
     const p = match.player(first);
     match.act(first, {type:'play',card:p.hand[2].uid});
     assert.equal(p.hand.length, 5);
-    assert.ok(match.view(first).local.cards.every(c => c.id === 'check' && c.disabled.includes('全桌禁用')));
+    assert.ok(match.view(first).local.cards.every(c => c.id === 'check' && c.disabled.includes('banned for everyone')));
     match.beginRound([first], 'penalty');
     assert.equal(match.view(first).local.bannedCard, undefined);
     assert.equal(match.cardProblem(p, 'check'), '');
@@ -1304,7 +1304,7 @@ test('penalty retains hand and cap, rejects hammer, and another knockout does no
   assert.deepEqual(match.rules, []);
   p.intox = 3;
   p.hand = [match.card('hammer')];
-  assert.throws(() => match.act(a, { type: 'play', card: p.hand[0].uid, cup: 1 }), /自罚轮禁用锤子/);
+  assert.throws(() => match.act(a, { type: 'play', card: p.hand[0].uid, cup: 1 }), /can't be played in a penalty round/);
   match.cups[0].abv = 12;
   match.act(a, { type: 'select', cup: 1 });
   assert.equal(p.lives, 1);
@@ -1337,7 +1337,7 @@ test('a duel draw refunds lives and awards no cap transfers', () => {
   match.rules = [];
   match.cups.forEach(cup => { cup.abv = 64; });
   selectAll(match);
-  assert.deepEqual(match.last.entries.map(entry => entry.status), ['同倒平局', '同倒平局']);
+  assert.deepEqual(match.last.entries.map(entry => entry.status), ['Double Knockout', 'Double Knockout']);
   assert.deepEqual(match.players.map(player => player.lives), [3, 1]);
   assert.deepEqual(match.players.map(player => match.cap(player)), [34, 6]);
 });
@@ -1356,7 +1356,7 @@ test('terminal settlement skips pending penalty for final survivor; duel has a h
   assert.equal(party.cap(party.player(a)), 37, 'The last spent life still awards three points to the other player');
 
   const loser = party.last.entries.find(entry => entry.id === b);
-  assert.equal(loser.status, '淘汰');
+  assert.equal(loser.status, 'Eliminated');
   assert.equal(loser.overkill, false);
 
   const duel = fixture({ mode: 'duel', stage: 2, bout: 2 }, 2);
@@ -1365,7 +1365,7 @@ test('terminal settlement skips pending penalty for final survivor; duel has a h
   duel.act('0', { type: 'lock-in' });
   duel.act('0', { type: 'select', cup: 1 });
   assert.equal(duel.active, '1');
-  assert.throws(() => duel.act('0', { type: 'select', cup: 2 }), /还没轮到/);
+  assert.throws(() => duel.act('0', { type: 'select', cup: 2 }), /isn't your turn/);
   duel.act('1', { type: 'select', cup: 2 });
   assert.equal(duel.last.entries[1].cups.length, 1);
 });
@@ -1406,7 +1406,7 @@ test('match summary ranks actual cups and successful plays across rounds, includ
   while (match.phase === 'act') {
     const id = match.active;
     if (id === departed.id) {
-      assert.throws(() => match.act(id, { type: 'play', card: check.uid, cup: 99 }), /酒杯/);
+      assert.throws(() => match.act(id, { type: 'play', card: check.uid, cup: 99 }), /Choose a glass/);
       match.act(id, { type: 'play', card: check.uid, cup: 3 });
     }
     match.act(id, { type: 'confirm-cups', cups: choose.get(id) });
@@ -1447,8 +1447,8 @@ test('overflow discards the confirmed batch atomically and preserves the remaini
   match.draw(player, Array.from({ length: 7 }, () => match.card('check')));
   const original = player.hand.map(item => item.uid);
   assert.equal(match.view(id).local.discardNeed, 2);
-  assert.throws(() => match.act(id, { type: 'discard-cards', cards: [first.uid, first.uid] }), /弃置/);
-  assert.throws(() => match.act(id, { type: 'discard-cards', cards: [first.uid, -1] }), /弃置/);
+  assert.throws(() => match.act(id, { type: 'discard-cards', cards: [first.uid, first.uid] }), /cards to discard/);
+  assert.throws(() => match.act(id, { type: 'discard-cards', cards: [first.uid, -1] }), /cards to discard/);
   assert.deepEqual(player.hand.map(item => item.uid), original);
   match.act(id, { type: 'discard-cards', cards: [first.uid, second.uid] });
   assert.deepEqual(player.hand.map(item => item.uid), original.slice(2));
@@ -1471,11 +1471,11 @@ test('four HTTP clients complete a match, with revision guards and independent s
     });
     return [res.status, await res.json()];
   }
-  const [, host] = await call('', { name: '房主', settings: { cap: 34 } });
+  const [, host] = await call('', { name: 'Host', settings: { cap: 34 } });
   const path = '/' + host.code;
   const seats = [host];
   for (let i = 1; i < 4; i++) {
-    const [status, seat] = await call(path + '/join', { name: '玩家 ' + (i + 1) });
+    const [status, seat] = await call(path + '/join', { name: 'Player ' + (i + 1) });
     assert.equal(status, 201);
     seats.push(seat);
   }
@@ -1581,7 +1581,7 @@ test('human duel: private 5 choose 3, role checks and guest-first round after re
   m.act(fam.id,{type:'choose-rule',choice:1});
   assert.equal(m.view(guest.id).rerollCost,100);
   m.coins=99;
-  assert.throws(()=>m.act(guest.id,{type:'change-rule'}),/硬币不足/);
+  assert.throws(()=>m.act(guest.id,{type:'change-rule'}),/Not enough coins/);
   assert.equal(m.coins,99);
   assert.deepEqual(m.rules,['ban']);
   m.coins=100;

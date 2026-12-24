@@ -213,15 +213,15 @@ do
     local a, b = { id = 8 }, { id = 3 }
     local hand = { phase = "act", cups = {a, b}, trickQueue = {{ cups = {8} }} }
     local ui = { nativeCupPoints = { [8] = points[1], [3] = points[2] },
-        cups = { {cupId=8, display=display}, {cupId=3, display=display, drinkName="水"} } }
+        cups = { {cupId=8, display=display}, {cupId=3, display=display, drinkName="Water"} } }
     local function expect(n)
         module.syncGlassRings(test, hand, ui)
         assert(active == n)
     end
     expect(0) -- Another player's check is not a reveal.
-    a.visible = {name="水"}
+    a.visible = {name="Water"}
     expect(0) -- Still playing the card animation.
-    ui.cups[1].drinkName = "水"
+    ui.cups[1].drinkName = "Water"
     expect(1)
     expect(1)
     assert(created == 1)
@@ -252,7 +252,7 @@ do
     expect(0)
     hand.phase, a.visible, b.visible = "act", nil, nil
     expect(0)
-    b.visible = {name="水"}
+    b.visible = {name="Water"}
     expect(1)
     module.syncGlassRings(test)
     assert(active == 0)
@@ -294,8 +294,8 @@ assert(not module.updateSeatActions(scene, tableView, famSeats, 11))
 tableView.phase = "ended"
 assert(not module.updateSeatActions(scene, tableView, famSeats, 12), "A final tiebreak cannot replay the last drink")
 tableView.last = { round = 2, kind = "normal", entries = {
-    { id = 4, animationCups = 0, status = "醉倒" },
-    { id = 3, animationCups = 0, status = "超醉", overkill = true }
+    { id = 4, animationCups = 0, status = "Knocked Out" },
+    { id = 3, animationCups = 0, status = "Overkill", overkill = true }
 } }
 assert(module.updateSeatActions(scene, tableView, famSeats, 13))
 assert(scene.seatMovies.left.player.source.name:find("T_FAM_PUKE_A_04", 1, true))
@@ -392,9 +392,9 @@ assert(module.playFamEvent(scene, "left", "Idle.Smile").code == "I02")
 assert(not module.updateSeatActions(scene, mixed, stock, 30.5), "Background clips cannot block a turn")
 mixed.phase, mixed.performanceVersion = "result", 50
 mixed.last = { kind = "normal", round = 1, entries = {
-    { id = 1, animationCups = 2, cups = { { abv = 4 }, { abv = 5 } }, overkill = true, status = "淘汰" },
+    { id = 1, animationCups = 2, cups = { { abv = 4 }, { abv = 5 } }, overkill = true, status = "Eliminated" },
     { id = 3, animationCups = 1, cups = { { abv = 5 } }, status = "" },
-    { id = 4, animationCups = 1, cups = { { abv = 4 } }, status = "醉倒" } } }
+    { id = 4, animationCups = 1, cups = { { abv = 4 } }, status = "Knocked Out" } } }
 local function play(t) return module.updateSeatActions(scene, mixed, stock, t) end
 assert(play(31) and scene.seatMovies.far.player.source.name:find("Demo/cheer"))
 assert(not scene.seatMovies.far.player:IsLooping())
@@ -635,8 +635,8 @@ for _, field in ipairs(ruleFields) do
     ruleText[field] = { SetJustification = function(self, value) self.justification = value end }
 end
 ruleText["Change Manual"] = function(_, _, two, category, title, description, extra)
-    assert(not two and category == "梵诡" and title == "双倍　脑雾")
-    assert(description == "双倍　酒的度数乘 2。\n脑雾　出牌门槛提高。" and extra == "")
+    assert(not two and category == "Femme's Deception" and title == "Double  Brain Fog")
+    assert(description == "Double: ABV is doubled.\nBrain Fog: Cards need more intoxication." and extra == "")
 end
 ruleText["Request In"] = function(self)
     for _, field in ipairs(ruleFields) do assert(self[field].justification == 1) end
@@ -659,7 +659,7 @@ end
 local nativeRule = module.ruleVisual({}, valid)
 assert(nativeRule.buttonStyle == nativeOk.NavButton.WidgetStyle and nativeRule.buttonFont == nativeOk.NavText.Font)
 assert(nativeRule.closeBounds.x == 770 and nativeRule.closeBounds.y == 534 and nativeRule.closeBounds.width == 380)
-nativeRule.reveal({ { name = "双倍", description = "酒的度数乘 2。" }, { name = "脑雾", description = "出牌门槛提高。" } })
+nativeRule.reveal({ { name = "Double", description = "ABV is doubled." }, { name = "Brain Fog", description = "Cards need more intoxication." } })
 assert(nativeOk.visibility == 2, "Only the replacement hit area below the dialogue should be visible")
 
 local function originalPart(name)
@@ -849,15 +849,15 @@ local blackoutScene = { valid = valid, log = log, controller = {},
         StopCameraFade = function() stopped = stopped + 1 end
     } }
 assert(not module.startDrunkPlayback(blackoutScene, viewOfRound, 0) and not module.tickDrunkPlayback(blackoutScene, 1))
-viewOfRound.last.entries[2].status = "醉倒"
-assert(module.startDrunkPlayback(blackoutScene, viewOfRound, 0) == "有玩家醉倒了" and spawnedEffects == 0)
+viewOfRound.last.entries[2].status = "Knocked Out"
+assert(module.startDrunkPlayback(blackoutScene, viewOfRound, 0) == "Someone got knocked out" and spawnedEffects == 0)
 assert(module.tickDrunkPlayback(blackoutScene, 1) and fades[1].to == 1 and fades[1].hold)
 local active, sway, fade = module.tickDrunkPlayback(blackoutScene, 1.275)
 assert(active and not sway and math.abs(fade - 0.5) < 0.01)
 assert(module.tickDrunkPlayback(blackoutScene, 2) and fades[2].from == 1 and fades[2].to == 0)
 assert(not module.tickDrunkPlayback(blackoutScene, 3) and stopped == 1 and #fades == 2)
 viewOfRound.selfId = 2
-assert(module.startDrunkPlayback(blackoutScene, viewOfRound, 4) == "你醉倒了")
+assert(module.startDrunkPlayback(blackoutScene, viewOfRound, 4) == "You got knocked out")
 assert(spawnedEffects == 1 and effect.enabled and effect.level == 4)
 active, sway, fade = module.tickDrunkPlayback(blackoutScene, 4.5)
 assert(active and sway == 0.5 and fade == 0)

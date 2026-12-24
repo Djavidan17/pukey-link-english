@@ -42,10 +42,10 @@ namespace PhantomToast.Native
 
         internal static int Start(ProcessStartInfo start, string company, int saveCompanyRva)
         {
-            if (IntPtr.Size != 8) throw new InvalidOperationException("此启动器需要 64 位 Windows。");
+            if (IntPtr.Size != 8) throw new InvalidOperationException("This launcher needs 64-bit Windows.");
             var replacement = Encoding.Unicode.GetBytes(company + "\0");
             if (replacement.Length != OriginalCompany.Length)
-                throw new InvalidOperationException("无法生成联机存档目录。");
+                throw new InvalidOperationException("Could not create the multiplayer save folder.");
 
             var environment = new SortedList(StringComparer.OrdinalIgnoreCase);
             foreach (DictionaryEntry setting in start.EnvironmentVariables)
@@ -63,7 +63,7 @@ namespace PhantomToast.Native
             {
                 if (!CreateProcessW(start.FileName, command, IntPtr.Zero, IntPtr.Zero, false,
                     CreateSuspended | CreateUnicodeEnvironment, data, start.WorkingDirectory, ref startup, out child))
-                    throw Failure("无法启动联机游戏副本");
+                    throw Failure("Could not start the multiplayer copy of the game");
             }
             finally { Marshal.FreeHGlobal(data); }
 
@@ -71,7 +71,7 @@ namespace PhantomToast.Native
             try
             {
                 RedirectCompany(child.Process, replacement, saveCompanyRva);
-                if (ResumeThread(child.Thread) == uint.MaxValue) throw Failure("无法启动已隔离的联机游戏");
+                if (ResumeThread(child.Thread) == uint.MaxValue) throw Failure("Could not start the isolated multiplayer game");
                 resumed = true;
                 return child.ProcessId;
             }
@@ -89,34 +89,34 @@ namespace PhantomToast.Native
             int bytes;
             var status = NtQueryInformationProcess(process, 0, out info, Marshal.SizeOf(typeof(BasicProcessInfo)), out bytes);
             if (status != 0 || info.Peb == IntPtr.Zero)
-                throw new InvalidOperationException("无法确认联机进程的存档路径。游戏尚未启动。");
+                throw new InvalidOperationException("Could not confirm the save path of the multiplayer process. The game was not started.");
 
             // The 64-bit PEB stores the base address of the suspended process image at offset 0x10.
             var image = new IntPtr(BitConverter.ToInt64(Read(process, IntPtr.Add(info.Peb, 0x10), 8), 0));
             if (image == IntPtr.Zero || !Read(process, image, 2).SequenceEqual(new byte[] { 0x4D, 0x5A }))
-                throw new InvalidOperationException("联机进程的游戏映像无法校验。");
+                throw new InvalidOperationException("Could not verify the game image of the multiplayer process.");
             var address = IntPtr.Add(image, saveCompanyRva);
             if (!Read(process, address, OriginalCompany.Length).SequenceEqual(OriginalCompany))
-                throw new InvalidOperationException("当前游戏映像与已验证的存档路径不匹配。");
+                throw new InvalidOperationException("The game image does not match the verified save path.");
 
             uint originalProtection;
             if (!VirtualProtectEx(process, address, (UIntPtr)replacement.Length, ReadWritePage, out originalProtection))
-                throw Failure("无法设置独立联机存档");
+                throw Failure("Could not set up the separate multiplayer save");
             try
             {
                 UIntPtr written;
                 if (!WriteProcessMemory(process, address, replacement, (UIntPtr)replacement.Length, out written) ||
                     written.ToUInt64() != (ulong)replacement.Length)
-                    throw Failure("无法设置独立联机存档");
+                    throw Failure("Could not set up the separate multiplayer save");
             }
             finally
             {
                 uint discarded;
                 if (!VirtualProtectEx(process, address, (UIntPtr)replacement.Length, originalProtection, out discarded))
-                    throw Failure("无法完成独立存档初始化");
+                    throw Failure("Could not finish preparing the separate save");
             }
             if (!Read(process, address, replacement.Length).SequenceEqual(replacement))
-                throw new InvalidOperationException("独立存档校验失败。游戏尚未启动。");
+                throw new InvalidOperationException("The separate save failed verification. The game was not started.");
         }
 
         private static byte[] Read(IntPtr process, IntPtr address, int length)
@@ -125,7 +125,7 @@ namespace PhantomToast.Native
             UIntPtr bytes;
             if (!ReadProcessMemory(process, address, data, (UIntPtr)length, out bytes) ||
                 bytes.ToUInt64() != (ulong)length)
-                throw Failure("无法校验联机游戏进程");
+                throw Failure("Could not verify the multiplayer game process");
             return data;
         }
 

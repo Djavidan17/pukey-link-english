@@ -63,7 +63,7 @@ function directory.new(net,host,log)
         end
         if op=="QUICK" and os.time()<self.quickRetryAt then
             local left=self.quickRetryAt-os.time()
-            self.message=self.quickRetryMessage or ("快速匹配暂时受限，请在 %d 秒后重试。"):format(left)
+            self.message=self.quickRetryMessage or ("Quick Match is limited for now. Try again in %d seconds."):format(left)
             return false
         end
         -- Let a click queue behind the automatic list refresh. Ignore its late response.
@@ -72,7 +72,7 @@ function directory.new(net,host,log)
             self.pending.cancelled=true
         end
         self.wanted={op=op,value=value,pool=self.pool}
-        self.message=op=="QUICK" and (self.pool=="S" and "正在匹配休闲房…" or "正在匹配公开房…") or "正在连接…"
+        self.message=op=="QUICK" and (self.pool=="S" and "Finding a casual room…" or "Finding a public room…") or "Connecting…"
         return true
     end
     function d:cancel()
@@ -91,7 +91,7 @@ function directory.new(net,host,log)
         if row then return self:request("OPEN",row.id) end
         self.candidates=nil
         self.createQuick=true
-        self.message="正在创建快速房间…"
+        self.message="Creating a quick room…"
     end
     function d:complete(item,status,data,now,elapsed)
         if item.cancelled or self.pool~=item.pool then return end
@@ -99,7 +99,7 @@ function directory.new(net,host,log)
             local route,_,cipher=cloud.parse(data)
             if status==200 and type(data)=="string" and ((self.pool=="A" and route=="A") or
                 (self.pool=="S" and ((route=="C" and not cipher) or require("steam_rooms").parseCode(data)))) then
-                self.joinCode,self.message=data,"正在加入房间…";return
+                self.joinCode,self.message=data,"Joining room…";return
             end
             if status==404 and self.candidates then
                 self:nextCandidate();return
@@ -130,10 +130,10 @@ function directory.new(net,host,log)
         end
         self.candidates=nil
         local limited=status==429
-        self.message=status==404 and "房间已开局、已满或已关闭。" or (limited and "请求频繁，请稍后再试。" or "大厅连接失败，请稍后重试。")
+        self.message=status==404 and "The room has started, is full or was closed." or (limited and "Too many requests. Try again later." or "Couldn't reach the lobby. Try again shortly.")
         if limited and item.op=="QUICK" then
             self.quickRetryAt=now+30
-            self.quickRetryMessage="快速匹配查询频繁，请在 30 秒后重试。"
+            self.quickRetryMessage="Too many Quick Match searches. Try again in 30 seconds."
         end
         self.nextRead=now+self.backoff
         self.backoff=math.min(60,self.backoff*2)
@@ -162,22 +162,22 @@ function directory.new(net,host,log)
                 -- NEW is limited per account, even across different Steam lobbies.
                 -- Allow one extra second for the integer clock and network delay.
                 if self.nextSteamNew and now<self.nextSteamNew then
-                    self.hostMessage=("公开登记等待中，%d 秒后重试。"):format(self.nextSteamNew-now)
+                    self.hostMessage=("Waiting to list the room. Retrying in %d seconds."):format(self.nextSteamNew-now)
                     return
                 end
                 local listing,problem=cloud.open(r,"S")
                 r.listing=listing
                 r.listRetry=now+60
                 if not listing then
-                    self.hostMessage="登记连接失败，稍后重试。"
+                    self.hostMessage="Couldn't list the room. Retrying shortly."
                     if log then log("Steam directory open: "..tostring(problem)) end
                     return
                 end
-                self.hostMessage="正在登记公开房…"
+                self.hostMessage="Listing the public room…"
             end
             socket=r.listing
             if not socket then
-                if r.quick and wanted then self.hostMessage="快速房间登记失败，正在等待重试。" end
+                if r.quick and wanted then self.hostMessage="Couldn't list the quick room. Waiting to retry." end
                 return
             end
             local event,_,detail,reason=socket:poll()
@@ -192,8 +192,8 @@ function directory.new(net,host,log)
                 r.listRetry=now+delay
                 if log then log(("Steam directory %s %s: %s; retry=%ds"):format(
                     r.gameMode,reason or "connection",tostring(detail),delay)) end
-                self.hostMessage=limited and (delay==12 and "登记受限，12 秒后重试。" or "登记受限，5 分钟后重试。")
-                    or (reason=="rejected" and "登记被拒，稍后重试。" or "登记连接中断，稍后重试。")
+                self.hostMessage=limited and (delay==12 and "Listing limited. Retrying in 12 seconds." or "Listing limited. Retrying in 5 minutes.")
+                    or (reason=="rejected" and "Listing refused. Retrying shortly." or "Listing connection lost. Retrying shortly.")
                 return
             end
         end
@@ -261,7 +261,7 @@ function directory.new(net,host,log)
         if item.op~="OPEN" then parts[3]="Q"..parts[3] end
         parts[#parts+1]=item.pool
         if net.directorySend(self.host,table.concat(parts,"\t")) then self.pending,self.wanted=item,nil
-        else self.message="暂时无法连接大厅。";self.nextRead=now+5;self.wanted,self.candidates=nil,nil end
+        else self.message="Can't reach the lobby right now.";self.nextRead=now+5;self.wanted,self.candidates=nil,nil end
     end
     return d
 end

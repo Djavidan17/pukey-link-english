@@ -63,7 +63,7 @@ namespace PhantomToast.Native
             }
             var bin = AppDomain.CurrentDomain.BaseDirectory;
             var launcher = System.Reflection.Assembly.ReflectionOnlyLoadFrom(Path.Combine(bin, "together.exe"));
-            var updater = System.Reflection.Assembly.ReflectionOnlyLoadFrom(Path.Combine(bin, "检查更新.exe"));
+            var updater = System.Reflection.Assembly.ReflectionOnlyLoadFrom(Path.Combine(bin, "Check for Updates.exe"));
             Expect(launcher.EntryPoint.DeclaringType.FullName == typeof(Program).FullName);
             Expect(updater.EntryPoint.DeclaringType.FullName == typeof(StandaloneUpdater).FullName);
             Expect(updater.EntryPoint.GetParameters().Length == 0);

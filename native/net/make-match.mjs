@@ -9,8 +9,8 @@ if (process.argv.length > 3 || ![undefined, '--check', '--reviewed'].includes(mo
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const source = read('../../engine.mjs');
 const rules = JSON.parse(read('../../rules.json'));
-const guide = read('../联机玩法规则.md');
-const comparison = read('../联机梵诡与酒诡效果对照.md');
+const guide = read('../MULTIPLAYER-RULES.md');
+const comparison = read('../EFFECTS-COMPARISON.md');
 const html = renderEffects(comparison, rules);
 const engine = source
   .replace(/^import .*;[\r\n]+/gm, '')
@@ -80,36 +80,36 @@ function meterStatuses(match, player, view) {
     const result = view.last?.round === view.round && view.last?.kind === view.kind &&
       view.last.entries.find(entry => entry.id === player.id);
     if (result?.status) {
-      add('result', result.status === '同倒平局' ? '平局' : result.status, result.status, '本轮结算后的状态');
+      add('result', result.status === 'Double Knockout' ? 'Draw' : result.status, result.status, 'Status after this round settled');
     }
   }
   if (player.lives <= 0) return badges;
   if (actingRound && player.id === match.anchor && match.has('last')) {
-    add('protect', '护杯', '终杯宣告', '本轮只有超醉才会醉倒。');
+    add('protect', 'Safe', 'Last Call', 'Only an Overkill can knock this player out this round.');
   }
   if (actingRound && player.id === match.anchor && match.has('decree')) {
-    add('decree', '反转', '恶魔谕令', '本轮饮酒带来的醉酒值变化反向结算。');
+    add('decree', 'Reversed', "Demon's Decree", 'Intoxication from drinking is reversed this round.');
   }
   if (actingRound && player.turn.forbidden) {
-    add('blocked', '禁牌', '酒诡禁用', '本轮不能使用酒诡牌。');
+    add('blocked', 'No cards', 'Cards blocked', "Can't play cards this round.");
   }
   if (actingRound && player.turn.bells) {
-    add('bell', '多杯', '错乱之钟', '本轮需要选择 ' + player.turn.need + ' 杯。');
+    add('bell', 'Multi', 'Bell of Confusion', 'Must choose ' + player.turn.need + ' glasses this round.');
     badges[badges.length - 1].count = player.turn.bells;
   } else if (actingRound && player.turn.need > 1) {
-    add('cups', '多杯', '多杯饮用', '本轮需要选择 ' + player.turn.need + ' 杯。');
+    add('cups', 'Multi', 'Multiple glasses', 'Must choose ' + player.turn.need + ' glasses this round.');
   }
-  for (const [key, short, name] of [['liver', '护肝', '恶魔之肝'], ['hangover', '烂醉', '烂醉']]) {
+  for (const [key, short, name] of [['liver', 'Liver', "Demon's Liver"], ['hangover', 'Bad Buzz', 'Bad Buzz']]) {
     const effects = match.effects(player).filter(effect => effect.name === name);
     if (!effects.length) continue;
     const amount = effects.reduce((sum, effect) => sum + effect.amount, 0);
     const nextExpiry = Math.min(...effects.map(effect => effect.turns));
-    const effect = key === 'liver' ? '每杯最多减免 ' + (-amount) + ' 点醉意，最低减到 0' : '每杯醉酒值 +' + amount;
-    add(key, short, name, effects.length + ' 层。' + effect +
-      '。最早一层在 ' + nextExpiry + ' 次饮酒结算后消失。');
+    const effect = key === 'liver' ? 'Blocks up to ' + (-amount) + ' intoxication per glass, down to 0' : 'Intoxication +' + amount + ' per glass';
+    add(key, short, name, 'Stacks: ' + effects.length + '. ' + effect +
+      '. Settlements until the next stack expires: ' + nextExpiry + '.');
   }
   if (player.overkill > 0) {
-    add('overkill', '降限', '超醉处罚', '本局超醉累计扣减 ' + player.overkill + ' 点醉酒度上限。');
+    add('overkill', 'Max down', 'Overkill penalty', 'Max intoxication lost to Overkills this match: ' + player.overkill + '.');
   }
   return badges;
 }
@@ -142,7 +142,7 @@ globalThis.phantomMatch = {
       guestCoins: guestEntry?.coins, femmeCoins: femmeEntry?.coins, manualDeal: false });
     const actionOrder = mode === 'duel' && !players[0].guest ? [...players].reverse() : players;
     for (const { id, name } of actionOrder) {
-      match.addPlayer(id, name || (mode === 'duel' && id === actionOrder[1].id ? '梵·醺儿' : '酒客 ' + id));
+      match.addPlayer(id, name || (mode === 'duel' && id === actionOrder[1].id ? 'Femme' : 'Guest ' + id));
     }
     match.hostId = 1;
     match.act(1, { type: 'start' });
@@ -169,7 +169,7 @@ globalThis.phantomMatch = {
     return ++version;
   },
   timeout(seat, revision) {
-    if (revision !== version) throw new Error('该行动已结束。');
+    if (revision !== version) throw new Error('That turn has already ended.');
     const previousResult = nativeMatch.last;
     nativeMatch.timeoutTurn(seat);
     updateResult(previousResult);
@@ -177,7 +177,7 @@ globalThis.phantomMatch = {
   },
   act(seat, revision, type, subject, target) {
     const player = nativeMatch.player(seat);
-    if (!player || player.departed) throw new Error('该玩家已离开对局。');
+    if (!player || player.departed) throw new Error('That player has left the match.');
     if (type === 'performance-ready') {
       if (!performanceVersion || subject !== performanceVersion || resultRevealed) return version;
       performanceReady.add(seat);
@@ -192,7 +192,7 @@ globalThis.phantomMatch = {
     }
     if (type === 'skip-trick') {
       const cue = trickQueue.find((item) => item.sequence === subject);
-      if (!cue) throw new Error('该演出已结束。');
+      if (!cue) throw new Error('That animation has already ended.');
       if (player.lives <= 0 || cue.skipped || cue.votes.includes(seat)) return version;
       cue.votes.push(seat);
       updateSkip(cue);
@@ -200,7 +200,7 @@ globalThis.phantomMatch = {
     }
     // The three options are fixed for this seat, so simultaneous picks remain valid.
     if (revision !== version && (type !== 'choose-soul' || revision > version)) {
-      throw new Error('对局状态已更新，请再试一次。');
+      throw new Error('The match has moved on. Please try again.');
     }
     const dice = type === 'roll' && nativeMatch.dice;
     const skill = type === 'play' && player?.hand.find((card) => card.uid === subject);
@@ -212,14 +212,14 @@ globalThis.phantomMatch = {
     if (type === 'confirm-cups') {
       const maxGlasses = nativeMatch.cups.length;
       if (!Number.isInteger(subject) || subject <= 0 || subject >= 2 ** maxGlasses) {
-        throw new Error('请选择有效的酒杯。');
+        throw new Error('Choose valid glasses.');
       }
       cups = Array.from({ length: maxGlasses }, (_, index) => index + 1)
         .filter((id) => subject & (1 << (id - 1)));
     }
     if (type === 'discard-cards') {
       if (!player?.hand || !Number.isSafeInteger(subject) || subject <= 0 || subject >= 2 ** player.hand.length) {
-        throw new Error('请选择有效的手牌。');
+        throw new Error('Choose valid cards.');
       }
       cards = player.hand.filter((_, index) => Math.floor(subject / 2 ** index) % 2 === 1).map(card => card.uid);
     }
@@ -261,20 +261,20 @@ globalThis.phantomMatch = {
 // granting cards, changing progress or evaluating a player's unlock state.
 const { Match } = await import('../../engine.mjs');
 const entries = ['check','double','cool','heaven','bell','kiss','hammer','bless','reset','doping','liver','badDrunk'];
-if (Object.keys(rules.cards).sort().join() !== [...entries].sort().join()) throw new Error('图鉴与酒诡清单不一致');
+if (Object.keys(rules.cards).sort().join() !== [...entries].sort().join()) throw new Error('The card guide does not match the card list');
 const quote = JSON.stringify;
 const catalog = entries.map(id => {
   const card = rules.cards[id];
   const ranks = Array.from({ length: 4 }, (_, rank) => {
     const gate = card.gate?.[rank];
-    const required = card.target === 'passive' ? '持有时自动生效' :
-      id === 'kiss' ? '所需醉酒值　上限 − ' + Math.abs(gate) : '所需醉酒值　' + gate;
+    const required = card.target === 'passive' ? 'Active while held' :
+      id === 'kiss' ? 'Required intoxication: max − ' + Math.abs(gate) : 'Required intoxication: ' + gate;
     let effect = card.target === 'passive' ? '' : Match.prototype.cardDetails.call(null, id, rank);
-    if (id === 'liver') effect = '每杯最多减免 ' + rules.cards.doping.values[rank] + ' 点醉意。';
-    if (id === 'badDrunk') effect = '每杯醉酒值 +' + card.values[rank] + '。';
-    if (id === 'heaven') effect = '水和地狱生命之水各有 50% 概率。';
-    if (!effect && id === 'check') effect = '本级只查验指定的一杯。';
-    if (!effect && id === 'hammer') effect = '本级不额外获得查验。';
+    if (id === 'liver') effect = 'Blocks up to ' + rules.cards.doping.values[rank] + ' intoxication per glass.';
+    if (id === 'badDrunk') effect = 'Intoxication +' + card.values[rank] + ' per glass.';
+    if (id === 'heaven') effect = '50% chance each of Water or Hellspirytus.';
+    if (!effect && id === 'check') effect = 'Checks only the chosen glass at this level.';
+    if (!effect && id === 'hammer') effect = 'No extra Check at this level.';
     return '        {gate=' + quote(required) + ',effect=' + quote(effect) + '}';
   });
   return '    {id=' + quote(id) + ',name=' + quote(card.name) + ',description=' + quote(card.description) +
@@ -284,7 +284,7 @@ const scripts = '../Mods/PhantomToastNative/Scripts/';
 const files = new Map([
   [scripts + 'match-rules.js', '// Generated by native/net/make-match.mjs\n' + engine + adapter],
   [scripts + 'trick_catalog.lua', '-- Generated by native/net/make-match.mjs\nreturn {\n' + catalog.join(',\n') + '\n}\n'],
-  ['../联机梵诡与酒诡效果对照.html', html]
+  ['../EFFECTS-COMPARISON.html', html]
 ]);
 
 // A human reviews prose and settlement order. Regeneration alone cannot sign off.
@@ -293,12 +293,12 @@ const prose = [guide, comparison].map(s => s.replace(/\bv?\d+\.\d+\.\d+\b/g, 'VE
 const review = createHash('sha256').update(JSON.stringify([source, rules, adapter, catalog, prose])).digest('hex') + '\n';
 if (mode === '--check') {
   for (const [path, content] of files) {
-    if (read(path) !== content.replace(/\r\n/g, '\n')) throw new Error('未同步生成文件 ' + path + '，请运行 net/make-match.mjs');
+    if (read(path) !== content.replace(/\r\n/g, '\n')) throw new Error('Generated file out of date: ' + path + '. Run net/make-match.mjs');
   }
   if (read('rules-review.sha256') !== review) {
-    throw new Error('请核对两端规则、联机玩法规则和效果对照，核对完成后运行 net/make-match.mjs --reviewed');
+    throw new Error('Review the rules on both sides, the multiplayer rules and the effects comparison, then run net/make-match.mjs --reviewed');
   }
-  console.log('联机规则、图鉴、效果对照和核对记录检查通过');
+  console.log('Multiplayer rules, card guide, effects comparison and review record all passed');
 } else {
   for (const [path, content] of files) writeFileSync(new URL(path, import.meta.url), content);
   if (mode === '--reviewed') writeFileSync(new URL('rules-review.sha256', import.meta.url), review);

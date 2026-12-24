@@ -22,14 +22,14 @@ function json(response, status, payload) {
   response.end(JSON.stringify(payload));
 }
 async function readInput(request) {
-  if (!request.headers['content-type']?.startsWith('application/json')) throw new Error('请求格式有误。');
+  if (!request.headers['content-type']?.startsWith('application/json')) throw new Error('Invalid request format.');
   let data = '';
   for await (const chunk of request) {
     data += chunk.toString('utf8');
-    if (data.length > 4096) throw new Error('请求内容太长。');
+    if (data.length > 4096) throw new Error('The request is too long.');
   }
   try { return JSON.parse(data); }
-  catch { throw new Error('请求内容有误。'); }
+  catch { throw new Error('Invalid request content.'); }
 }
 
 export function createLinkServer({ rng } = {}) {
@@ -38,11 +38,11 @@ export function createLinkServer({ rng } = {}) {
     try {
       const url = new URL(request.url, 'http://link.invalid');
       const path = url.pathname;
-      if (!['GET', 'POST'].includes(request.method)) return json(response, 405, { error: '操作不受支持。' });
+      if (!['GET', 'POST'].includes(request.method)) return json(response, 405, { error: 'Operation not supported.' });
       if (request.method === 'POST' && request.headers.origin) {
         let origin;
         try { origin = new URL(request.headers.origin); } catch { /* invalid origin */ }
-        if (!origin || origin.host !== request.headers.host) return json(response, 403, { error: '来源不匹配。' });
+        if (!origin || origin.host !== request.headers.host) return json(response, 403, { error: 'Origin mismatch.' });
       }
       if (path === '/api/info' && request.method === 'GET') {
         return json(response, 200, {
@@ -55,7 +55,7 @@ export function createLinkServer({ rng } = {}) {
       if (path === '/api/rooms' && request.method === 'POST') {
         const body = await readInput(request);
         const name = validName(body?.name);
-        if (rooms.size >= 48) throw new Error('房间数量已达上限。');
+        if (rooms.size >= 48) throw new Error('The room limit has been reached.');
         const match = new Match(body.settings, rng);
         let code = randomCode();
         while (rooms.has(code)) code = randomCode();
@@ -67,7 +67,7 @@ export function createLinkServer({ rng } = {}) {
       const route = /^\/api\/rooms\/([A-F0-9]{8})\/(join|state|action)$/i.exec(path);
       if (route) {
         const room = rooms.get(route[1].toUpperCase());
-        if (!room) return json(response, 404, { error: '未找到此房间。' });
+        if (!room) return json(response, 404, { error: 'Room not found.' });
         if (route[2] === 'join' && request.method === 'POST') {
           const body = await readInput(request);
           const session = openSeat(room, validName(body?.name));
@@ -76,7 +76,7 @@ export function createLinkServer({ rng } = {}) {
         }
         const auth = request.headers.authorization;
         const id = typeof auth === 'string' && room.seats.get(auth.slice(7));
-        if (!auth?.startsWith('Bearer ') || !id) return json(response, 401, { error: '座位凭证已失效，请重新加入。' });
+        if (!auth?.startsWith('Bearer ') || !id) return json(response, 401, { error: 'Your seat has expired. Please join again.' });
         room.updated = Date.now();
         room.heartbeat.set(id, room.updated);
         if (route[2] === 'action' && request.method === 'POST') {
@@ -84,7 +84,7 @@ export function createLinkServer({ rng } = {}) {
           const concurrentSoulPick = body?.action?.type === 'choose-soul' &&
             Number.isSafeInteger(body.revision) && body.revision > 0 && body.revision < room.revision;
           if (body?.revision !== room.revision && !concurrentSoulPick) {
-            return json(response, 409, { error: '桌面已更新，请重试。' });
+            return json(response, 409, { error: 'The table has changed. Please try again.' });
           }
           if (body.action?.type === 'leave') {
             room.match.leaveLobby(id);
@@ -98,24 +98,24 @@ export function createLinkServer({ rng } = {}) {
           return json(response, 200, state(room, id));
         }
         if (route[2] === 'state' && request.method === 'GET') return json(response, 200, state(room, id));
-        return json(response, 405, { error: '操作不受支持。' });
+        return json(response, 405, { error: 'Operation not supported.' });
       }
-      if (path.startsWith('/api/')) return json(response, 404, { error: '未找到接口。' });
-      if (request.method !== 'GET') return json(response, 405, { error: '操作不受支持。' });
+      if (path.startsWith('/api/')) return json(response, 404, { error: 'Endpoint not found.' });
+      if (request.method !== 'GET') return json(response, 405, { error: 'Operation not supported.' });
       const local = resolve(root, '.' + (path === '/' ? '/index.html' : decodeURIComponent(path)));
       if (!local.startsWith(root.endsWith(sep) ? root : root + sep) || !Object.hasOwn(mime, extname(local))) {
-        return json(response, 404, { error: '未找到页面。' });
+        return json(response, 404, { error: 'Page not found.' });
       }
       let content;
       try { content = await readFile(local); }
-      catch { return json(response, 404, { error: '未找到页面。' }); }
+      catch { return json(response, 404, { error: 'Page not found.' }); }
       response.writeHead(200, {
         ...noCache, 'Content-Type': mime[extname(local)],
         'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
       });
       response.end(content);
     } catch (error) {
-      if (!response.headersSent) json(response, 400, { error: error.message || '请求失败。' });
+      if (!response.headersSent) json(response, 400, { error: error.message || 'Request failed.' });
       else response.end();
     }
   });
@@ -130,9 +130,9 @@ export function createLinkServer({ rng } = {}) {
 }
 
 function validName(name) {
-  if (typeof name !== 'string') throw new Error('请输入昵称。');
+  if (typeof name !== 'string') throw new Error('Enter a nickname.');
   const clean = name.replace(/[\u0000-\u001f\u007f]/gu, '').trim();
-  if (!clean || Array.from(clean).length > 16) throw new Error('昵称须为1至16个字符。');
+  if (!clean || Array.from(clean).length > 16) throw new Error('Nicknames must be 1 to 16 characters.');
   return clean;
 }
 function openSeat(room, name) {
@@ -158,8 +158,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const host = process.env.PUKEY_LINK_HOST ?? '0.0.0.0';
   const server = createLinkServer();
   server.on('error', (error) => {
-    console.error('无法启动联机房间：', error.message);
+    console.error('Could not start the multiplayer server: ', error.message);
     process.exitCode = 1;
   });
-  server.listen(port, host, () => console.log('地狱酒局 http://127.0.0.1:' + server.address().port));
+  server.listen(port, host, () => console.log('Hell Bar http://127.0.0.1:' + server.address().port));
 }

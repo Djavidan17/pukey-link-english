@@ -63,7 +63,7 @@ local function create(id)
     local room = assert(rooms.create(dll))
     room.steamAPI = steam(id)
     room.steamSocket = transport.create(room.steamAPI, function() return now end)
-    room.persona = function() return "Steam 酒客 " .. id end
+    room.persona = function() return "Steam Guest " .. id end
     return room
 end
 
@@ -90,7 +90,7 @@ local function checkActions(room, expected)
 end
 checkActions(host, "host join")
 assert(not rooms.invite(host))
-assert(rooms.start(host, "host", config, "party", "fam",nil,{name="仅限好友",roomType="private"}))
+assert(rooms.start(host, "host", config, "party", "fam",nil,{name="Friends only",roomType="private"}))
 checkActions(host, "leave")
 pump(function() return host.code end)
 assert(host.roomType=="private" and not host.public and not host.wantPublic)
@@ -116,7 +116,7 @@ assert(rooms.playerCount(host) == 1)
 
 assert(rooms.start(first, "join", config, nil, "a01", lobby .. "-112233445566"))
 pump(function() return first.mode == "idle" end)
-assert(first.status:find("口令", 1, true) and rooms.playerCount(host) == 1)
+assert(first.status:find("password", 1, true) and rooms.playerCount(host) == 1)
 -- Wait until the lobby leave and rejoin are observed between attempts.
 now = now + 1
 step()
@@ -170,7 +170,7 @@ local function action(seat, kind, value)
 end
 pump(synced)
 assert(not host.retryMatchAt and first.view and first.seat == 2)
-for _, player in ipairs(host.view.players) do assert(player.name == "Steam 酒客 " .. player.id) end
+for _, player in ipairs(host.view.players) do assert(player.name == "Steam Guest " .. player.id) end
 for _, room in ipairs(occupants) do assert(not room.view["local"].soulOptions) end
 for iteration = 1, 100 do
     if host.view.phase ~= "dice" then break end
@@ -237,7 +237,7 @@ local stranger = create(99)
 occupants[5] = stranger
 assert(rooms.start(stranger, "join", config, nil, "a01", host.code))
 pump(function() return stranger.mode == "idle" end)
-assert(not stranger.view and not stranger.seat and stranger.status:find("原 Steam") and host.holds[actor])
+assert(not stranger.view and not stranger.seat and stranger.status:find("original Steam") and host.holds[actor])
 occupants[5] = nil
 now = now + 1
 step()
@@ -291,7 +291,7 @@ assert(host.view.players[2].departed and not next(host.holds) and not lobbies[lo
 assert(not rooms.reconnectNotice(host))
 rooms.leave(host)
 pump(function() return second.mode == "idle" end)
-assert(second.status:find("解散", 1, true) and not second.view)
+assert(second.status:find("the room was closed", 1, true) and not second.view)
 
 -- Two-person fast game: reconnect exactly where a private inspection finished,
 -- then lose the guest before its animation ACK. A fresh process must still
@@ -410,7 +410,7 @@ do
         dir:publish(host,now)
         return published
     end
-    local private={roomType="private",name="隐私"}
+    local private={roomType="private",name="Private"}
     assert(not rooms.start(host,"host",{transport="server"},"duel","fam",nil,{roomType="public"}))
     assert(not rooms.start(host,"host",{transport="relay"},"duel","fam",nil,private))
     assert(rooms.start(host,"host",config,"duel","fam",nil,private))
@@ -420,7 +420,7 @@ do
     for _,hostGuest in ipairs({false,true}) do
         host,first=create(51),create(52)
         occupants={host,first}
-        assert(rooms.start(host,"host",config,"duel","fam",nil,{roomType="casual",name="双人房",hostGuest=hostGuest}))
+        assert(rooms.start(host,"host",config,"duel","fam",nil,{roomType="casual",name="Duel room",hostGuest=hostGuest}))
         pump(function() return host.code end)
         assert(host.public and host.wantPublic and not host.quick)
         host.listing={ready=true,poll=function() end,close=function() end,
@@ -428,7 +428,7 @@ do
         local publicCode=assert(publish():match("^PUT 1 (.+)$"))
         assert(publicCode~=host.code and lobbies[transport.parseCode(host.code)].capacity==2)
         local function listed(count,route)
-            return ("a"):rep(24).."\t0\t1\n12345678\tduel\t"..count.."\t双人房\t"..route
+            return ("a"):rep(24).."\t0\t1\n12345678\tduel\t"..count.."\tDuel room\t"..route
         end
         local item={op="LIST",pool="S"}
         dir:complete(item,200,listed(1,"S"),now)

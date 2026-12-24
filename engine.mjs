@@ -15,50 +15,50 @@ const openingSouls = (() => {
   const { defaultWeight, groups } = config.soulDraw;
   const singles = new Set([...Object.keys(config.sinSouls), ...Object.keys(config.personalSouls)]);
   for (const { keys } of groups) {
-    for (const key of keys) if (!singles.delete(key)) fail('选魂配置中出现了重复或未知的魂。');
+    for (const key of keys) if (!singles.delete(key)) fail('The soul settings contain a duplicate or unknown soul.');
   }
   return [...Array.from(singles, key => ({ keys: [key], weight: defaultWeight })), ...groups]
     .map(({ keys, fastKeys = keys, weight }) => {
       const tickets = Math.round(weight * 100);
-      if (!keys.length || !Number.isSafeInteger(tickets) || tickets < 1) fail('选魂配置中的候选组或权重无效。');
-      if (!fastKeys.length || fastKeys.some(key => !keys.includes(key))) fail('快速模式的候选之魂配置无效。');
+      if (!keys.length || !Number.isSafeInteger(tickets) || tickets < 1) fail('The soul settings contain an invalid group or weight.');
+      if (!fastKeys.length || fastKeys.some(key => !keys.includes(key))) fail('The Fast Mode soul settings are invalid.');
       return { keys, fastKeys, tickets };
     });
 })();
 // Variants share a name, but the seven virtues share only a draw weight.
-const soulName = key => (config.personalSouls[key]?.name ?? config.sinSouls[key] ?? key).replace(/[ⅠⅡⅢⅣⅤ]+$/, '');
+const soulName = key => (config.personalSouls[key]?.name ?? config.sinSouls[key] ?? key).replace(/ (?:I{1,3}|IV|V)$/, '');
 const describeSoul = (key, duel = false) => {
-  if (key === 'miser') return { key, name: '守财奴之魂', effect: '硬币收入 ×2', detail: '本局生效，支出不变' };
+  if (key === 'miser') return { key, name: "Miser's Soul", effect: 'Coin income ×2', detail: 'Lasts all match, costs unchanged' };
   const personal = config.personalSouls[key];
   if (!personal) return { key, name: config.sinSouls[key], drink: config.drinks[key].name,
     multiplier: config.sinSoulWeightMultiplier };
   return {
     key, name: personal.name,
-    effect: personal.startingCards ? (duel ? '获得时手牌 +' : '开局手牌 +') + personal.startingCards : '醉酒上限 +' + personal.cap,
-    detail: personal.gateDiscount ? '整局酒诡要求 −' + personal.gateDiscount :
-      personal.swap ? (duel ? '每回合可换一张手牌，基础费用 100 枚' : '每回合可免费换一张手牌') : '整局仅自己生效'
+    effect: personal.startingCards ? (duel ? 'Cards gained now +' : 'Starting cards +') + personal.startingCards : 'Max intoxication +' + personal.cap,
+    detail: personal.gateDiscount ? 'All match: card requirements −' + personal.gateDiscount :
+      personal.swap ? (duel ? 'Swap one card per round, base cost 100 coins' : 'Swap one card per round for free') : 'All match, only affects you'
   };
 };
 // Build 27430232: DA_MainGameRule and DA_GameLevel_04, round 3.
 const duelMoney = { initial: 0, max: 999, discard: 20, victory: 2, overkill: 5, special: 5, tax: 100 };
 const duelFees = { rulePool: 100, menu: 50, swap: 100 };
 const duelDescriptions = {
-  decree: '梵·醺儿喝下的酒会醒酒，醉酒度按酒的度数减少。',
-  last: '唯有超醉能击倒梵·醺儿。普通醉倒时，醉酒度退回上限以下 6 点。',
-  favor: '酒客喝的酒不比梵·醺儿烈时，酒客的醉酒度上限降低 10 点。',
-  asta: '梵·醺儿醉酒度减半，酒单加入一杯与减半后醉酒度相同的酒。',
-  double: '酒度、硬币收入、酒客支出和梵诡进度翻倍。梵的支出不变。',
-  triple: '酒度、硬币收入和酒客支出变为三倍。梵的支出不变，下轮触发梵诡。',
-  limit: '梵·醺儿查看酒客手牌，指定本轮唯一可使用的主动酒诡。被动牌照常生效。',
-  ban: '梵·醺儿查看酒客手牌，指定一种主动酒诡，本轮禁止使用所有同名牌。',
-  fog: '酒客使用酒诡所需的醉酒度提高 20 点。',
-  tax: '酒客每使用一张酒诡，消耗 100 枚硬币。',
-  hangover: '酒客一张随机手牌变为「烂醉」。每杯醉酒度 +1，持续两轮。'
+  decree: "Drinks sober Femme up. Her intoxication drops by each drink's ABV.",
+  last: 'Only an Overkill can knock out Femme. Otherwise she drops back to 6 below her max.',
+  favor: "The Guest's max drops by 10 unless they drink something stronger than Femme.",
+  asta: 'Femme\'s intoxication is halved, and a drink with that halved value as its ABV joins the menu.',
+  double: 'Doubles ABV, coin income, Guest costs and Femme\'s Deception progress. Femme\'s costs stay the same.',
+  triple: 'Triples ABV, coin income and Guest costs. Femme\'s costs stay the same. Triggers a Deception next round.',
+  limit: 'Femme sees the Guest\'s hand and picks the only card type that can be played this round. Passive cards still work.',
+  ban: 'Femme sees the Guest\'s hand and picks one card type that can\'t be played this round.',
+  fog: 'The Guest needs 20 more intoxication to play any card.',
+  tax: 'The Guest pays 100 coins for every card played.',
+  hangover: 'One random card in the Guest\'s hand becomes Bad Buzz: +1 intoxication per glass for two rounds.'
 };
 const partyTrickTax = config.femmeRules.tax.partyIntoxByRank;
 const seatTargetedRules = new Set(['asta', 'decree', 'last', 'favor']);
-const partyTrickTaxDescription = '本轮使用酒诡后，出牌者的醉酒值按牌的实际等级增加。\n' +
-  partyTrickTax.map((amount, rank) => `Lv.${rank === 3 ? 'MAX' : rank + 1} +${amount}`).join('　') + '。';
+const partyTrickTaxDescription = 'Playing a card this round raises your intoxication by its actual level.\n' +
+  partyTrickTax.map((amount, rank) => `Lv.${rank === 3 ? 'MAX' : rank + 1} +${amount}`).join('  ') + '.';
 const shuffled = (items, rng) => {
   const output = [...items];
   for (let i = output.length - 1; i > 0; i--) {
@@ -74,10 +74,10 @@ export function normalizeSettings(input = {}) {
   const stage = Number(input.stage ?? 1);
   const bout = Number(input.bout ?? 1);
   if (!Number.isInteger(cap) || cap < config.partyCap.min || cap > config.partyCap.max) {
-    fail('醉酒度上限超出房间规则允许范围。');
+    fail('The max intoxication is outside the range allowed by the room rules.');
   }
   if (!Object.hasOwn(config.duelStages, stage) || !Number.isInteger(bout) || !config.duelStages[stage][bout - 1]) {
-    fail('请选择有效的剧情阶段和场次。');
+    fail('Choose a valid story stage and bout.');
   }
   return {
     mode, cap, stage, bout,
@@ -124,15 +124,15 @@ export class Match {
   }
 
   addPlayer(id, name) {
-    if (this.phase !== 'lobby') fail('对局已开始。请使用原浏览器重新连接。');
-    if (this.players.length >= (this.settings.mode === 'duel' ? 2 : 4)) fail('房间已满。');
+    if (this.phase !== 'lobby') fail('The match has started. Reconnect from your original browser.');
+    if (this.players.length >= (this.settings.mode === 'duel' ? 2 : 4)) fail('The room is full.');
     const seat = this.players.length;
     this.players.push({ id, name, seat, role: this.settings.mode === 'duel' && seat === 1 ? 'femme' : 'guest' });
     this.hostId ??= id;
   }
 
   leaveLobby(id) {
-    if (this.phase !== 'lobby') fail('对局已开始，请用原浏览器重新连接。');
+    if (this.phase !== 'lobby') fail('The match has started. Reconnect from your original browser.');
     this.players = this.players.filter((p) => p.id !== id);
     this.players.forEach((p, seat) => {
       p.seat = seat;
@@ -170,7 +170,7 @@ export class Match {
   alcoholMultiplier() { return (this.has('double') ? 2 : 1) * (this.has('triple') ? 3 : 1); }
   guestPrice(base) { return this.humanDuel ? base * this.alcoholMultiplier() : base; }
   spend(player, price) {
-    if (this.coinsFor(player) < price) fail('硬币不足。');
+    if (this.coinsFor(player) < price) fail('Not enough coins.');
     this.duelCoins[player.role] -= price;
   }
   refreshPrice() {
@@ -247,9 +247,9 @@ export class Match {
       !player.turn.swapped && !player.turn.selectOnly && !player.turn.hammerOnly && !player.overflow && player.hand.length > 0;
   }
   swapCard(player, uid) {
-    if (!this.canSwap(player)) fail(this.humanDuel ? '当前不能换牌。' : '当前不能免费换牌。');
+    if (!this.canSwap(player)) fail(this.humanDuel ? 'You can\'t swap a card right now.' : 'You can\'t use a free swap right now.');
     const index = player.hand.findIndex(card => card.uid === uid);
-    if (index < 0) fail('请选择自己的手牌。');
+    if (index < 0) fail('Choose a card from your own hand.');
     if (this.humanDuel) this.spend(player, this.guestPrice(duelFees.swap));
     // A soul exchange is not a played trick. The replacement still observes all play restrictions.
     player.hand[index] = this.randomCard(player.hand[index].id);
@@ -269,7 +269,7 @@ export class Match {
 
   act(id, action) {
     const player = this.player(id);
-    if (!player || player.departed || !action || typeof action.type !== 'string') fail('无效操作。');
+    if (!player || player.departed || !action || typeof action.type !== 'string') fail('Invalid action.');
     if (action.type === 'start') return this.start(id);
     if (this.humanDuel && ['souls','choose-rule','choose-menu','review-rule','review-menu'].includes(this.phase))
       return this.duelChoice(player, action);
@@ -277,15 +277,15 @@ export class Match {
     if (this.phase === 'dice' && action.type === 'roll') return this.roll(player);
     if (this.phase === 'direction' && action.type === 'direction') return this.chooseDirection(player, action.direction);
     if (this.phase === 'deal') {
-      if (player.seat !== 0) fail('由原玩家决定这一轮的配酒。');
+      if (player.seat !== 0) fail('The original player decides the drinks this round.');
       if (action.type === 'reroll' || action.type === 'change-rule') return this.reroll(action.type);
       if (action.type === 'lock-in') return this.beginActions();
     }
     if (this.phase === 'result' && action.type === 'continue') {
-      if (id !== this.hostId) fail('由房主继续。');
+      if (id !== this.hostId) fail('Only the host can continue.');
       return this.continue();
     }
-    if (this.phase !== 'act' || this.active !== id) fail('还没轮到你行动。');
+    if (this.phase !== 'act' || this.active !== id) fail('It isn\'t your turn yet.');
     if (action.type === 'discard' || action.type === 'discard-cards') {
       const cards = action.type === 'discard' ? [action.card] : action.cards;
       const needed = player.hand.length - config.handLimit;
@@ -293,24 +293,24 @@ export class Match {
           cards.length !== (action.type === 'discard' ? 1 : needed) ||
           new Set(cards).size !== cards.length ||
           cards.some((uid) => !player.hand.some((item) => item.uid === uid))) {
-        fail('请选择正确数量的手牌弃置。');
+        fail('Choose the correct number of cards to discard.');
       }
       player.hand = player.hand.filter((item) => !cards.includes(item.uid));
       if (this.humanDuel) this.credit(cards.length * duelMoney.discard * this.incomeMultiplier(), player);
       player.overflow = player.hand.length > config.handLimit;
       return;
     }
-    if (player.overflow) fail('请先把手牌弃至上限。');
+    if (player.overflow) fail('Discard down to the hand limit first.');
     if (action.type === 'swap-card') return this.swapCard(player, action.card);
     if (action.type === 'play') return this.play(player, action);
     if (action.type === 'select') return this.select(player, action.cup);
     if (action.type === 'confirm-cups') return this.confirmCups(player, action.cups);
-    fail('当前阶段无法执行这个操作。');
+    fail('You can\'t do that in this phase.');
   }
 
   start(id) {
-    if (this.phase !== 'lobby' || this.hostId !== id) fail('只有房主可以开局。');
-    if (this.players.length < 2) fail('至少需要两名玩家。');
+    if (this.phase !== 'lobby' || this.hostId !== id) fail('Only the host can start the match.');
+    if (this.players.length < 2) fail('At least two players are needed.');
     this.startingSeats = this.players.length;
     this.kissUnlocked = this.isDuel || this.settings.speed === 'fast' || this.players.length === 2;
     for (const player of this.players) {
@@ -375,11 +375,11 @@ export class Match {
   }
 
   duelChoice(player, { type, choice }) {
-    if (this.active !== player.id) fail('请等待对方选择。');
+    if (this.active !== player.id) fail('Wait for the other player to choose.');
     const [guest] = this.players;
     if (this.phase === 'souls') {
       const opening = this.round === 0;
-      const error = opening ? '请选择三个魂。' : '请选择一个魂。';
+      const error = opening ? 'Choose three souls.' : 'Choose one soul.';
       if (type !== 'duel-souls' || !Number.isInteger(choice) || choice < 1 || choice >= 2 ** guest.soulOptions.length) fail(error);
       const selected = guest.soulOptions.filter((_, i) => choice & (1 << i));
       if (selected.length !== (opening ? 3 : 1)) fail(error);
@@ -395,15 +395,15 @@ export class Match {
       return opening ? this.beginRound() : this.prepareDuelRound();
     }
     if (this.pickingCard) {
-      if (type !== 'designate-card' || !Number.isInteger(choice)) fail('请先指定酒诡。');
+      if (type !== 'designate-card' || !Number.isInteger(choice)) fail('Pick a card type first.');
       const card = guest.hand[choice - 1];
       if (choice === 0 && !guest.hand.some(item => !isPassive(item.id))) {
-        this.say('酒客没有主动酒诡，本轮无需指定。');
+        this.say('The Guest has no active cards, so there is nothing to pick this round.');
       } else {
-        if (!card || isPassive(card.id)) fail('请选择酒客手中的一种主动酒诡。');
+        if (!card || isPassive(card.id)) fail('Choose an active card from the Guest\'s hand.');
         if (this.has('limit')) this.limitedCard = card.id;
         else this.bannedCard = card.id;
-        this.say((this.has('limit') ? '本轮仅可使用' : '本轮禁止使用') + '「' + config.cards[card.id].name + '」。');
+        this.say((this.has('limit') ? 'Only this card can be played this round: ' : 'This card is banned this round: ') + config.cards[card.id].name + '.');
       }
       this.pickingCard = false;
       return this.prepareMenus();
@@ -414,7 +414,7 @@ export class Match {
         this.spend(player, this.refreshPrice());
         return rule ? this.prepareRules() : this.prepareMenus();
       }
-      if (type !== this.phase || !Number.isInteger(choice) || choice < 1 || choice > (rule ? 3 : 2)) fail('无效候选。');
+      if (type !== this.phase || !Number.isInteger(choice) || choice < 1 || choice > (rule ? 3 : 2)) fail('Invalid choice.');
       this.active = guest.id;
       if (rule) {
         this.rules = [this.rulePool[choice - 1]];
@@ -435,7 +435,7 @@ export class Match {
         this.active = this.players[1].id;
         this.phase = 'choose-rule';
         return;
-      } else if (type !== 'lock-in') fail('请确认梵诡。');
+      } else if (type !== 'lock-in') fail("Confirm Femme's Deception.");
       // First step of the protocol-20 menu phase. Do not deal until the type is fixed.
       if (this.has('limit') || this.has('ban')) {
         this.pickingCard = true;
@@ -448,7 +448,7 @@ export class Match {
     if (type === 'reroll') {
       this.spend(player, this.refreshPrice());
       return this.prepareMenus(this.menuIndex);
-    } else if (type !== 'lock-in') fail('请确认酒单。');
+    } else if (type !== 'lock-in') fail('Confirm the drink menu.');
     const menu = this.menus[this.menuIndex];
     this.cups = menu.cups;
     this.roundOffer = menu.offer;
@@ -509,8 +509,8 @@ export class Match {
   chooseSoul(player, choice) {
     const soul = choice === 0 ? null : Number.isInteger(choice) ? player.soulOptions?.[choice - 1] : undefined;
     if (player.soulOptions && soul !== undefined && player.soulChoice === soul) return false;
-    if (soul === undefined || this.phase !== 'souls') fail('请选择你本局的候选之魂。');
-    if (player.soulChoice !== undefined) fail('你已经完成本局的选魂。');
+    if (soul === undefined || this.phase !== 'souls') fail('Choose one of your soul options for this match.');
+    if (player.soulChoice !== undefined) fail('You have already chosen your soul for this match.');
     player.soulChoice = soul;
     if (soul) {
       this.chosenSouls.add(soul);
@@ -535,10 +535,10 @@ export class Match {
 
   roll(player) {
     const dice = this.dice;
-    if (!dice.candidates.includes(player.id) || Object.hasOwn(dice.results, player.id)) fail('这次轮不到你掷骰。');
+    if (!dice.candidates.includes(player.id) || Object.hasOwn(dice.results, player.id)) fail('It isn\'t your turn to roll.');
     const value = 1 + this.rng(config.diceSides);
     dice.results[player.id] = value;
-    this.say(player.name + ' 掷出 ' + value + '。');
+    this.say(player.name + ' rolled ' + value + '.');
     this.finishDice();
   }
 
@@ -551,7 +551,7 @@ export class Match {
     if (highest.length > 1) {
       dice.candidates = highest;
       dice.results = {};
-      this.say('最高点并列，相关玩家重掷。');
+      this.say('Tied for highest. Those players roll again.');
       return;
     }
     dice.leader = highest[0];
@@ -569,7 +569,7 @@ export class Match {
     const player = this.player(id);
     if (!player || player.departed || id === this.hostId) return;
     player.departed = true;
-    this.say(player.name + ' 已离开对局。');
+    this.say(player.name + ' left the match.');
     if (this.humanDuel && this.phase !== 'ended' && this.finishForfeit()) return;
     this.penalty = (this.penalty ?? []).filter((seat) => seat !== id);
     if (this.phase === 'act') {
@@ -587,7 +587,7 @@ export class Match {
       delete dice.results[id];
       if (dice.kind === 'win' && !dice.candidates.length) {
         return this.decideWinner(this.last.entries.filter((entry) =>
-          entry.status === '淘汰' && !this.player(entry.id).departed)
+          entry.status === 'Eliminated' && !this.player(entry.id).departed)
           .map((entry) => ({ id: entry.id, excess: entry.value - entry.cap, cap: entry.cap })));
       }
       if (dice.kind === 'win' && dice.candidates.length === 1) return this.end(dice.candidates[0]);
@@ -616,7 +616,7 @@ export class Match {
   }
 
   chooseDirection(player, direction) {
-    if (this.dice.leader !== player.id || ![1, -1].includes(direction)) fail('只有先手玩家可以选定合法方向。');
+    if (this.dice.leader !== player.id || ![1, -1].includes(direction)) fail('Only the first player can choose the direction.');
     this.direction = direction;
     this.order = this.ring(player.id, this.living().map((p) => p.id));
     this.beginRound();
@@ -746,14 +746,14 @@ export class Match {
 
   reroll(type) {
     if (type === 'change-rule') {
-      if (!this.rules.length) fail('这轮没有梵诡。');
+      if (!this.rules.length) fail('There is no Deception this round.');
       const cost = this.rules.reduce((total, rule) => total + config.femmeRules[rule].cost, 0);
-      if (this.coins < cost) fail('金币不足。');
+      if (this.coins < cost) fail('Not enough coins.');
       this.coins -= cost;
       this.rules = this.chooseRules(this.rules);
     } else {
       const cost = this.rerolls === 0 ? 0 : this.settings.stage * 10;
-      if (this.coins < cost) fail('金币不足。');
+      if (this.coins < cost) fail('Not enough coins.');
       this.coins -= cost;
       this.rerolls++;
     }
@@ -783,7 +783,7 @@ export class Match {
       const slot = this.rng(p.hand.length);
       p.hand[slot] = { ...this.card('badDrunk'), level: 0, turns: 2 };
     }
-    this.say((this.kind === 'penalty' ? '自罚轮' : '第 ' + this.round + ' 轮') + '开始。');
+    this.say((this.kind === 'penalty' ? 'Penalty round' : 'Round ' + this.round) + ' begins.');
   }
 
   cardLevel(player, id) {
@@ -799,16 +799,16 @@ export class Match {
   cardDetails(id, rank) {
     const value = config.cards[id].values[Math.max(0, rank)];
     switch (id) {
-      case 'check': return value ? `额外查验另一杯的概率 ${value}%。` : '';
-      case 'double': return `醉意减半 ${value}%，结算另获一张 Lv.1 恶魔之肝的概率 ${config.cards.double.liverChance[Math.max(0, rank)]}%。`;
-      case 'cool': return `醉酒值 −${value[0]}，醉酒上限 −${value[1]}。`;
-      case 'bless': return `指定杯度数 ×${value}。`;
-      case 'bell': return `命中概率 ${value}%。`;
-      case 'hammer': return rank === 1 ? `获得 1 张查验的概率 ${value}%。` :
-        value ? `抽牌阶段另外获得 ${value} 张查验。` : '';
-      case 'doping': return `每张恶魔之肝每杯最多减免 ${value} 点醉意，持续 2 次结算。`;
-      case 'kiss': return `结算发牌后只保留 ${value} 张查验。`;
-      case 'reset': return value ? `另获得 ${value} 张查验。` : '本级不额外获得查验。';
+      case 'check': return value ? `${value}% chance to check another glass.` : '';
+      case 'double': return `${value}% chance to halve the intoxication gained. ${config.cards.double.liverChance[Math.max(0, rank)]}% chance of a Demon's Liver Lv.1 at settlement.`;
+      case 'cool': return `Intoxication −${value[0]}, max −${value[1]}.`;
+      case 'bless': return `Chosen glass: ABV ×${value}.`;
+      case 'bell': return `${value}% chance to hit.`;
+      case 'hammer': return rank === 1 ? `${value}% chance to gain 1 Check.` :
+        value ? `Gain ${value} extra Check${value > 1 ? 's' : ''} when drawing.` : '';
+      case 'doping': return `Each Demon's Liver blocks up to ${value} intoxication per glass for 2 settlements.`;
+      case 'kiss': return `After settlement you keep only ${value} Checks.`;
+      case 'reset': return value ? `Also gain ${value} Check${value > 1 ? 's' : ''}.` : 'No extra Check at this level.';
       default: return '';
     }
   }
@@ -820,37 +820,37 @@ export class Match {
         id, name: config.cards[id].name, symbol: config.cards[id].symbol, target: 'passive',
         description: config.cards[id].description, level: item.level, gate: 0, required: 0,
         details: id === 'liver'
-          ? `每杯最多减免 ${-amount} 点醉意，剩余 ${item.turns} 次结算。`
-          : `每杯醉酒值 +${amount}，剩余 ${item.turns} 回合。`
+          ? `Blocks up to ${-amount} intoxication per glass. Settlements left: ${item.turns}.`
+          : `Intoxication +${amount} per glass. Rounds left: ${item.turns}.`
       };
     }
     const rank = this.cardLevel(player, id);
     const { name, target, description, symbol } = config.cards[id];
     const tax = this.partyTaxForRank(rank.level);
-    const taxDetail = this.humanDuel && this.has('tax') ? `每次使用消耗 ${this.guestPrice(duelMoney.tax)} 枚硬币。` : tax ? `诡计税：出牌后醉酒值 +${tax}。` : '';
+    const taxDetail = this.humanDuel && this.has('tax') ? `Costs ${this.guestPrice(duelMoney.tax)} coins to play.` : tax ? `Trick Tax: intoxication +${tax} when played.` : '';
     const details = [this.cardDetails(id, rank.level), taxDetail].filter(Boolean).join(' ');
     return { id, name, target, description, symbol, ...rank, details };
   }
 
   cardProblem(player, id) {
-    if (isPassive(id)) return '被动牌，无需使用。';
-    if (player.role === 'femme' || player.turn.forbidden) return '本轮跳过出牌。';
-    if (player.turn.selectOnly || player.turn.takes.length) return '已经进入选杯。';
-    if (player.turn.hammerOnly && id !== 'hammer') return '碎杯后只能继续使用碎杯破局或选杯。';
-    if (id === 'hammer' && player.turn.need === 0) return '已无需选杯。';
-    if (this.kind === 'penalty' && id === 'hammer') return '自罚轮禁用锤子。';
-    if (this.has('ban') && this.bannedCard === id) return '本轮全桌禁用该酒诡。';
-    if (this.has('limit') && this.limitedCard && this.limitedCard !== id) return '本轮限制其他酒诡。';
-    if (id === 'double' && this.available().length < 2) return '至少需要两只剩余酒杯。';
-    if (id === 'kiss' && player.turn.kiss) return '本轮已指定呕吐之吻。';
-    if (this.isDuel && this.has('tax') && this.coins < this.guestPrice(duelMoney.tax)) return this.humanDuel ? '硬币不足。' : '金币不足。';
-    if (this.cardLevel(player, id).level < 0) return '未达到醉酒度门槛。';
+    if (isPassive(id)) return 'Passive card, no need to play it.';
+    if (player.role === 'femme' || player.turn.forbidden) return 'You can\'t play cards this round.';
+    if (player.turn.selectOnly || player.turn.takes.length) return 'You are already choosing glasses.';
+    if (player.turn.hammerOnly && id !== 'hammer') return 'After Breakthrough you can only play another one or choose glasses.';
+    if (id === 'hammer' && player.turn.need === 0) return 'You have no glasses left to choose.';
+    if (this.kind === 'penalty' && id === 'hammer') return "Breakthrough can't be played in a penalty round.";
+    if (this.has('ban') && this.bannedCard === id) return 'This card is banned for everyone this round.';
+    if (this.has('limit') && this.limitedCard && this.limitedCard !== id) return 'Other cards are restricted this round.';
+    if (id === 'double' && this.available().length < 2) return 'At least two glasses must remain.';
+    if (id === 'kiss' && player.turn.kiss) return 'You already used Pukey Kiss this round.';
+    if (this.isDuel && this.has('tax') && this.coins < this.guestPrice(duelMoney.tax)) return this.humanDuel ? 'Not enough coins.' : 'Not enough coins.';
+    if (this.cardLevel(player, id).level < 0) return 'Not intoxicated enough.';
     return '';
   }
 
   play(player, action) {
     const index = player.hand.findIndex((card) => card.uid === action.card);
-    if (index < 0) fail('你没有这张酒诡。');
+    if (index < 0) fail("You don't have that card.");
     const id = player.hand[index].id;
     const problem = this.cardProblem(player, id);
     if (problem) fail(problem);
@@ -858,15 +858,15 @@ export class Match {
     const level = this.cardLevel(player, id).level;
     const value = info.values[level];
     const cup = this.available().find((item) => item.id === action.cup);
-    if (info.target === 'glass' && !cup) fail('请选择尚未被选的酒杯。');
+    if (info.target === 'glass' && !cup) fail('Choose a glass that hasn\'t been taken.');
     const target = this.isDuel ? this.players[1] : this.player(action.target);
     if (id === 'kiss' && (!target || target.departed || target.id === player.id || !this.roundOrder.includes(target.id))) {
-      fail('请选择本轮其他参赛者。');
+      fail('Choose another player in this round.');
     }
     player.hand.splice(index, 1);
     this.totals.get(player.id).tricks++;
     if (this.isDuel && this.has('tax')) this.coins -= this.guestPrice(duelMoney.tax);
-    this.say(player.name + ' 使用了 ' + info.name + ' Lv.' + (level === 3 ? 'MAX' : level + 1) + '。');
+    this.say(player.name + ' played ' + info.name + ' Lv.' + (level === 3 ? 'MAX' : level + 1) + '.');
     switch (id) {
       case 'check': {
         player.known.push(cup.id);
@@ -896,7 +896,7 @@ export class Match {
           if (!p.departed && chance(value, this.rng)) {
             p.turn.need++;
             p.turn.bells++;
-            this.say('钟声命中 ' + p.name + '。');
+            this.say('The bell hit ' + p.name + '.');
           }
         }
         break;
@@ -933,33 +933,33 @@ export class Match {
     if (tax) {
       player.intox += tax;
       if (player.intox >= config.kissUnlockIntox) this.kissUnlocked = true;
-      this.say(player.name + ' 触发诡计税，醉酒值 +' + tax + '。');
+      this.say(player.name + ' paid the Trick Tax: intoxication +' + tax + '.');
     }
     if (id === 'hammer' && (!player.turn.need || !this.available().length)) return this.nextAction();
   }
 
   select(player, cupId) {
     const cup = this.available().find((item) => item.id === cupId);
-    if (!cup) fail('这只杯已经无法选择。');
+    if (!cup) fail('That glass can no longer be chosen.');
     this.takeCups(player, [cup]);
   }
 
   // Invoked only by the room authority, never through a client action.
   timeoutTurn(id) {
-    if ((this.isDuel && !this.humanDuel) || this.phase !== 'act' || this.active !== id) fail('该行动已结束。');
+    if ((this.isDuel && !this.humanDuel) || this.phase !== 'act' || this.active !== id) fail('That turn has already ended.');
     const player = this.player(id);
     if (player.overflow) {
       // Initial discard precedes the clock. Only newly appended reset bonuses
       // can overflow an already timed turn. Keep the original seven slots.
       const excess = player.hand.slice(config.handLimit);
-      if (!excess.length) fail('请先把手牌弃至上限。');
+      if (!excess.length) fail('Discard down to the hand limit first.');
       this.act(id, { type: 'discard-cards', cards: excess.map(c => c.uid) });
-      this.say(player.name + ' 超时，弃掉超出手牌上限的 ' + excess.length + ' 张查验。');
+      this.say(player.name + ' ran out of time and discarded ' + excess.length + ' Check card(s) over the hand limit.');
     }
     const pool = this.available();
     const count = Math.min(player.turn.need - player.turn.takes.length, pool.length);
     const cups = shuffled(pool, this.rng).slice(0, count);
-    this.say(player.name + ' 行动超时，系统随机选取 ' + count + ' 杯。');
+    this.say(player.name + ' ran out of time. Glasses chosen at random: ' + count + '.');
     this.confirmCups(player, cups.map(cup => cup.id));
   }
 
@@ -967,10 +967,10 @@ export class Match {
     const available = this.available();
     const count = Math.min(player.turn.need - player.turn.takes.length, available.length);
     if (!Array.isArray(cupIds) || count <= 0 || cupIds.length !== count || new Set(cupIds).size !== count) {
-      fail('请选择本回合所需的杯数。');
+      fail('Choose the number of glasses required this turn.');
     }
     const cups = cupIds.map((id) => available.find((cup) => cup.id === id));
-    if (cups.some((cup) => !cup)) fail('所选的杯子已经无法选择。');
+    if (cups.some((cup) => !cup)) fail('A chosen glass can no longer be taken.');
     this.takeCups(player, cups);
   }
 
@@ -1121,13 +1121,13 @@ export class Match {
             p.overflow = false;
           }
           deaths.push({ id: p.id, excess, cap });
-          status = '淘汰';
+          status = 'Eliminated';
         } else {
-          status = overkill ? '超醉' : '醉倒';
+          status = overkill ? 'Overkill' : 'Knocked Out';
           p.intox = 0;
           if (this.kind === 'normal' && !this.isDuel) pending.push(p.id);
         }
-        this.say(p.name + ' ' + status + '，剩余 ' + p.lives + ' 残机。');
+        this.say(p.name + ': ' + status + '. Lives left: ' + p.lives + '.');
       }
       result.push({
         id: p.id, cups: cups.map((cup) => ({ key: cup.key, name: config.drinks[cup.key].name, abv: cup.abv })),
@@ -1158,8 +1158,8 @@ export class Match {
         p.lives++;
         p.intox = 0;
       }
-      for (const entry of result) entry.status = '同倒平局';
-      this.say('双方同轮醉倒，残机退回，重新开始。');
+      for (const entry of result) entry.status = 'Double Knockout';
+      this.say('Both went down in the same round. Lives are restored and the match restarts.');
       this.penalty = [];
       this.reseat = false;
       this.phase = 'result';
@@ -1234,12 +1234,12 @@ export class Match {
       return [stat, { count, players }];
     }));
     this.summary = { winner: this.totals.get(winner).player, leaders };
-    this.say(this.player(winner).name + ' 赢得酒局。');
+    this.say(this.player(winner).name + ' wins the match.');
   }
 
   view(id) {
     const local = this.player(id);
-    if (!local) fail('请先加入房间。');
+    if (!local) fail('Join a room first.');
     const spent = this.phase !== 'lobby';
     const isYourTurn = this.phase === 'act' && this.active === id;
     const inspectHand = this.humanDuel && local.role === 'femme' &&
@@ -1265,9 +1265,9 @@ export class Match {
       rules: this.rules.map((key) => {
         const { name, description, stages, cost } = config.femmeRules[key];
         return { key, name, stages, cost,
-          description: this.humanDuel && duelDescriptions[key] ? duelDescriptions[key] : key === 'triple' && !this.isDuel && this.has('double') ? '与双倍叠加，本轮酒的度数变为六倍。' :
+          description: this.humanDuel && duelDescriptions[key] ? duelDescriptions[key] : key === 'triple' && !this.isDuel && this.has('double') ? 'Stacks with Double: all drinks have six times the ABV this round.' :
             key === 'tax' && !this.isDuel ? partyTrickTaxDescription :
-            key === 'ban' && this.bannedCard ? `本轮全桌禁止使用「${config.cards[this.bannedCard].name}」，所有同名牌均受影响。` : description };
+            key === 'ban' && this.bannedCard ? `${config.cards[this.bannedCard].name} can't be played by anyone this round. Every copy is affected.` : description };
       }),
       ruleTarget: targetedPlayer && !targetedPlayer.departed ? targetedPlayer.id : undefined,
       roundLimitCard: this.limitedCard && this.has('limit') ? config.cards[this.limitedCard].name : null,
@@ -1297,7 +1297,7 @@ export class Match {
         duelMenus: this.phase === 'choose-menu' && !this.pickingCard && id === this.active ? this.menus.map(m => m.offer) : undefined,
         limitedCard: this.limitedCard && this.has('limit') ? this.describeCard(this.humanDuel ? guest : local, this.limitedCard) : undefined,
         bannedCard: this.bannedCard && this.has('ban') ?
-          { ...this.describeCard(this.humanDuel ? guest : local, this.bannedCard), disabled: '本轮全桌禁用该酒诡。' } : undefined,
+          { ...this.describeCard(this.humanDuel ? guest : local, this.bannedCard), disabled: 'This card is banned for everyone this round.' } : undefined,
         canSwap: this.canSwap(local) || undefined,
         cost: this.humanDuel && this.canSwap(local) ? this.guestPrice(duelFees.swap) : undefined,
         soulOptions: this.phase === 'souls' && (this.humanDuel ? id === this.active : local.soulChoice === undefined)
@@ -1309,7 +1309,7 @@ export class Match {
           this.last.kind === this.kind ? this.resultRewards?.get(id) : undefined,
         cards: (local.hand ?? []).map((item) => ({
           ...item, ...this.describeCard(local, item.id, item),
-          disabled: isYourTurn ? this.cardProblem(local, item.id) : '等待行动'
+          disabled: isYourTurn ? this.cardProblem(local, item.id) : 'Waiting for your turn'
         }))
       },
       last: this.last

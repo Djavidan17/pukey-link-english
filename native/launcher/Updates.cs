@@ -97,7 +97,7 @@ namespace PhantomToast.Native
             var release = (Release)new DataContractJsonSerializer(typeof(Release)).ReadObject(data);
             if (release == null || release.draft || release.prerelease ||
                 !Regex.IsMatch(release.tag_name ?? "", @"\Av" + VersionPattern + @"\z"))
-                throw new InvalidDataException("无法识别正式版信息。");
+                throw new InvalidDataException("Could not read the release information.");
             var version = release.tag_name.Substring(1);
             var mirror = QuarkLink(release.body);
             if (mirror != null && remember != null) remember(mirror);
@@ -153,7 +153,7 @@ namespace PhantomToast.Native
                         continue;
                     }
                     if (code != 200 || response.ContentLength > limit)
-                        throw new InvalidDataException("更新服务器返回了异常内容。");
+                        throw new InvalidDataException("The update server returned unexpected content.");
                     using (var input = response.GetResponseStream())
                     {
                         var buffer = new byte[65536];
@@ -163,16 +163,16 @@ namespace PhantomToast.Native
                         {
                             total += n;
                             cancel.ThrowIfCancellationRequested();
-                            if (total > limit) throw new InvalidDataException("更新附件大小异常。");
+                            if (total > limit) throw new InvalidDataException("The update file has an unexpected size.");
                             if (progress != null) progress(total);
                             target.Write(buffer, 0, n);
                         }
-                        if (!api && total != limit) throw new InvalidDataException("更新附件下载不完整。");
+                        if (!api && total != limit) throw new InvalidDataException("The update download is incomplete.");
                     }
                     return;
                 }
             }
-            throw new InvalidDataException("已拒绝不受信任的下载地址。");
+            throw new InvalidDataException("An untrusted download address was refused.");
         }
         internal static void Download(Offer offer, bool signature, Stream stream, Action<long> progress,
             CancellationToken cancel = default(CancellationToken))
@@ -221,25 +221,25 @@ namespace PhantomToast.Native
         internal static void Verify(Stream input, string version, byte[] signature, string publicKey, string digest)
         {
             if (input.Length > MaxZip || signature.Length != 384 || !Regex.IsMatch(version, @"\A" + VersionPattern + @"\z"))
-                throw new InvalidDataException("更新包格式有误。");
+                throw new InvalidDataException("The update package format is invalid.");
             input.Position = 0;
             var hash = Hash(input);
             input.Position = 0;
             if (!String.IsNullOrEmpty(digest) && digest != "sha256:" + hash)
-                throw new InvalidDataException("安装包与发布页的校验值不符。");
+                throw new InvalidDataException("The package does not match the checksum on the release page.");
             using (var key = new RSACryptoServiceProvider(new CspParameters(24) { Flags=CspProviderFlags.CreateEphemeralKey }))
             {
                 key.PersistKeyInCsp = false;
                 key.ImportCspBlob(Convert.FromBase64String(publicKey));
                 if (!key.PublicOnly || key.KeySize != 3072 || !key.VerifyData(Message(version, hash), "SHA256", signature))
-                    throw new InvalidDataException("发布者签名验证未通过，已停止更新。");
+                    throw new InvalidDataException("The publisher's signature could not be verified. Update stopped.");
             }
         }
 
         private static void Plain(string path)
         {
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidDataException("更新目录中包含链接。");
+                throw new InvalidDataException("The update folder contains a link.");
         }
         private static string Relative(string raw)
         {
@@ -248,7 +248,7 @@ namespace PhantomToast.Native
                 if (part.Length == 0 || part.Length > 100 || part.EndsWith(".") || part.EndsWith(" ") ||
                     part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
                     Regex.IsMatch(part, @"^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)", RegexOptions.IgnoreCase))
-                    throw new InvalidDataException("安装包包含无效路径。");
+                    throw new InvalidDataException("The package contains an invalid path.");
             return path;
         }
         private static void Audit(string folder, HashSet<string> expected)
@@ -258,7 +258,7 @@ namespace PhantomToast.Native
             {
                 Plain(entry);
                 if (Directory.Exists(entry)) Audit(entry, expected);
-                else if (!expected.Remove(entry)) throw new InvalidDataException("更新文件夹中发现额外文件。");
+                else if (!expected.Remove(entry)) throw new InvalidDataException("Unexpected files were found in the update folder.");
             }
         }
 
@@ -269,7 +269,7 @@ namespace PhantomToast.Native
             long remaining = 192L * 1024 * 1024;
             using (var zip = new ZipArchive(input, ZipArchiveMode.Read, true))
             {
-                if (zip.Entries.Count > 1024) throw new InvalidDataException("安装包文件过多。");
+                if (zip.Entries.Count > 1024) throw new InvalidDataException("The package contains too many files.");
                 foreach (var entry in zip.Entries)
                 {
                     string rel = Relative(entry.FullName);
@@ -277,7 +277,7 @@ namespace PhantomToast.Native
                     var path = Path.GetFullPath(Path.Combine(app, rel));
                     if (!path.StartsWith(app + "\\", StringComparison.OrdinalIgnoreCase) || !expected.Add(path)
                         || (remaining -= entry.Length) < 0)
-                        throw new InvalidDataException("更新路径重复或解压体积超限。");
+                        throw new InvalidDataException("The package has duplicate paths or is too large when extracted.");
                     if (install)
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(path));
@@ -285,16 +285,16 @@ namespace PhantomToast.Native
                     }
                 }
                 if (Required.Any(item => !expected.Contains(Path.Combine(app, item))))
-                    throw new InvalidDataException("安装包缺少必要文件。");
+                    throw new InvalidDataException("The package is missing required files.");
                 Audit(app, expected);
-                if (expected.Count != 0) throw new InvalidDataException("已安装的更新不完整。");
+                if (expected.Count != 0) throw new InvalidDataException("The installed update is incomplete.");
                 foreach (var entry in zip.Entries)
                 {
                     if (entry.FullName.EndsWith("/") || entry.FullName.EndsWith("\\")) continue;
                     using (var file = File.OpenRead(Path.Combine(app, Relative(entry.FullName))))
                     using (var original = entry.Open())
                         if (file.Length != entry.Length || Hash(file) != Hash(original))
-                            throw new InvalidDataException("已安装文件与发布包不符。");
+                            throw new InvalidDataException("The installed files do not match the release package.");
                 }
             }
         }
@@ -307,16 +307,16 @@ namespace PhantomToast.Native
             Plain(folder);
             Plain(archive);
             Plain(signature);
-            if (new FileInfo(signature).Length != 384) throw new InvalidDataException("签名文件大小异常。");
+            if (new FileInfo(signature).Length != 384) throw new InvalidDataException("The signature file has an unexpected size.");
             using (var file = File.OpenRead(archive))
             {
                 Verify(file, version, File.ReadAllBytes(signature), publicKey, digest);
-                if (install && Directory.Exists(app)) throw new InvalidDataException("安装位置已存在。");
+                if (install && Directory.Exists(app)) throw new InvalidDataException("The install location already exists.");
                 Files(file, app, install);
             }
             var exe = Path.Combine(app, "together.exe");
             if (FileVersionInfo.GetVersionInfo(exe).ProductVersion != version)
-                throw new InvalidDataException("启动器版本与发布标签不一致。");
+                throw new InvalidDataException("The launcher version does not match the release tag.");
             return exe;
         }
 
@@ -334,10 +334,10 @@ namespace PhantomToast.Native
             if (!File.Exists(marker)) return null;
             Plain(root);
             Plain(marker);
-            if (new FileInfo(marker).Length > 64) throw new InvalidDataException("更新标记有误。");
+            if (new FileInfo(marker).Length > 64) throw new InvalidDataException("The update marker is invalid.");
             var id = File.ReadAllText(marker);
             var match = Regex.Match(id, @"\A(" + VersionPattern + @")-[a-f0-9]{32}\z");
-            if (!match.Success) throw new InvalidDataException("更新标记有误。");
+            if (!match.Success) throw new InvalidDataException("The update marker is invalid.");
             var version = match.Groups[1].Value;
             if (new Version(version) <= new Version(installed)) return null;
             return Validate(Path.Combine(root, id), version, false, null, publicKey);

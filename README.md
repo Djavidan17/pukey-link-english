@@ -9,7 +9,7 @@ The mod supports 2–4 players in Guest and Drunkard Mode, and a two-player Femm
 - The menus, cards, rules, messages, launcher and documents are in English. The rules and the network protocol (20) are the same as in the original v2.0.0.
 - The public server and hosts using the original mod send Chinese text. This version translates it on arrival, so you should be able to share a table with players on the original v2.0.0 (this still needs a real test). Player nicknames and room names chosen by players are left as they are. If you host, players on the original version see your card and rule text in English.
 - Card, drink and soul names follow English guides for the original game, so they should match what you see in single-player.
-- **There is no English download yet.** The release files of the original project are in Chinese. To play in English, build the package yourself with the [build guide](BUILDING.md).
+- **There is no English release yet.** The release files of the original project are in Chinese. To play in English, sign in to GitHub and download the ZIP under Artifacts from the latest successful [Windows build](https://github.com/Djavidan17/pukey-link-english/actions/workflows/windows-build.yml), or build the package yourself with the [build guide](BUILDING.md).
 - "Check Updates" and `Check for Updates.exe` still look at the original project's releases. Installing an update from there gives you the Chinese version.
 
 ## Installing

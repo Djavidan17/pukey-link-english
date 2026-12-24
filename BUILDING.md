@@ -27,6 +27,10 @@ Chat input is compiled from native/net/chat_input.h and phantomnet.c. At run tim
 
 This repository has the Windows client and the shared wire library. The public `make-match.mjs --check` verifies the client's rules, card guide and documents. After you change the rules or their documents and review them, record it with `make-match.mjs --reviewed`. The original author checks the Refereed Hall's Rust rules separately in the full development folder. The Refereed Hall is an online service. A ZIP you build yourself can be installed by hand. The launcher only accepts official update packages verified with its built-in public key, and those are the original Chinese releases.
 
+## Building on GitHub
+
+The [Windows build workflow](.github/workflows/windows-build.yml) does all of this on a GitHub Windows machine. It downloads the dependencies, checks their hashes, builds the package and runs the regression tests. It runs for every pull request and every change to `main`, and you can start it by hand under Actions → Windows build → Run workflow. When it passes, the ZIP is under Artifacts on the run's page, for 30 days. In a fork, you may first have to enable workflows on the Actions tab.
+
 ## Regression tests
 
 ```powershell
@@ -46,6 +50,11 @@ $lua = '.\native\net\obj\lua.exe'
 & $lua native/net/test-original-scene.lua "$scripts/original_scene.lua"
 & $lua native/net/test-meter.lua "$scripts/meter_state.lua"
 & $lua native/net/test-english.lua $scripts
+& $lua native/net/test-character-library.lua $dll $scripts
+& $lua native/net/test-shared-bar.lua $dll "$scripts/rooms.lua" "$scripts/match-rules.js"
+& $lua native/net/test-bar-drink.lua $scripts
+& $lua native/net/test-bar-scene.lua $scripts
+& $lua native/net/test-bar-transitions.lua $scripts
 ```
 
 You can test the Steam invite callback on its own in a developer command prompt with the x64 tools loaded. Steam doesn't need to be running.

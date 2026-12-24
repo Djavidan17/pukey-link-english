@@ -3,7 +3,7 @@ param([string]$Destination=(Join-Path $PSScriptRoot '..\..\output\packages\previ
 $ErrorActionPreference='Stop'
 $native=(Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName
 $node=Join-Path $native '..\runtime\node.exe'
-if(!(Test-Path -LiteralPath $node -PathType Leaf)){$node=(Get-Command node.exe -CommandType Application).Source}
+if(!(Test-Path -LiteralPath $node -PathType Leaf)){$node=(Get-Command node.exe -CommandType Application -TotalCount 1).Source}
 & $node (Join-Path $native 'net\make-match.mjs') --check
 if($LASTEXITCODE -ne 0){throw 'Multiplayer rules and documentation check failed'}
 $build=Join-Path $native ('.sandbox\package-'+[Guid]::NewGuid().ToString('N'))

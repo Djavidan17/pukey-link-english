@@ -1,0 +1,108 @@
+name: Windows build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Visual Studio 2022. Newer images use a different toolset.
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # The rules review hash covers the documents byte for byte.
+      - name: Keep line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download dependencies
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Get-Dependency($url, $file, $sha256) {
+            Invoke-WebRequest $url -OutFile $file -MaximumRetryCount 4 -RetryIntervalSec 5
+            $actual = (Get-FileHash -LiteralPath $file).Hash
+            if ($actual -ne $sha256) { throw "Unexpected hash for ${url}: $actual" }
+          }
+          function Expand-Source($file, $folder) {
+            New-Item -ItemType Directory -Path $folder -Force | Out-Null
+            & "$env:WINDIR\System32\tar.exe" -xzf $file -C $folder
+            if ($LASTEXITCODE) { throw "Could not extract $file" }
+          }
+          $lua = Join-Path $env:RUNNER_TEMP 'lua.tar.gz'
+          $quickjs = Join-Path $env:RUNNER_TEMP 'quickjs.tar.gz'
+          Get-Dependency 'https://www.lua.org/ftp/lua-5.4.8.tar.gz' $lua '4f18ddae154e793e46eeab727c59ef1c0c0c2b744e7b94219710d76f530629ae'
+          Get-Dependency 'https://github.com/quickjs-ng/quickjs/archive/refs/tags/v0.18.0.tar.gz' $quickjs '28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd'
+          Get-Dependency 'https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip' 'native/UE4SS_v4.0.0.zip' '251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45'
+          Expand-Source $lua 'native/net'
+          Expand-Source $quickjs 'native/net/deps'
+
+      - name: Build the network module
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & .\native\net\build.cmd "$vs\VC\Auxiliary\Build\vcvars64.bat"
+          if ($LASTEXITCODE) { throw 'The network module failed to build' }
+          Copy-Item -LiteralPath native\net\obj\phantomnet.dll -Destination native\Mods\PhantomToastNative\Scripts
+
+      - name: Build the package
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\native\launcher\Build-Package.ps1 | Format-List
+
+      - name: Run the regression tests
+        run: |
+          $scripts = (Resolve-Path -LiteralPath native\Mods\PhantomToastNative\Scripts).Path.Replace('\', '/')
+          $dll = (Resolve-Path -LiteralPath native\net\obj\phantomnet.dll).Path.Replace('\', '/')
+          $lua = '.\native\net\obj\lua.exe'
+          $failed = @()
+          function Test-Step($name, [scriptblock]$command) {
+            Write-Host "::group::$name"
+            $global:LASTEXITCODE = 0
+            & $command
+            $code = $LASTEXITCODE
+            Write-Host '::endgroup::'
+            if ($code) { $script:failed += $name; Write-Host "::error::$name failed with exit code $code" }
+            else { Write-Host "Passed: $name" }
+          }
+          Test-Step 'engine' { node --test --test-isolation=none test/engine.test.mjs }
+          $native = @("$dll", "$scripts/rooms.lua", "$scripts/match-rules.js")
+          foreach ($name in 'test', 'test-match', 'test-chat', 'test-shared-bar') {
+            Test-Step $name { & $lua "native/net/$name.lua" @native }
+          }
+          Test-Step 'test-steam-rooms' { & $lua native/net/test-steam-rooms.lua $dll $scripts "$scripts/match-rules.js" }
+          Test-Step 'test-character-library' { & $lua native/net/test-character-library.lua $dll $scripts }
+          foreach ($name in 'lobby', 'lobby-ui', 'quick-title', 'english', 'bar-drink', 'bar-scene', 'bar-transitions') {
+            Test-Step "test-$name" { & $lua "native/net/test-$name.lua" $scripts }
+          }
+          Test-Step 'test-table' { & $lua native/net/test-table.lua "$scripts/match_ui.lua" }
+          Test-Step 'test-original-scene' { & $lua native/net/test-original-scene.lua "$scripts/original_scene.lua" }
+          Test-Step 'test-meter' { & $lua native/net/test-meter.lua "$scripts/meter_state.lua" }
+          Test-Step 'updater' {
+            $tests = Join-Path $env:RUNNER_TEMP 'updater'
+            & .\native\launcher\Build-Launcher.ps1 -Destination $tests -WithTests
+            $zip = (Get-Item 'output\packages\preview\*.zip').FullName
+            & "$tests\UpdaterTests.exe" $tests $zip
+          }
+          if ($failed) { throw "Failed: $($failed -join ', ')" }
+
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: output/packages/preview/*.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 30

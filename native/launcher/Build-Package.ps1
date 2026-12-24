@@ -39,7 +39,8 @@ $files+=@($modules|ForEach-Object{"$scripts/$_.lua"})
 $files+=@($assets|ForEach-Object{"$scripts/status/$_.png"})
 $paths=[ordered]@{'together.exe'=$exe.FullName;'Check for Updates.exe'=$updater.FullName}
 foreach($rel in $files){
-    $item=Get-Item -LiteralPath (Join-Path $native $rel)
+    $base=if($rel -like 'Licenses/*'){Split-Path -Parent $native}else{$native}
+    $item=Get-Item -LiteralPath (Join-Path $base $rel)
     if(!$item.Length -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Invalid input: $rel"}
     $paths.Add($rel,$item.FullName)
 }

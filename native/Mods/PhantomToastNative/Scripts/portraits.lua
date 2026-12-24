@@ -1,4 +1,4 @@
-local fam = { id = "fam", name = "梵·醺儿" }
+local fam = { id = "fam", name = "Femme" }
 local portraits = { options = {fam}, byId = {fam=fam} }
 -- Accept the exact old wire IDs, but don't offer retired portraits in the picker.
 for id in ("a01 a02 a03 a04 a05 a06 a08 a09 a10 a11 a12 a13 b02 b03 b04 b05 b06 b07 b08 b09 b10 b11 b12"):gmatch("%S+") do

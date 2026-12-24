@@ -14,7 +14,7 @@ namespace PhantomToast.Native
 {
     internal static class UpdateLauncher
     {
-        private const string Title = "联机酒馆  ·  版本更新";
+        private const string Title = "Multiplayer Tavern  ·  Updates";
         private static readonly string Root = Updates.Root;
 
 
@@ -232,8 +232,8 @@ namespace PhantomToast.Native
             {
                 dialog.Font=font;
                 dialog.ClientSize=new Size(600,236);
-                var ok=new PaperButton("确定") { Bounds=new Rectangle(216,158,168,46), DialogResult=DialogResult.OK };
-                dialog.Controls.AddRange(new Control[]{Caption("版本更新",heading,24,44,TavernDialog.Mint),
+                var ok=new PaperButton("OK") { Bounds=new Rectangle(216,158,168,46), DialogResult=DialogResult.OK };
+                dialog.Controls.AddRange(new Control[]{Caption("Updates",heading,24,44,TavernDialog.Mint),
                     Caption(text,font,73,72,TavernDialog.Ivory),ok});
                 dialog.AcceptButton=dialog.CancelButton=ok;
                 dialog.ShowDialog();
@@ -242,10 +242,10 @@ namespace PhantomToast.Native
 
         private static string Failure(Exception e)
         {
-            if (e is WebException) return "暂时无法从 GitHub 完成下载，请稍后重试。";
+            if (e is WebException) return "Could not finish the download from GitHub. Try again later.";
             if (e is InvalidDataException) return e.Message;
-            if (e is UnauthorizedAccessException) return "无法写入本机更新目录。";
-            return "更新未完成，请检查网络、磁盘空间和文件权限。";
+            if (e is UnauthorizedAccessException) return "Could not write to the local update folder.";
+            return "The update did not finish. Check your network, disk space and file permissions.";
         }
         // The control signal has no payload. The game cannot supply paths, URLs
         // or commands, and the listener never contacts GitHub on its own.
@@ -272,7 +272,7 @@ namespace PhantomToast.Native
                 }
             }
             catch (ArgumentException) { } // Game already exited.
-            catch (IOException) { Alert("无法接收更新请求，请双击模组文件夹中的「检查更新.exe」。"); }
+            catch (IOException) { Alert("Could not receive the update request. Run \"Check for Updates.exe\" in the mod folder."); }
         }
 
         internal static bool Run(string[] args, string version, string home, string project)
@@ -287,7 +287,7 @@ namespace PhantomToast.Native
                     var current = Updates.Active(Root, version, UpdateTrust.PublicKey);
                     if (current != null && Start(current, "--active-update" + (manual ? " --check-update" : ""))) return true;
                 }
-                catch { Alert("本机新版未能通过检查或启动。仍可使用原目录中的版本。"); }
+                catch { Alert("The new version failed its checks or did not start. You can still use the version in the original folder."); }
             }
             if (manual) Show(version, home, project, true);
             return manual;
@@ -308,7 +308,7 @@ namespace PhantomToast.Native
             string archive = Path.Combine(folder, "package.zip");
             Directory.CreateDirectory(Root);
             if ((File.GetAttributes(Root) & FileAttributes.ReparsePoint) != 0 || Directory.Exists(folder))
-                throw new InvalidDataException("更新位置不可用。");
+                throw new InvalidDataException("The update location is unavailable.");
             Directory.CreateDirectory(folder);
             bool switched = false;
             try
@@ -332,7 +332,7 @@ namespace PhantomToast.Native
                     catch (Exception)
                     {
                         if (idle.IsCancellationRequested && !cancel.IsCancellationRequested)
-                            throw new WebException("GitHub 响应超时", WebExceptionStatus.Timeout);
+                            throw new WebException("GitHub timed out", WebExceptionStatus.Timeout);
                         throw;
                     }
                 }
@@ -340,7 +340,7 @@ namespace PhantomToast.Native
                 var exe = Updates.Validate(folder, offer.Version, true, offer.Digest, UpdateTrust.PublicKey);
                 cancel.ThrowIfCancellationRequested();
                 if (GameRunning(project))
-                    throw new InvalidDataException("请在退出游戏后更新。");
+                    throw new InvalidDataException("Close the game before updating.");
                 Carry(home, offer.Version, project);
                 cancel.ThrowIfCancellationRequested();
                 Updates.Switch(Root, id);
@@ -379,7 +379,7 @@ namespace PhantomToast.Native
                     ForeColor=TavernDialog.Ivory, BorderStyle=BorderStyle.None };
                 var status = Caption("",normal,288,48,TavernDialog.Ivory);
                 var bar = new UpdateLine { Bounds=new Rectangle(36,344,528,4) };
-                var later = new PaperButton("取消") { Bounds=new Rectangle(216,368,168,46) };
+                var later = new PaperButton("Cancel") { Bounds=new Rectangle(216,368,168,46) };
                 var update = new PaperButton("") { Bounds=new Rectangle(122,368,168,46), Visible=false };
                 var link = new LinkLabel { Bounds=new Rectangle(35,327,530,32), TextAlign=ContentAlignment.MiddleCenter,
                     BackColor=Color.Transparent, LinkColor=TavernDialog.Mint, ActiveLinkColor=TavernDialog.Ivory,
@@ -392,7 +392,7 @@ namespace PhantomToast.Native
                 var brief = Caption("",normal,105,60,TavernDialog.Ivory);
                 dialog.Controls.Add(brief);
                 EventHandler fitNotes = (sender,e) => {
-                    bool compact = label.Text == "正在检查更新" || label.Text == "暂无新版本";
+                    bool compact = label.Text == "Checking for Updates" || label.Text == "No New Version";
                     // Use the scaled button height as the layout unit, including at high DPI.
                     int offset = compact ? (int)Math.Round(later.Height * 116.0 / 46) : 0;
                     int delta = previousOffset;
@@ -418,20 +418,20 @@ namespace PhantomToast.Native
                 bool closing = false;
                 Action ready = () => {
                     waitForGame.Stop();
-                    status.Text = "保留旧版，首次更新时复制联机存档和自定义角色。";
+                    status.Text = "This installs the original Chinese release, not this English translation. Your current version stays.";
                     update.Enabled = true;
                 };
                 waitForGame.Tick += (sender,e) => { if (!GameRunning(project)) ready(); };
                 link.LinkClicked += (sender,e) => {
                     try { using (Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })) { } }
-                    catch { Alert("无法打开浏览器，请复制上方链接。"); }
+                    catch { Alert("Could not open the browser. Copy the link above."); }
                 };
                 later.Click += (sender,e) => dialog.Close();
                 dialog.FormClosing += (sender,e) => {
                     if (pending == null) return;
                     closing = true;
                     e.Cancel = true;
-                    status.Text = "正在取消…";
+                    status.Text = "Cancelling…";
                     later.Enabled = false;
                     pending.Cancel();
                 };
@@ -440,13 +440,13 @@ namespace PhantomToast.Native
                     if (pending != null) return;
                     bool downloading = offer != null;
                     update.Visible = link.Visible = false;
-                    later.Text = "取消";
+                    later.Text = "Cancel";
                     bar.Visible = true;
                     bar.Busy = true;
-                    label.Text = downloading ? "正在更新到 v" + offer.Version : "正在检查更新";
-                    info.Text = "当前版本 v" + version + "    ·    GitHub 正式版";
-                    status.Text = downloading ? "正在下载发布签名…" : "正在读取最新正式版…";
-                    if (!downloading) notes.Text = "连续 5 分钟未收到响应或更新失败时，将显示备用下载方式。";
+                    label.Text = downloading ? "Updating to v" + offer.Version : "Checking for Updates";
+                    info.Text = "Current version v" + version + "    ·    Original mod on GitHub";
+                    status.Text = downloading ? "Downloading the release signature…" : "Reading the latest release…";
+                    if (!downloading) notes.Text = "If there is no response for 5 minutes or the update fails, another way to download will be shown.";
                     var cancel = new CancellationTokenSource();
                     pending = cancel;
                     bool done = false;
@@ -463,26 +463,26 @@ namespace PhantomToast.Native
                             cancel.Token.ThrowIfCancellationRequested();
                             if (offer == null)
                             {
-                                label.Text = "暂无新版本";
-                                notes.Text = "当前版本 v" + version + " 已是最新版本，或高于公开正式版。";
-                                status.Text = "检查完成。";
+                                label.Text = "No New Version";
+                                notes.Text = "v" + version + " is the latest version, or newer than the public release.";
+                                status.Text = "Check complete.";
                                 return;
                             }
-                            label.Text = "发现新版本  v" + offer.Version;
+                            label.Text = "New Version  v" + offer.Version;
                             notes.Text = offer.Notes.Replace("\r","").Replace("\n", Environment.NewLine);
-                            if (!offer.Signed) throw new InvalidDataException("正式版缺少完整的安装包或签名，已停止安装。");
+                            if (!offer.Signed) throw new InvalidDataException("The release is missing its package or signature. Installation stopped.");
                             info.Text += "    ·    " + (offer.Size / 1048576.0).ToString("0.0") + " MB";
                             if (!install)
                             {
-                                status.Text = "独立测试目录仅检查版本，请用正式启动器更新。";
+                                status.Text = "Test folders only check the version. Use the release launcher to update.";
                                 return;
                             }
-                            update.Text = "更新并启动";
+                            update.Text = "Update and Start";
                             update.Visible = true;
                             if (GameRunning(project))
                             {
                                 update.Enabled = false;
-                                status.Text = "请保留此窗口并正常退出游戏，再点击「更新并启动」。";
+                                status.Text = "Installs the original Chinese release. Keep this window open, close the game, then choose Update and Start.";
                                 waitForGame.Start();
                             }
                             else ready();
@@ -498,7 +498,7 @@ namespace PhantomToast.Native
                                     if (pending != cancel || closing) return;
                                     bar.Busy = false;
                                     bar.Value = percent;
-                                    status.Text = percent == 100 ? "正在验证签名和安装文件…" : "正在下载安装包　" + percent + "%";
+                                    status.Text = percent == 100 ? "Verifying the signature and files…" : "Downloading the package  " + percent + "%";
                                 }));
                             }, cancel.Token));
                             if (!Start(exe, "--no-update")) throw new IOException();
@@ -516,16 +516,16 @@ namespace PhantomToast.Native
                         url = live ?? Updates.CachedMirror(cache);
                         bool quark = url != null;
                         if (!quark) url = Updates.Releases + "/latest";
-                        label.Text = timeout ? "GitHub 响应超时" : "更新未完成";
-                        string reason = timeout ? "已等待 5 分钟，未收到响应。" : Failure(cause);
+                        label.Text = timeout ? "GitHub timed out" : "Update Not Finished";
+                        string reason = timeout ? "No response after 5 minutes." : Failure(cause);
                         notes.Text = reason + "\r\n\r\n" + (quark ?
-                            (live != null ? "本次发布的夸克网盘链接" : "缓存的夸克网盘链接，请核对文件版本") :
-                            "暂无可用的夸克链接，请重试或查看 GitHub 发布页") + "\r\n" + url;
-                        status.Text = "原版本和存档仍保留。备用链接仅供手动下载。";
-                        link.Text = quark ? "打开夸克网盘" : "打开 GitHub 发布页";
+                            (live != null ? "Quark Drive link for this release" : "Saved Quark Drive link. Check the file version") :
+                            "No Quark link is available. Try again or open the GitHub release page") + "\r\n" + url;
+                        status.Text = "Your current version and saves are still in place. The link is for manual download only.";
+                        link.Text = quark ? "Open Quark Drive" : "Open GitHub Releases";
                         link.Visible = true;
                         offer = null;
-                        update.Text = "重试";
+                        update.Text = "Retry";
                         update.Enabled = update.Visible = true;
                     }
                     finally
@@ -533,7 +533,7 @@ namespace PhantomToast.Native
                         pending = null;
                         cancel.Dispose();
                         bar.Busy = bar.Visible = false;
-                        later.Text = "关闭";
+                        later.Text = "Close";
                         if (done || closing) dialog.Close();
                     }
                 };

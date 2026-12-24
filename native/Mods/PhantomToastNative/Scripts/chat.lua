@@ -1,7 +1,7 @@
 -- Ephemeral room events. T = chat, S = chat sticker, R = world reaction.
 -- The sender transmits no seat, filename, player name or duration.
 local M={}
-M.names={"干杯","鞠躬","喝酒","胜利","倒下","举杯","干杯","偷看","狂喜","握握双手","自我亵渎","甜心已死"}
+M.names={"Cheers","Bow","Drink","Victory","Collapse","Raise a Glass","Cheers","Peek","Ecstasy","Hold Hands","Self-Pollution","Darling Died"}
 function M.valid(body)
     if type(body)~="string" or #body>242 then return false end
     local kind,value=body:match("^([TSR]) (.+)$")
@@ -28,7 +28,7 @@ local function append(r,id,body)
     if not name and r.view then
         for _,p in ipairs(r.view.players) do if p.id==id then name=p.name end end
     end
-    local e={seat=id,name=id==r.seat and "我" or name or ("酒客 "..id),time=os.clock(),
+    local e={seat=id,name=id==r.seat and "Me" or name or ("Guest "..id),time=os.clock(),
         icon=icon,text=icon and M.names[icon] or v}
     if kind=="R" then s.reactions[id]=e;return end
     s.serial=s.serial+1
@@ -63,16 +63,16 @@ function M.receive(r,data)
 end
 function M.send(r,kind,value)
     local body=kind.." "..tostring(value)
-    if not r.seat or r.leavingUntil or r.reconnecting then return false,"连接尚未就绪" end
-    if not M.valid(body) then return false,"请输入 1–60 个可显示字符" end
+    if not r.seat or r.leavingUntil or r.reconnecting then return false,"Not connected yet" end
+    if not M.valid(body) then return false,"Enter 1–60 visible characters" end
     if r.mode=="host" and not r.authority then
         if M.forward(r,r.seat,body) then return true end
     elseif not r.chatReady then
-        return false,"当前房主或服务器未启用聊天"
+        return false,"The host or server doesn't have chat enabled"
     elseif allow(state(r),"out") then
         if r.socket:send(r.hostPeer,"SAY "..body) then return true end
-        return false,"发送失败，请稍后重试"
+        return false,"Couldn't send. Try again shortly"
     end
-    return false,"发送太快，请稍后重试"
+    return false,"Sending too fast. Try again shortly"
 end
 return M

@@ -630,7 +630,7 @@ local function display(s,r,seat,point,k,now)
         end
         w=soul
         w.label,w.name=k.walkerLabels[seat],r.names[seat]
-        w.label:SetText(FText(w.name or ("酒客 "..seat)))
+        w.label:SetText(FText(w.name or ("Guest "..seat)))
         local bound,reason=pcall(attachName,s,w)
         if not bound then s.ctx.log("Waiting name projection fallback: "..tostring(reason)) end
         s.planes[seat]=w

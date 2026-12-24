@@ -88,7 +88,7 @@ local function makeView(count, self)
         order = {}, players = {}, rules = {}, log = {}, cups = {},
         ["local"] = { need = 1, selected = 0, cards = {} } }
     for index = 1, count do
-        view.players[index] = { id = index, name = "酒客 " .. index, lives = 3, intox = index, cap = 34 }
+        view.players[index] = { id = index, name = "Guest " .. index, lives = 3, intox = index, cap = 34 }
         view.order[index] = index
     end
     for index = 1, count * 2 - 1 do view.cups[index] = { id = index } end
@@ -119,16 +119,16 @@ local nativeScreen = module.attach(create(), create(), { NavText = {} }, create,
         currentRules = function() return originalHeading, originalBar, originalName, create(), create() end })
 nativeScreen.originalScene = true
 assert(nativeScreen.ruleRail.heading == originalHeading and nativeScreen.ruleRail.entries[1].bar == originalBar)
-assert(nativeScreen.ruleRail.entries[1].name == originalName and originalHeading.text == "梵诡")
+assert(nativeScreen.ruleRail.entries[1].name == originalName and originalHeading.text == "Femme's Deception")
 local belowFrame, aboveFrame = table.unpack(nativeScreen.drunkLayers)
 do
     local copied, clicked = false, nativeScreen.clicked
     nativeScreen.clicked = function(item) return item == nativeScreen.reconnectCopy end
-    module.reconnect(nativeScreen, "等待重连　2 号席 · 178 秒", true, function() copied = true; return true end)
+    module.reconnect(nativeScreen, "Waiting to reconnect:  Seat 2 · 178 s", true, function() copied = true; return true end)
     assert(nativeScreen.reconnectText:IsVisible() and nativeScreen.reconnectCopy.display:IsVisible() and copied)
     module.reconnect(nativeScreen, nil, false)
     assert(not nativeScreen.reconnectText:IsVisible() and not nativeScreen.reconnectCopy.display:IsVisible())
-    module.reconnect(nativeScreen, "等待重连　3 号席 · 170 秒", false)
+    module.reconnect(nativeScreen, "Waiting to reconnect:  Seat 3 · 170 s", false)
     assert(nativeScreen.reconnectText:IsVisible() and not nativeScreen.reconnectCopy.display:IsVisible())
     module.reconnect(nativeScreen, nil, false)
     nativeScreen.clicked = clicked
@@ -192,12 +192,12 @@ do
     assert(not menu.layer:IsVisible() and menu.key.label.text == "Esc")
     assert(menu.key.x >= 145 and menu.key.x + menu.key.width < 400 and menu.key.y >= 145)
     assert(menu.key.y + menu.key.height < sample.ruleRail.entries[1].rail.Slot.position.Y)
-    assert(not update(menu.key) and menu.layer:IsVisible() and menu.warning.text:find("解散"))
+    assert(not update(menu.key) and menu.layer:IsVisible() and menu.warning.text:find("room closes"))
     assert(not menu.key.display:IsVisible())
     assert(not update(sample.cups[1]) and not sample.pendingCups[1] and not fired)
     assert(not update(menu.back) and not menu.layer:IsVisible())
     assert(not module.updateMenu(sample, v, true, true) and menu.layer:IsVisible())
-    assert(menu.warning.text:find("重新加入") and not menu.warning.text:find("解散"))
+    assert(menu.warning.text:find("rejoin") and not menu.warning.text:find("room closes"))
     assert(not module.updateMenu(sample, v, true, true) and not menu.layer:IsVisible())
     assert(not update(nil, true) and menu.layer:IsVisible())
     module.turnTimer(sample, 59)
@@ -207,7 +207,7 @@ do
     assert(not update(sample.cups[1]) and sample.pendingCups[1])
     v.hostId = 2
     sample.filteredClick = { x = 229, y = 175 }
-    assert(not update(menu.key) and menu.warning.text:find("重新加入"))
+    assert(not update(menu.key) and menu.warning.text:find("rejoin"))
     assert(update(menu.quit) and not menu.layer:IsVisible() and not fired)
     assert(not update(nil, true) and not menu.layer:IsVisible() and not next(sample.pendingCups))
     sample.targetCard = { target="glass" }
@@ -220,7 +220,7 @@ do
     v.phase = "ended"
     assert(not module.updateMenu(sample, v, true) and not menu.layer:IsVisible() and not menu.key.display:IsVisible())
     v.phase = "result"
-    module.waitForSettlement(sample, "正在结算醉酒值")
+    module.waitForSettlement(sample, "Settling intoxication")
     assert(not module.updateMenu(sample, v, true) and menu.layer:IsVisible())
     assert(not module.updateMenu(sample, v, true) and not menu.layer:IsVisible())
     local timer, status = sample.timer.slot, sample.status
@@ -243,10 +243,10 @@ do
     assert(sample.matchMenu.key.display == layout and not layout:IsVisible())
     assert(sample.matchMenu.native == native and native.layout:GetParent() == sample.matchMenu.layer)
     assert(not module.updateMenu(sample, v, true) and not layout:IsVisible())
-    assert(native.title.text:find("快速模式") and native.values.intox.text == "2" and native.values.cards.text == "4")
+    assert(native.title.text:find("Fast Mode") and native.values.intox.text == "2" and native.values.cards.text == "4")
     v = makeView(3, 2)
     v.round, v.players[2].lives = 2, 0
-    assert(not module.updateMenu(sample, v) and native.title.text:find("第 2 轮") and native.values.lives.text == "0")
+    assert(not module.updateMenu(sample, v) and native.title.text:find("Round 2") and native.values.lives.text == "0")
     assert(not module.updateMenu(sample, v, true) and not sample.matchMenu.layer:IsVisible())
 end
 nativeScreen.cardFrameReady = true
@@ -275,9 +275,9 @@ module.setDrunkPresentation(nativeScreen)
 assert(belowFrame.opacity == 1 and aboveFrame.opacity == 1 and not nativeScreen.cardFrame:IsVisible())
 assert(nativeScreen.cards[1].placement.zOrder > nativeScreen.cups[1].placement.zOrder)
 local ribbonClick = module.clickPoint(806, 344, 923, 520)
-assert(module.hit(nativeScreen.confirm, ribbonClick), "The visible 对决 ribbon must accept clicks")
+assert(module.hit(nativeScreen.confirm, ribbonClick), "The visible SHOWDOWN ribbon must accept clicks")
 assert(not module.hit(nativeScreen.confirm, module.clickPoint(806, 425, 923, 520)),
-    "The empty area below 对决 must not submit a selection")
+    "The empty area below SHOWDOWN must not submit a selection")
 local normalRibbon, readyRibbon = {}, {}
 nativeScreen.confirm.idleTexture, nativeScreen.confirm.readyTexture = normalRibbon, readyRibbon
 do
@@ -358,18 +358,18 @@ assert(not nativeScreen.confirm.display:IsVisible() and not nativeScreen.duelHan
 nativeScreen.statusAvailable = true
 nativeScreen.pendingCups = {}
 local checkView = makeView(2, 1)
-checkView.cups[1].visible = { name = "地狱生命之水", abv = 9 }
-checkView.cups[2].visible = { name = "别西卜波本", abv = 5 }
+checkView.cups[1].visible = { name = "Hellspirytus", abv = 9 }
+checkView.cups[2].visible = { name = "Beelzebourbon", abv = 5 }
 local function refreshCheckView()
     module.refresh(nativeScreen, checkView, function() end, function() end)
 end
 refreshCheckView()
 module.tick(nativeScreen)
-assert(nativeScreen.inspection:IsVisible() and nativeScreen.inspection.text == "地狱生命之水")
+assert(nativeScreen.inspection:IsVisible() and nativeScreen.inspection.text == "Hellspirytus")
 assert(nativeScreen.cups[1].label.text == "9" and nativeScreen.cups[3].question.size:IsVisible())
 nativeScreen.cups[2].button.hovered = true
 module.tick(nativeScreen)
-assert(nativeScreen.inspection.text == "别西卜波本")
+assert(nativeScreen.inspection.text == "Beelzebourbon")
 nativeScreen.cups[2].button.hovered = false
 do
     local finder = StaticFindObject
@@ -378,15 +378,15 @@ do
         if path:find("T_CARD_I_02_Baddrunk_510_LEVEL1.T_CARD_I_02_Baddrunk_510_LEVEL1", 1, true) then return texture end
         return finder(path)
     end
-    checkView["local"].cards = { { uid = 32, id = "badDrunk", name = "烂醉", level = 0, target = "passive",
-        details = "每杯醉酒值 +1，剩余 2 回合。", disabled = "被动牌，无需使用。" } }
+    checkView["local"].cards = { { uid = 32, id = "badDrunk", name = "Bad Buzz", level = 0, target = "passive",
+        details = "Intoxication +1 per glass. Rounds left: 2.", disabled = "Passive card, no need to play it." } }
     refreshCheckView()
     local card = nativeScreen.cards[1]
     assert(card.face.texture == texture and not card.run and card.display:IsVisible())
     card.button.hovered = true
     module.tick(nativeScreen)
-    assert(nativeScreen.cardInfo.title.text == "烂醉 Lv.1" and nativeScreen.cardInfo.detail.text:find("+1", 1, true))
-    assert(nativeScreen.cardInfo.gate.text:find("被动牌", 1, true))
+    assert(nativeScreen.cardInfo.title.text == "Bad Buzz Lv.1" and nativeScreen.cardInfo.detail.text:find("+1", 1, true))
+    assert(nativeScreen.cardInfo.gate.text:find("Passive  ·", 1, true))
     card.button.hovered = false
     checkView["local"].cards = {}
     StaticFindObject = finder
@@ -409,7 +409,7 @@ do
     for count = 2, 4 do
         for own = 1, count do
             local game = makeView(count, own)
-            local kiss = { uid = 31, id = "kiss", name = "呕吐之吻", target = "player", level = 3, gate = 32, disabled = "" }
+            local kiss = { uid = 31, id = "kiss", name = "Pukey Kiss", target = "player", level = 3, gate = 32, disabled = "" }
             game["local"].cards = {kiss}
             nativeScreen.targetCard = kiss
             local picked
@@ -419,7 +419,7 @@ do
                 return true
             end, function() end)
             assert(#nativeScreen.targets == count - 1)
-            assert(not nativeScreen.cups[1].display:IsVisible() and nativeScreen.state.text:find("点击对手立绘"))
+            assert(not nativeScreen.cups[1].display:IsVisible() and nativeScreen.state.text:find("Click an opponent"))
             nativeScreen.filteredClick = { x = 960, y = 245 }
             module.tick(nativeScreen)
             assert(not picked and not nativeScreen.cardInfo.panel:IsVisible())
@@ -499,7 +499,7 @@ do
     print("Portrait selection: all viewer seats, projection, hover, click rebound, invalid seats and return verified.")
     nativeScreen.targetCard = nil
     local full = makeView(4, 1)
-    for i=1,7 do full["local"].cards[i] = { uid=i, id="check", name="查验", level=0, target="glass", disabled="" } end
+    for i=1,7 do full["local"].cards[i] = { uid=i, id="check", name="Check", level=0, target="glass", disabled="" } end
     module.refresh(nativeScreen, full, function() end, function() end)
     for i=1,7 do
         local c = nativeScreen.cards[i]
@@ -510,7 +510,7 @@ do
         local hand = full["local"]
         hand.canSwap, hand.cards = true, {}
         for i = 1, count do
-            hand.cards[i] = { uid=i, id="check", name="查验", level=0, target="glass", disabled="", gate=0 }
+            hand.cards[i] = { uid=i, id="check", name="Check", level=0, target="glass", disabled="", gate=0 }
         end
         local function redraw() module.refresh(nativeScreen, full, function() end, function() end) end
         redraw()
@@ -531,34 +531,34 @@ do
         assert(accept.run and module.hit(accept, {x=1296, y=744}))
         start.run()
         redraw()
-        assert(not nativeScreen.swapping and start.label.text == "免费换牌")
+        assert(not nativeScreen.swapping and start.label.text == "Free Swap")
     end
-    nativeScreen.targetCard = { uid=1, id="cool", name="降温", level=0, target="none" }
+    nativeScreen.targetCard = { uid=1, id="cool", name="Cool Off", level=0, target="none" }
     module.refresh(nativeScreen, full, function() end, function() end)
     assert(nativeScreen.cancel.x == 1540 and nativeScreen.useCard.x == 1540 and nativeScreen.cardInfo.slot.position.X == 0)
     nativeScreen.targetCard = nil
     refreshCheckView()
 end
-local aimed = { uid = 12, name = "查验", target = "glass", level = 0 }
+local aimed = { uid = 12, name = "Check", target = "glass", level = 0 }
 nativeScreen.targetCard = aimed
 refreshCheckView()
-assert(nativeScreen.status.label.text == "查看状态" and nativeScreen.status.run)
+assert(nativeScreen.status.label.text == "View Status" and nativeScreen.status.run)
 nativeScreen.status.run()
 module.setMeterCloseup(nativeScreen, true)
 refreshCheckView()
 module.tick(nativeScreen)
-assert(nativeScreen.status.label.text == "返回" and #nativeScreen.controls == 1)
+assert(nativeScreen.status.label.text == "Back" and #nativeScreen.controls == 1)
 assert(not nativeScreen.cups[1].display:IsVisible() and not nativeScreen.inspection:IsVisible() and
     not nativeScreen.cardInfo.panel:IsVisible())
 nativeScreen.status.run()
 module.setMeterCloseup(nativeScreen, false)
 refreshCheckView()
-assert(nativeScreen.targetCard == aimed and nativeScreen.cups[1].run and nativeScreen.status.label.text == "查看状态")
+assert(nativeScreen.targetCard == aimed and nativeScreen.cups[1].run and nativeScreen.status.label.text == "View Status")
 nativeScreen.targetCard = nil
 checkView.active = 2
 refreshCheckView()
 assert(not nativeScreen.status.run and not nativeScreen.status.display:IsVisible())
-checkView["local"].cards = { { uid = 12, id = "check", name = "查验", target = "glass", level = 0, disabled = "" } }
+checkView["local"].cards = { { uid = 12, id = "check", name = "Check", target = "glass", level = 0, disabled = "" } }
 checkView["local"].selected = 1
 checkView.cups[1].selectedBy = 1
 refreshCheckView()
@@ -575,7 +575,7 @@ end
 do
     local v = makeView(4,1)
     v.active = 2
-    v["local"].cards = {{uid=10,id="check",name="查验",level=0,target="glass",details="",description=""}}
+    v["local"].cards = {{uid=10,id="check",name="Check",level=0,target="glass",details="",description=""}}
     refresh(v)
     assert(screen.cards[1].display:IsVisible())
     v.players[1].lives = 0
@@ -588,28 +588,28 @@ do
     local v = makeView(3, 2)
     local hand = v["local"]
     hand.cards = {
-        { uid = 11, id = "badDrunk", name = "烂醉", level = 0, target = "passive", disabled = "被动牌" },
-        { uid = 12, id = "check", name = "查验", level = -1, gate = 1, target = "glass", disabled = "门槛" }
+        { uid = 11, id = "badDrunk", name = "Bad Buzz", level = 0, target = "passive", disabled = "Passive card" },
+        { uid = 12, id = "check", name = "Check", level = -1, gate = 1, target = "glass", disabled = "Not intoxicated enough." }
     }
     refresh(v)
     assert(not screen.cancel.run and not screen.cards[1].run)
     hand.canSwap = true
     hand.cost,v.coins=60,59
     refresh(v)
-    assert(not screen.cancel.run and screen.cancel.label.text=="换牌 60 枚")
+    assert(not screen.cancel.run and screen.cancel.label.text=="Swap: 60 coins")
     v.coins=60
     refresh(v)
     assert(screen.cancel.run)
     hand.cost,v.coins=nil,nil
     refresh(v)
-    assert(screen.cancel.run and screen.cancel.label.text == "免费换牌")
+    assert(screen.cancel.run and screen.cancel.label.text == "Free Swap")
     screen.cancel.run()
     refresh(v)
-    assert(screen.cancel.label.text == "取消换牌" and not screen.confirm.run and not screen.cups[1].run)
+    assert(screen.cancel.label.text == "Cancel Swap" and not screen.confirm.run and not screen.cups[1].run)
     assert(not screen.useCard.run and screen.cards[1].run and screen.cards[2].run)
     screen.cards[1].run()
     refresh(v)
-    assert(screen.swapUid == 11 and screen.useCard.label.text == "确认更换")
+    assert(screen.swapUid == 11 and screen.useCard.label.text == "Confirm Swap")
     screen.cancel.run()
     refresh(v)
     assert(not screen.swapping and not screen.swapUid and not screen.useCard.run and screen.cups[1].run)
@@ -656,7 +656,7 @@ do
     local own=duel["local"]
     duel.phase,duel.active,duel.coins="souls",1,150
     own.soulOptions={}
-    for i=1,5 do own.soulOptions[i]={key="drunkard",name="醉鬼之魂"} end
+    for i=1,5 do own.soulOptions[i]={key="drunkard",name="Drunkard's Soul"} end
     refresh(duel)
     local souls=screen.dice.souls
     assert(not souls.skip.run and souls.choices[5].run)
@@ -676,7 +676,7 @@ do
     end
     own.soulOptions=nil
     duel.phase,duel.rerollCost="choose-rule",100
-    local rule={key="double",name="双倍",description="酒度翻倍",cost=100}
+    local rule={key="double",name="Double",description="Doubles ABV",cost=100}
     own.duelRules={rule,rule,rule}
     refresh(duel)
     local d=screen.duelPanel
@@ -684,7 +684,7 @@ do
     d.change.run();assert(action[1]=="refresh-options")
     d.buttons[3].run();refresh(duel);d.accept.run();assert(action[1]=="choose-rule" and action[2]==3)
     duel.phase,duel.rules,own.duelRules="review-rule",{rule},nil
-    refresh(duel);assert(d.reviewPage:IsVisible() and d.price.text=="100" and d.changeLabel.text=="刷新")
+    refresh(duel);assert(d.reviewPage:IsVisible() and d.price.text=="100" and d.changeLabel.text=="Refresh")
     d.menuChange.run();assert(action[1]=="change-rule")
     assert(d.moneySlot.position.X>=0 and d.moneySlot.position.X+d.moneySlot.size.X<475)
     local coin=d.refreshCoinSlot
@@ -692,7 +692,7 @@ do
     assert(coin.position.Y+coin.size.Y/2==d.menuChange.y+d.menuChange.height/2)
     duel.rerollCost,duel.coins=100,0;refresh(duel);assert(not d.menuChange.run and d.menuAccept.run)
     d.menuAccept.run();assert(action[1]=="lock-in")
-    local drink={key="water",name="水",abv=-3}
+    local drink={key="water",name="Water",abv=-3}
     local list={drink,drink,drink}
     duel.phase,own.duelMenus,duel.rerollCost="choose-menu",{list,list},50
     refresh(duel);assert(d.buttons[2].run and not d.buttons[3].run and screen.ruleReveal.acceptedRound==duel.round and not screen.ruleReveal.accept.run)
@@ -720,7 +720,7 @@ do
     local amount,badge=d.items[1].rewardSlot,d.rewardCoinSlot
     assert(badge.position.Y+badge.size.Y/2==amount.position.Y+amount.size.Y/2)
     assert(badge.position.X+badge.size.X<=amount.position.X)
-    duel.offer={drink,{key="hellquila",name="酒",abv=5},{key="asta",name="酒",abv=56}}
+    duel.offer={drink,{key="hellquila",name="Drink",abv=5},{key="asta",name="Drink",abv=56}}
     refresh(duel)
     local rack=d.items[1].art
     assert(rack[1].number:IsVisible() or rack[1].degree:IsVisible())
@@ -736,15 +736,15 @@ do
     v.settings.mode="duel"
     v.players[1].role,v.players[1].cards,v.players[2].role="guest",9,"femme"
     v.phase,v.active,v.version,v.coins="choose-menu",2,1,100
-    v.rules={{key="limit",name="限制",description="限制"}}
+    v.rules={{key="limit",name="Limit",description="Limit"}}
     screen.ruleReveal.acceptedRound=v.round
     local own=v["local"]
     own.candidates={}
-    for i=1,9 do own.candidates[i]={id="check",name="查验",level=1,target="glass",required=13,description="查看酒杯"} end
-    own.candidates[1]={id="liver",name="恶魔之肝",target="passive",level=0}
+    for i=1,9 do own.candidates[i]={id="check",name="Check",level=1,target="glass",required=13,description="See a glass"} end
+    own.candidates[1]={id="liver",name="Demon's Liver",target="passive",level=0}
     refresh(v)
     local d=screen.duelPanel
-    assert(d.handCount.text=="酒客手牌　9 张" and not d.change.run and not d.accept.run)
+    assert(d.handCount.text=="Guest's hand: 9" and not d.change.run and not d.accept.run)
     assert(not d.handCards[1].hit.run and d.handCards[9].hit.run)
     d.handCards[9].hit.run();refresh(v)
     assert(d.handCards[2].name.text:find("✓") and d.accept.run)
@@ -765,7 +765,7 @@ do
     v.rules,own.candidates={},nil
     refresh(v);assert(not d.handCards[9].name:IsVisible() and d.handCount:IsVisible())
     v.phase,v.version,v.active,v.players[1].cards="choose-menu",3,2,0
-    v.rules={{key="ban",name="禁止",description="禁止"}}
+    v.rules={{key="ban",name="Ban",description="Ban"}}
     own.candidates={}
     refresh(v);d.accept.run();assert(action[1]=="designate-card" and action[2]==0)
     v.selfId=1;refresh(v);assert(not d.handCount:IsVisible() and not d.accept.run and #screen.controls==0)
@@ -794,7 +794,7 @@ assert(not screen.dice.backdrop:IsVisible())
 screen.cups[1].run()
 assert(action == nil)
 refresh(view)
-assert(screen.confirm.button.enabled and screen.confirm.label.text == "对决")
+assert(screen.confirm.button.enabled and screen.confirm.label.text == "SHOWDOWN")
 assert(screen.cups[1].image:IsVisible() and screen.pendingCups[1])
 screen.cups[1].run()
 refresh(view)
@@ -858,7 +858,7 @@ assert(screen.dice.backdrop:IsVisible() and screen.dice.primary.button.enabled)
 assert(screen.dice.background:IsVisible() and screen.dice.background.texture == detailBackground)
 assert(screen.dice.title.color.SpecifiedColor.R == 1 and screen.dice.title.color.SpecifiedColor.G == 1)
 assert(screen.dice.primary.label.Font.Size == 22)
-for _, other in ipairs(screen.dice.others) do assert(other.name.text ~= "你" and other.score.text == "待掷") end
+for _, other in ipairs(screen.dice.others) do assert(other.name.text ~= "You" and other.score.text == "To roll") end
 assert(not screen.cups[1].display:IsVisible())
 screen.dice.primary.run()
 assert(action[1] == "roll")
@@ -883,8 +883,8 @@ os.clock = function() return rollStart + 1.3 end
 module.tick(screen)
 os.clock = time
 refresh(view)
-assert(not screen.dice.primary.display:IsVisible() and screen.dice.status.text == "等待其他玩家掷骰")
-assert(screen.dice.others[2].name.text == "右席" and screen.dice.others[2].digits[1].image.texture == diceSix)
+assert(not screen.dice.primary.display:IsVisible() and screen.dice.status.text == "Waiting for other players to roll")
+assert(screen.dice.others[2].name.text == "Right" and screen.dice.others[2].digits[1].image.texture == diceSix)
 assert(screen.dice.others[2].digitSlot.position.Y - screen.dice.others[2].nameSlot.position.Y == 8)
 
 view.phase = "souls"
@@ -892,9 +892,9 @@ view.dice.results["1"], view.dice.results["4"] = 3, 4
 view.dice.history = { view.dice.results }
 view.dice.leader = 2
 view["local"].soulOptions = {
-    { key = "mammotreau", name = "贪婪之魂Ⅴ", drink = "玛门君度", multiplier = 2 },
-    { key = "lucifabsinthe", name = "傲慢之魂Ⅴ", drink = "路西法苦艾酒", multiplier = 2 },
-    { key = "beelzebourbon", name = "暴食之魂Ⅴ", drink = "别西卜波本", multiplier = 2 }
+    { key = "mammotreau", name = "Greedy Soul V", drink = "Mammotreau", multiplier = 2 },
+    { key = "lucifabsinthe", name = "Prideful Soul V", drink = "Lucifabsinthe", multiplier = 2 },
+    { key = "beelzebourbon", name = "Gluttonous Soul V", drink = "Beelzebourbon", multiplier = 2 }
 }
 screen.dice.roll = { since = os.clock(), revision = 1, sides = 6 }
 refresh(view)
@@ -904,14 +904,14 @@ refresh(view)
 assert(soulUI.layer:IsVisible() and soulUI.background.texture == detailBackground)
 assert(soulUI.icons[1].widget.texture == greedSoulArt and soulUI.icons[1].widget.visibility == 3)
 assert(soulUI.choices[1].width >= 200 and soulUI.choices[1].y > screen.dice.primary.y)
-assert(soulUI.choices[1].label.text == "" and screen.dice.title.text == "掷骰结果")
+assert(soulUI.choices[1].label.text == "" and screen.dice.title.text == "Roll Results")
 assert(not screen.dice.primary.run and soulUI.skip.y > soulUI.choices[1].y + soulUI.choices[1].height)
-assert(soulUI.skip.label.text == "跳过" and not screen.drinkInfo.panel:IsVisible())
+assert(soulUI.skip.label.text == "Skip" and not screen.drinkInfo.panel:IsVisible())
 soulUI.choices[1].button.hovered = true
 module.tick(screen)
-assert(screen.drinkInfo.panel:IsVisible() and screen.drinkInfo.name.text == "贪婪之魂Ⅴ")
-assert(screen.drinkInfo.degree.text == "玛门君度抽取权重 ×2")
-assert(screen.drinkInfo.reward.text == "整局全桌生效，同魂只计一次")
+assert(screen.drinkInfo.panel:IsVisible() and screen.drinkInfo.name.text == "Greedy Soul V")
+assert(screen.drinkInfo.degree.text == "Mammotreau odds ×2")
+assert(screen.drinkInfo.reward.text == "All match, whole table, no stacking")
 soulUI.choices[1].button.hovered = false
 module.tick(screen)
 assert(not screen.drinkInfo.panel:IsVisible())
@@ -957,9 +957,9 @@ do
         refresh(view)
     end
     local offer = {
-        { key = "cursed3", name = "受诅咒之魂Ⅲ", effect = "醉酒上限 +12", detail = "每回合可免费换一张手牌" },
-        { key = "cursed1", name = "受诅咒之魂Ⅰ", effect = "醉酒上限 +5", detail = "每回合可免费换一张手牌" },
-        { key = "blessed", name = "受祝福之魂", effect = "开局手牌 +1", detail = "整局酒诡要求 −3" }
+        { key = "cursed3", name = "Cursed Soul III", effect = "Max intoxication +12", detail = "Swap one card per round for free" },
+        { key = "cursed1", name = "Cursed Soul I", effect = "Max intoxication +5", detail = "Swap one card per round for free" },
+        { key = "blessed", name = "Blessed Soul", effect = "Starting cards +1", detail = "All match: card requirements −3" }
     }
     deal(offer)
     assert(calls == 2 and soulUI.icons[1].caption.text ~= soulUI.icons[2].caption.text)
@@ -1004,7 +1004,7 @@ soulUI.skip.run()
 assert(action[1] == "choose-soul" and action[2] == 0)
 view["local"].soulOptions = nil
 refresh(view)
-assert(not soulUI.layer:IsVisible() and not soulUI.skip.run and screen.dice.status.text == "等待其他玩家")
+assert(not soulUI.layer:IsVisible() and not soulUI.skip.run and screen.dice.status.text == "Waiting for other players")
 
 view.phase, view.active = "direction", 3
 refresh(view)
@@ -1044,13 +1044,13 @@ do
     local v = makeView(4, 2)
     local cue = { sequence = 4, votes = { 1 } }
     module.movieVote(customScreen, cue, v, function() end)
-    assert(customScreen.movieVote.button.enabled and customScreen.movieVote.label.text == "跳过  1/3")
+    assert(customScreen.movieVote.button.enabled and customScreen.movieVote.label.text == "Skip  1/3")
     cue.votes[2] = 2
     module.movieVote(customScreen, cue, v, function() end)
-    assert(not customScreen.movieVote.button.enabled and customScreen.movieVote.label.text == "已投跳过  2/3")
+    assert(not customScreen.movieVote.button.enabled and customScreen.movieVote.label.text == "Voted  2/3")
     v.players[1].lives = 0
     module.movieVote(customScreen, cue, v, function() end)
-    assert(customScreen.movieVote.label.text == "已投跳过  1/2")
+    assert(customScreen.movieVote.label.text == "Voted  1/2")
     v.selfId = 1
     module.movieVote(customScreen, cue, v, function() end)
     assert(not customScreen.movieVote.run and not customScreen.movieVote.display:IsVisible())
@@ -1072,11 +1072,11 @@ end
 function LoadAsset() end
 local shown = makeView(2, 1)
 shown.kind = "normal"
-shown.players[2].name, shown.players[2].intox, shown.players[2].cap = '酒客 "☕"', 17, 34
+shown.players[2].name, shown.players[2].intox, shown.players[2].cap = 'Guest "☕"', 17, 34
 shown.players[2].played = {
-    { kind = "check", level = 1, name = "查验", description = "查看一个酒杯", details = "额外查验 20%" },
-    { kind = "cool", level = 0, name = "冷静" },
-    { kind = "check", level = 1, name = "查验" }
+    { kind = "check", level = 1, name = "Check", description = "See one glass", details = "Extra check 20%" },
+    { kind = "cool", level = 0, name = "Cool Off" },
+    { kind = "check", level = 1, name = "Check" }
 }
 refresh(shown)
 local opponent = screen.seats[2]
@@ -1094,7 +1094,7 @@ do
     screen.headPoints=nil
     refresh(shown)
 end
-assert(opponent.nameFit:IsVisible() and opponent.name.text == '酒客 "☕"' and not screen.seats[1].nameFit:IsVisible())
+assert(opponent.nameFit:IsVisible() and opponent.name.text == 'Guest "☕"' and not screen.seats[1].nameFit:IsVisible())
 shown.rules, shown.ruleTarget = {{key="asta"}}, 2
 local markClock, markTime = os.clock, 10
 os.clock = function() return markTime end
@@ -1153,16 +1153,16 @@ do
     v.rules={{key="favor"}}
     check("favor1")
     v.ruleTarget=nil
-    p.meterStatuses={{key="cups",detail="本轮需要选择 2 杯。"}}
+    p.meterStatuses={{key="cups",detail="Must choose 2 glasses this round."}}
     check(nil) -- double alone
     p.meterStatuses={{key="bell",count=2}}
     check("bell/bell")
     p.forbidden=true
     check("bell/bell/hammer")
-    p.meterStatuses={{key="cups",detail="本轮需要选择 2 杯。"}}
+    p.meterStatuses={{key="cups",detail="Must choose 2 glasses this round."}}
     p.forbidden=true
     check("bell")
-    p.meterStatuses[1].detail="本轮需要选择 4 杯。"
+    p.meterStatuses[1].detail="Must choose 4 glasses this round."
     check("bell/bell/bell")
     v.trickQueue={{kind="hammer",player=1,round=1,roundKind="normal"}}
     check("bell/bell/bell/hammer")
@@ -1179,8 +1179,8 @@ do
 end
 assert(opponent.nameSlot.position.Y < opponent.artSlot.position.Y)
 assert(opponent.played:IsVisible() and opponent.playedCards[1].art.texture == played)
-assert(opponent.playedCards[2].art.texture == secondPlayed and opponent.playedCards[2].hit.tooltip == "冷静 Lv.1")
-assert(opponent.playedCards[1].hit.tooltip == "查验 Lv.2\n查看一个酒杯\n额外查验 20%" and
+assert(opponent.playedCards[2].art.texture == secondPlayed and opponent.playedCards[2].hit.tooltip == "Cool Off Lv.1")
+assert(opponent.playedCards[1].hit.tooltip == "Check Lv.2\nSee one glass\nExtra check 20%" and
     opponent.playedCards[3].art.texture == played)
 assert(opponent.playedSlot.position.Y == opponent.nameY - 22)
 assert(opponent.playedSlot.position.X == opponent.nameX + 121)
@@ -1227,7 +1227,7 @@ function StaticFindObject(path)
 end
 local rewardView = makeView(2, 1)
 rewardView.kind = "normal"
-rewardView.offer = { { key = "water", name = "水", abv = -3, reward = "额外抽牌" } }
+rewardView.offer = { { key = "water", name = "Water", abv = -3, reward = "Extra draw" } }
 local bounds = { x = 700, y = 200, width = 300, height = 140 }
 module.loadArt(nativeScreen)
 assert(nativeScreen.ruleRail.entries[1].icon.texture == helpIcon and nativeScreen.ruleRail.entries[1].icon:IsVisible())
@@ -1238,11 +1238,11 @@ local soul2 = { x = 893, y = 347, width = 64, height = 64 }
 rewardView.players[1].soulKey = "mammotreau"
 rewardView.players[2].soulKey = "mammotreau"
 rewardView.activeSouls = {
-    { key = "mammotreau", name = "贪婪之魂Ⅴ", drink = "玛门君度", multiplier = 2 },
-    { key = "beelzebourbon", name = "暴食之魂Ⅴ", drink = "别西卜波本", multiplier = 2 }
+    { key = "mammotreau", name = "Greedy Soul V", drink = "Mammotreau", multiplier = 2 },
+    { key = "beelzebourbon", name = "Gluttonous Soul V", drink = "Beelzebourbon", multiplier = 2 }
 }
 local meterFrame = { hit = bounds, lanes = {
-    { area = lane1, soul = soul1, heading = "酒客 2", player = rewardView.players[2] },
+    { area = lane1, soul = soul1, heading = "Guest 2", player = rewardView.players[2] },
     { area = lane2, soul = soul2, heading = "YOU", player = rewardView.players[1] }
 } }
 local meterReading = { eliminated = {}, values = { [2] = 17 }, caps = { [2] = 41 } }
@@ -1250,7 +1250,7 @@ os.clock = function() return 0 end
 module.paintBoard(nativeScreen, meterFrame, rewardView, meterReading)
 local nativeLane = nativeScreen.drunkBoard.lanes[1]
 assert(nativeLane.visual.widget.content == nativeLane.size and nativeLane.size.content == nativeLane.layout)
-assert(nativeLane.heading.text == "酒客 2")
+assert(nativeLane.heading.text == "Guest 2")
 assert(nativeLane.heading.Font.Size == 50 and nativeLane.current.Font.Size == 124 and nativeLane.limit.Font.Size == 78)
 assert(nativeLane.current.text == "17" and nativeLane.limit.text == "41")
 local ownLane = nativeScreen.drunkBoard.lanes[2]
@@ -1288,13 +1288,13 @@ for _, count in ipairs({ 3, 4 }) do
     local group = makeView(count, 1)
     local frame = { hit = bounds, lanes = {} }
     for index, player in ipairs(group.players) do
-        frame.lanes[index] = { player = player, heading = "测试玩家 " .. index,
+        frame.lanes[index] = { player = player, heading = "Test player " .. index,
             area = { x = 480 + index * 140, y = 200, width = 98 + index, height = 184 + index } }
     end
     for _, value in ipairs({ 9, 10, 99, 100, 0 }) do
         meterReading.values[1] = value
         meterReading.caps[1] = value + 1
-        frame.lanes[1].heading = value == 9 and "YOU" or "长昵称不应改变数字大小"
+        frame.lanes[1].heading = value == 9 and "YOU" or "A long nickname must not change the number size"
         module.paintBoard(nativeScreen, frame, group, meterReading)
         for index, part in ipairs(nativeScreen.drunkBoard.separators) do
             assert(part.widget:IsVisible() == (index == count / 2), "Dividers must not cover glass tubes")
@@ -1319,8 +1319,8 @@ for _, soul in ipairs({ soul1, soul2 }) do
     assert(not module.boardHovered(nativeScreen), "Soul hover keeps the board on its front")
     module.paintBoard(nativeScreen, meterFrame, rewardView, meterReading)
     module.tick(nativeScreen)
-    assert(boardInfo.panel:IsVisible() and boardInfo.panel.visibility == 3 and boardInfo.name.text == "贪婪之魂Ⅴ")
-    assert(boardInfo.degree.text == "玛门君度抽取权重 ×2" and boardInfo.reward.text == "整局全桌生效，同魂只计一次")
+    assert(boardInfo.panel:IsVisible() and boardInfo.panel.visibility == 3 and boardInfo.name.text == "Greedy Soul V")
+    assert(boardInfo.degree.text == "Mammotreau odds ×2" and boardInfo.reward.text == "All match, whole table, no stacking")
 end
 do
     local finder, texture = StaticFindObject, {}
@@ -1329,16 +1329,16 @@ do
         return finder(path)
     end
     rewardView.players[1].soulKey = "hope"
-    table.insert(rewardView.activeSouls, { key = "hope", name = "希望之魂", effect = "醉酒上限 +5", detail = "整局仅自己生效" })
+    table.insert(rewardView.activeSouls, { key = "hope", name = "Hopeful Soul", effect = "Max intoxication +5", detail = "All match, only affects you" })
     module.paintBoard(nativeScreen, meterFrame, rewardView, meterReading)
-    assert(ownLane.soul.content.texture == texture and boardInfo.name.text == "希望之魂")
-    assert(boardInfo.degree.text == "醉酒上限 +5" and boardInfo.reward.text == "整局仅自己生效")
+    assert(ownLane.soul.content.texture == texture and boardInfo.name.text == "Hopeful Soul")
+    assert(boardInfo.degree.text == "Max intoxication +5" and boardInfo.reward.text == "All match, only affects you")
     table.remove(rewardView.activeSouls)
     StaticFindObject = finder
 end
 rewardView.players[1].soulKey = "beelzebourbon"
 module.paintBoard(nativeScreen, meterFrame, rewardView, meterReading)
-assert(boardInfo.panel:IsVisible() and boardInfo.name.text == "暴食之魂Ⅴ" and boardInfo.degree.text == "别西卜波本抽取权重 ×2")
+assert(boardInfo.panel:IsVisible() and boardInfo.name.text == "Gluttonous Soul V" and boardInfo.degree.text == "Beelzebourbon odds ×2")
 nativeScreen.pointer = { x = bounds.x + 1, y = bounds.y + 1 }
 assert(module.boardHovered(nativeScreen), "The rest of the board still flips")
 module.paintBoard(nativeScreen, meterFrame, rewardView, meterReading)
@@ -1363,9 +1363,9 @@ module.paintBoard(screen, { hit = bounds, lanes = {}, menu = bounds }, rewardVie
 local drinkInfo = screen.drinkInfo
 assert(drinkInfo.panel.visibility == 3 and drinkInfo.background.texture == detailBackground and
     drinkInfo.ribbon.texture == detailRibbon)
-assert(drinkInfo.name.text == "水" and drinkInfo.name.Font.Size == 36 and drinkInfo.degree.Font.Size == 32 and
+assert(drinkInfo.name.text == "Water" and drinkInfo.name.Font.Size == 36 and drinkInfo.degree.Font.Size == 32 and
     drinkInfo.reward.Font.Size == 32)
-assert(drinkInfo.degree.text == "度数 -3°" and drinkInfo.reward.text == "酒诡　额外抽牌" and not menu.hit.tooltip)
+assert(drinkInfo.degree.text == "ABV -3°" and drinkInfo.reward.text == "Card:  Extra draw" and not menu.hit.tooltip)
 assert(drinkInfo.slot.position.X >= bounds.x + bounds.width)
 local rightMenu = { x = 1410, y = 200, width = 300, height = 140 }
 module.paintBoard(screen, { hit = rightMenu, lanes = {}, menu = rightMenu }, rewardView, {})
@@ -1409,14 +1409,14 @@ rewardView.phase, rewardView.resultRevealed = "result", false
 rewardView["local"].rewards = { bottles = { "beelzebourbon" },
     cards = { { drink = "beelzebourbon", id = "check", level = 0 } } }
 rewardView.last = { kind = "normal", round = 1, entries = {
-    { id = 1, cups = { { key = "beelzebourbon", name = "别西卜波本", abv = 20 } }, status = "", animationCups = 1 },
-    { id = 2, cups = { { key = "hellmouth", name = "地狱味美思", abv = 1 } }, status = "", animationCups = 1 }
+    { id = 1, cups = { { key = "beelzebourbon", name = "Beelzebourbon", abv = 20 } }, status = "", animationCups = 1 },
+    { id = 2, cups = { { key = "hellmouth", name = "Hellmouth", abv = 1 } }, status = "", animationCups = 1 }
 } }
 assert(not module.showRoundRewards(screen, rewardView, 0))
 rewardView.resultRevealed = true
 assert(module.showRoundRewards(screen, rewardView, 0))
 local actualDrink, award = table.unpack(screen.roundRewards.items)
-assert(#screen.roundRewards.items == 2 and actualDrink.caption.text == "别西卜波本　20°")
+assert(#screen.roundRewards.items == 2 and actualDrink.caption.text == "Beelzebourbon  20°")
 assert(not actualDrink.cell:IsVisible() and not award.cell:IsVisible() and not screen.roundResult.panel:IsVisible())
 assert(module.showRoundRewards(screen, rewardView, 0.7))
 assert(actualDrink.cell:IsVisible() and actualDrink.image.texture == bourbonArt and actualDrink.image.artSize.X == 400)
@@ -1434,8 +1434,8 @@ local resultScreen = module.attach(create(), create(), { NavText = {} }, create,
 module.loadArt(resultScreen)
 local result = resultScreen.roundResult
 rewardView.phase, rewardView.winner, rewardView.resultRevealed = "ended", 2, false
-local first = { id = 1, name = "酒客 1" }
-local second = { id = 2, name = "酒客 2" }
+local first = { id = 1, name = "Guest 1" }
+local second = { id = 2, name = "Guest 2" }
 rewardView.summary = { winner = second, leaders = {
     drinks = { count = 2, players = { first, second } }, tricks = { count = 0, players = {} },
     degrees = { count = 11, players = { second } }, water = { count = 1, players = { first } },
@@ -1458,18 +1458,18 @@ end
 assert(result.panel:IsVisible() and result.ok.label.text == "OK")
 assert(module.updateMenu(resultScreen, rewardView, true))
 module.updateMenu(resultScreen, rewardView)
-assert(result.winner.text == "胜者：酒客 2 #2")
-assert(result.rows[1].players.text == "酒客 1 #1、酒客 2 #2" and result.rows[1].count.text == "2 杯")
-assert(result.rows[2].players.text == "—" and result.rows[2].count.text == "0 张")
-assert(result.rows[3].count.text == "11 度" and result.rows[4].count.text == "1 杯")
+assert(result.winner.text == "Winner: Guest 2 #2")
+assert(result.rows[1].players.text == "Guest 1 #1, Guest 2 #2" and result.rows[1].count.text == "2")
+assert(result.rows[2].players.text == "—" and result.rows[2].count.text == "0")
+assert(result.rows[3].count.text == "11°" and result.rows[4].count.text == "1")
 module.tick(resultScreen)
 assert(returned, "The terminal OK button must use the multiplayer return action")
-for i,title in ipairs({"酒囊饭袋","牌皇","消毒湿巾","坐小孩那桌","梵选之子"}) do
+for i,title in ipairs({"Lush","Card King","Sanitizer","Kids' Table","Femme's Pick"}) do
     local row=result.rows[i]
     assert(row.category.text==title and row.help.content.texture==helpIcon and row.help.widthOverride==36 and row.help.visibility==0 and row.help.tooltip.content==row.hint)
-    assert(row.hint.Font.Size==14 and row.hint.text:find("玩家"))
+    assert(row.hint.Font.Size==14 and row.hint.text:find("^[DPM]%a+ "))
 end
-assert(result.rows[5].count.text=="3 次" and result.rows[5].players.text==result.rows[1].players.text)
+assert(result.rows[5].count.text=="3" and result.rows[5].players.text==result.rows[1].players.text)
 do
     local duel=setmetatable({settings={mode="duel"},players={{id=2,role="guest"},{id=1,role="femme"}}},{__index=rewardView})
     for _,id in ipairs({1,2}) do
@@ -1480,7 +1480,7 @@ do
     end
     local drunk=setmetatable({settings={mode="drunk"}},{__index=rewardView})
     module.updateMatchResult(resultScreen,drunk,false)
-    assert(result.rows[2].category.text=="消毒湿巾" and result.rows[3].hint.text:find("喝水"))
+    assert(result.rows[2].category.text=="Sanitizer" and result.rows[3].hint.text:find("Water"))
     assert(not result.rows[4].help:IsVisible() and not result.rows[5].help:IsVisible())
     module.updateMatchResult(resultScreen,rewardView,false)
     assert(result.rows[5].help:IsVisible())
@@ -1547,7 +1547,7 @@ do
             end
         })
     local view = makeView(2, 1)
-    view["local"].cards[1] = { id = "check", uid = 1, name = "查验", level = 0 }
+    view["local"].cards[1] = { id = "check", uid = 1, name = "Check", level = 0 }
     module.refresh(cards, view, function() end, function() end)
     local card = cards.cards[1]
     local playing = assert(module.beginCardUse(cards, { uid = 1, player = 1 }, 1, 0))
@@ -1567,7 +1567,7 @@ assert(screen.offer.entries[2].drink.name == 'Water')
 screen.offer.placed = true
 screen.offer.entries[3].hit.hovered = true
 module.tick(screen)
-assert(screen.drinkInfo.name.text == 'Hellquila' and screen.drinkInfo.degree.text == '度数 5°')
+assert(screen.drinkInfo.name.text == 'Hellquila' and screen.drinkInfo.degree.text == 'ABV 5°')
 assert(screen.drinkInfo.name.justification == 1 and screen.drinkInfo.degree.justification == 1)
 assert(screen.cups[1].label.text == '?')
 shown.cups[1].visible = { name = 'Water', abv = -3 }
@@ -1575,28 +1575,28 @@ refresh(shown)
 assert(screen.cups[1].label.text == '-3')
 
 shown.rules = {
-    { key = "double", name = "双倍", description = "本轮酒的度数翻倍。" },
-    { key = "fog", name = "脑雾", description = "出牌门槛提高20。" }
+    { key = "double", name = "Double", description = "All drinks have double ABV this round." },
+    { key = "fog", name = "Brain Fog", description = "Every card needs 20 more." }
 }
-shown["local"].cards = { { uid = 1, id = "check", name = "查验", level = 0, target = "glass", disabled = "" } }
+shown["local"].cards = { { uid = 1, id = "check", name = "Check", level = 0, target = "glass", disabled = "" } }
 refresh(shown)
 local rule = screen.ruleReveal
 assert(module.hit(rule.accept, { x = 960, y = 850 }))
 assert(not module.hit(rule.accept, { x = 960, y = 125 }), "The previous top button cannot receive clicks")
 assert(rule.panel:IsVisible() and rule.accept.run and #screen.controls == 1)
 assert(not screen.ruleRail.entries[1].rail:IsVisible())
-assert(rule.title.text == "梵诡　双倍　脑雾" and rule.effect.text:find("出牌门槛提高20。", 1, true))
+assert(rule.title.text == "Femme's Deception:  Double  Brain Fog" and rule.effect.text:find("Every card needs 20 more.", 1, true))
 assert(not screen.confirm.display:IsVisible() and not screen.cards[1].display:IsVisible())
 rule.accept.run()
 assert(action == nil, "Accepting an announcement must not send a game action")
 refresh(shown)
 assert(not rule.panel:IsVisible() and screen.cards[1].display:IsVisible())
 local rail = screen.ruleRail
-assert(rail.entries[1].rail:IsVisible() and rail.entries[1].name.text == "双倍")
-assert(rail.entries[2].rail:IsVisible() and rail.entries[2].name.text == "脑雾")
-shown.rules[1].name = "地狱生命之水"
+assert(rail.entries[1].rail:IsVisible() and rail.entries[1].name.text == "Double")
+assert(rail.entries[2].rail:IsVisible() and rail.entries[2].name.text == "Brain Fog")
+shown.rules[1].name = "Hellspirytus"
 refresh(shown)
-assert(rail.entries[1].name.text == "地狱生命之水")
+assert(rail.entries[1].name.text == "Hellspirytus")
 local help = rail.entries[2].help
 assert(rail.entries[1].help.hitArea.y == 215 + 28)
 do
@@ -1621,7 +1621,7 @@ screen.clicked = function(item) return module.hit(item, screen.pointer) end
 module.tick(screen)
 screen.clicked = clickHandler
 refresh(shown)
-assert(rule.panel:IsVisible() and rule.title.text == "梵诡　脑雾" and rule.effect.text == shown.rules[2].description)
+assert(rule.panel:IsVisible() and rule.title.text == "Femme's Deception:  Brain Fog" and rule.effect.text == shown.rules[2].description)
 assert(#screen.controls == 1 and screen.controls[1] == rule.accept and rule.accept.label.text == "OK")
 assert(not module.updateMenu(screen, shown, true) and not screen.matchMenu.open and not rule.help)
 module.updateMenu(screen,shown)
@@ -1640,7 +1640,7 @@ do
     local oldRules,oldHeads=shown.rules,screen.headPoints
     screen.headPoints={}
     for _,key in ipairs({"decree","favor","last","asta"}) do
-        local effect={key=key, name="梵诡",description="指定一名玩家。"}
+        local effect={key=key, name="Femme's Deception",description="Marks one player."}
         shown.rules,shown.ruleTarget={effect,oldRules[2]},2
         refresh(shown)
         module.syncTable(screen,shown)
@@ -1648,11 +1648,11 @@ do
         assert(opponent.nameY + 42 < rail.entries[1].rail.Slot.position.Y)
         rail.entries[1].help.run()
         refresh(shown)
-        assert(rule.effect.text=="指定一名玩家。\n本局指定玩家："..shown.players[2].name)
-        assert(effect.description=="指定一名玩家。")
+        assert(rule.effect.text=="Marks one player.\nMarked player: "..shown.players[2].name)
+        assert(effect.description=="Marks one player.")
         shown.ruleTarget=1
         refresh(shown)
-        assert(rule.effect.text=="指定一名玩家。\n本局指定玩家："..shown.players[1].name.."（你）")
+        assert(rule.effect.text=="Marks one player.\nMarked player: "..shown.players[1].name.." (you)")
         rule.accept.run()
         refresh(shown)
         module.syncTable(screen,shown)
@@ -1672,13 +1672,13 @@ refresh(shown)
 assert(not rule.panel:IsVisible() and not rail.entries[1].rail:IsVisible(),
     "Penalty rounds must not show a refresh or keep a previous rule visible")
 shown.round, shown.kind = shown.round + 1, "normal"
-shown.rules = { { key = "water", name = "酒后水", description = "出现一杯水。" } }
+shown.rules = { { key = "water", name = "Water Chaser", description = "One glass of Water appears." } }
 refresh(shown)
 assert(rule.panel:IsVisible() and rule.accept.run, "A new normal round must reveal its rules")
 rule.accept.run()
 local card = shown["local"].cards[1]
-card.description = ("这是保留完整效果的长说明。"):rep(4)
-card.details = "额外查验另一杯的概率 60%。"
+card.description = ("This long description keeps the whole effect. "):rep(4)
+card.details = "60% chance to check another glass."
 card.gate = 37
 refresh(shown)
 local control = screen.cards[1]
@@ -1693,7 +1693,7 @@ module.tick(screen)
 assert(animationWidget.animation == "Focus" and control.face.animationState == "hover")
 assert(screen.cardInfo.effect.AutoWrapText and screen.cardInfo.effect.WrapTextAt == 964)
 assert(screen.cardInfo.effect.text == card.description and screen.cardInfo.detail.text == card.details)
-assert(screen.cardInfo.gate.text == "醉酒度要求 37")
+assert(screen.cardInfo.gate.text == "Required intoxication: 37")
 for _, name in ipairs({ "title", "effect", "detail", "gate" }) do assert(screen.cardInfo[name].justification == 1) end
 
 screen.cards[1].run()
@@ -1702,7 +1702,7 @@ refresh(shown)
 screen.pointer = nil
 module.tick(screen)
 assert(animationWidget.animation == "Focus" and animationWidget.plays == 2 and control.face.animationState == "selected")
-assert(screen.cancel.label.text == "返回" and screen.cancel.run and not screen.useCard.run)
+assert(screen.cancel.label.text == "Back" and screen.cancel.run and not screen.useCard.run)
 screen.cancel.run()
 assert(action == nil and not screen.targetCard)
 module.tick(screen)
@@ -1719,12 +1719,12 @@ screen.cancel.run()
 
 shown["local"].cards = {}
 for index = 1, 9 do
-    shown["local"].cards[index] = { uid = index + 50, id = "check", name = "查验", level = 0, gate = 1, disabled = "" }
+    shown["local"].cards[index] = { uid = index + 50, id = "check", name = "Check", level = 0, gate = 1, disabled = "" }
 end
 shown["local"].overflow, shown["local"].discardNeed = true, 2
 refresh(shown)
 assert(screen.discard.banner:IsVisible() and not screen.cups[1].display:IsVisible())
-assert(screen.confirm.label.text == "弃牌" and not screen.confirm.run)
+assert(screen.confirm.label.text == "DISCARD" and not screen.confirm.run)
 screen.cards[1].run()
 assert(action == nil, "Marking a card must not discard it immediately")
 refresh(shown)
@@ -1757,8 +1757,8 @@ local overlay = module.attach(create(), create(), { NavText = {} }, create, crea
     })
 local announcement = makeView(2, 1)
 announcement.rules = {
-    { key = "water", name = "酒后水", description = "本轮出现一杯水。" },
-    { key = "fog", name = "脑雾", description = "出牌门槛提高20。" }
+    { key = "water", name = "Water Chaser", description = "One glass of Water appears." },
+    { key = "fog", name = "Brain Fog", description = "Every card needs 20 more." }
 }
 local function announce()
     module.refresh(overlay, announcement, function() error("Rule presentation sent a turn action") end, function() end)
@@ -1780,7 +1780,7 @@ assert(overlay.redraw and not overlay.ruleReveal.frames, "The cut-in must finish
 announce()
 assert(overlay.ruleReveal.native and overlay.ruleReveal.accept.run)
 assert(overlay.ruleReveal.accept.button.style == originalButtonStyle)
-assert(displayed[1].name == "酒后水" and displayed[2].description == "出牌门槛提高20。")
+assert(displayed[1].name == "Water Chaser" and displayed[2].description == "Every card needs 20 more.")
 overlay.ruleReveal.accept.run()
 assert(not overlay.ruleReveal.panel:IsVisible() and not overlay.ruleReveal.accept.run)
 announce()
@@ -1792,7 +1792,7 @@ do
     local v=makeView(2,1)
     v.settings.mode="duel"
     v.phase,v.active,v.coins,v.rerollCost="review-rule",v.selfId,100,100
-    v.rules={{key="water",name="酒后水",description="本轮出现一杯水。",cost=100}}
+    v.rules={{key="water",name="Water Chaser",description="One glass of Water appears.",cost=100}}
     local sent={}
     local function draw()
         module.refresh(overlay,v,function(kind) sent[#sent+1]=kind end,function() end)
@@ -1812,7 +1812,7 @@ do
             draw()
             assert(not panel.reviewPage:IsVisible() and not overlay.ruleReveal.panel:IsVisible())
             v.phase,v.active="review-rule",v.selfId
-            v.rules={{key="spirit",name="地狱生命之水",description="本轮出现一杯地狱生命之水。",cost=100}}
+            v.rules={{key="spirit",name="Hellspirytus",description="One Hellspirytus appears.",cost=100}}
             draw()
             assert(panel.reviewPage:IsVisible() and panel.menuAccept.run)
             panel.menuAccept.run()
@@ -1838,10 +1838,10 @@ function StaticFindObject(path)
     if path:find("T_CARD_I_01_Madnessbell_060_LEVEL2", 1, true) then return allowedTexture end
 end
 announcement.round = announcement.round + 1
-announcement.rules = { { key = "limit", name = "限制", description = "本轮只允许使用一种随机酒诡。" } }
+announcement.rules = { { key = "limit", name = "Limit", description = "Only one randomly chosen type of card can be played this round." } }
 announcement["local"].limitedCard = {
-    id = "bell", name = "错乱之钟", level = 1, required = 22, description = "判定后手并多罚一杯。",
-    details = "命中概率 40%。"
+    id = "bell", name = "Bell of Confusion", level = 1, required = 22, description = "Rolls for later players and adds a glass.",
+    details = "40% chance to hit."
 }
 announce()
 assert(not overlay.ruleRail.limited.display:IsVisible(), "The rule announcement covers the restriction card")
@@ -1852,14 +1852,14 @@ assert(#announcement["local"].cards == 0 and limited.display:IsVisible() and lim
 assert(limited.placement.position.Y > 215 + 67 and limited.height < 112)
 overlay.pointer = { x = limited.x + 5, y = limited.y + 5 }
 module.tick(overlay)
-assert(overlay.cardInfo.panel:IsVisible() and overlay.cardInfo.title.text == "错乱之钟 Lv.2")
-assert(overlay.cardInfo.detail.text:find("40%%") and overlay.cardInfo.gate.text == "醉酒度要求 22")
+assert(overlay.cardInfo.panel:IsVisible() and overlay.cardInfo.title.text == "Bell of Confusion Lv.2")
+assert(overlay.cardInfo.detail.text:find("40%%") and overlay.cardInfo.gate.text == "Required intoxication: 22")
 assert(not limited.banMark:IsVisible())
 announcement.round = announcement.round + 1
-announcement.rules = { { key = "ban", name = "禁止", description = "本轮全桌禁止使用「错乱之钟」。" } }
+announcement.rules = { { key = "ban", name = "Ban", description = "Bell of Confusion can't be played this round." } }
 local banned = {}
 for k, v in pairs(announcement["local"].limitedCard) do banned[k] = v end
-banned.disabled = "本轮全桌禁用该酒诡。"
+banned.disabled = "This card is banned for everyone this round."
 announcement["local"].limitedCard, announcement["local"].bannedCard = nil, banned
 announce()
 assert(not limited.display:IsVisible())
@@ -1867,7 +1867,7 @@ overlay.ruleReveal.accept.run()
 announce()
 module.tick(overlay)
 assert(limited.display:IsVisible() and limited.banMark:IsVisible() and limited.image.texture == allowedTexture)
-assert(overlay.cardInfo.panel:IsVisible() and overlay.cardInfo.gate.text:find("全桌禁用",1,true))
+assert(overlay.cardInfo.panel:IsVisible() and overlay.cardInfo.gate.text:find("banned for everyone",1,true))
 assert(require("fam_animations").ruleVoice(announcement.rules, 1) == "Voice/BATTLE_F-TRICK_NG_000")
 overlay.pointer = nil
 module.tick(overlay)

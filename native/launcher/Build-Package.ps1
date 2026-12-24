@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([string]$Destination=(Join-Path $PSScriptRoot '..\..\output\版本包\预览版'))
+param([string]$Destination=(Join-Path $PSScriptRoot '..\..\output\packages\preview'))
 $ErrorActionPreference='Stop'
 $native=(Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName
 $node=Join-Path $native '..\runtime\node.exe'
@@ -9,7 +9,7 @@ if($LASTEXITCODE -ne 0){throw 'Multiplayer rules and documentation check failed'
 $build=Join-Path $native ('.sandbox\package-'+[Guid]::NewGuid().ToString('N'))
 & (Join-Path $PSScriptRoot 'Build-Launcher.ps1') -Destination $build
 $exe=Get-Item -LiteralPath "$build\together.exe"
-$updater=Get-Item -LiteralPath "$build\检查更新.exe"
+$updater=Get-Item -LiteralPath "$build\Check for Updates.exe"
 $version=$exe.VersionInfo.ProductVersion
 if ($updater.VersionInfo.ProductVersion -ne $version -or $updater.VersionInfo.FileVersion -ne "$version.0") {throw 'Invalid updater version'}
 if ($version -notmatch '^\d+\.\d+\.\d+$' -or $exe.VersionInfo.FileVersion -ne "$version.0") {throw 'Invalid launcher version'}
@@ -22,14 +22,14 @@ if(Test-Path -LiteralPath $target){throw "Package already exists: $target"}
 $mod='Mods/PhantomToastNative'
 $scripts="$mod/Scripts"
 $modules=@(
-    'bar_drink','bar_scene','chat','chat_ui','character_animations','character_library','cloud','directory','fam_animations',
+    'bar_drink','bar_scene','chat','chat_ui','character_animations','character_library','cloud','directory','english','fam_animations',
     'glass_shuffle','lobby_ui','main','match_ui','meter_meshes','meter_state','original_scene','peer_portraits','portraits',
-    'private_relay','rooms','seat_layout','status_icons','steam_rooms','tavern','trick_catalog','world_light',
+    'private_relay','rooms','seat_layout','status_icons','steam_rooms','tavern','text_fit','trick_catalog','world_light',
     'world_meter','world_portraits','world_table'
 )
 $assets=@('asta','bell','blood','decree','favor1','hammer','last')
 $files=@(
-    'UE4SS_v4.0.0.zip','使用方法.md','联机玩法规则.md','联机梵诡与酒诡效果对照.html',
+    'UE4SS_v4.0.0.zip','USER-GUIDE.md','MULTIPLAYER-RULES.md','EFFECTS-COMPARISON.html',
     'Licenses/UE4SS-LICENSE','Licenses/QuickJS-LICENSE','Licenses/Lua-License-and-Readme.html',
     "$mod/enabled.txt","$scripts/match-rules.js","$scripts/phantomnet.dll","$scripts/title.png"
 )
@@ -37,7 +37,7 @@ $files+=@(1..12 | ForEach-Object{"$scripts/chat_art/e$_.png"})
 $files+=@('slice.png','selected.png','wine.png','smile.png','frames.lua' | ForEach-Object{"$scripts/chat_art/$_"})
 $files+=@($modules|ForEach-Object{"$scripts/$_.lua"})
 $files+=@($assets|ForEach-Object{"$scripts/status/$_.png"})
-$paths=[ordered]@{'together.exe'=$exe.FullName;'检查更新.exe'=$updater.FullName}
+$paths=[ordered]@{'together.exe'=$exe.FullName;'Check for Updates.exe'=$updater.FullName}
 foreach($rel in $files){
     $item=Get-Item -LiteralPath (Join-Path $native $rel)
     if(!$item.Length -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Invalid input: $rel"}

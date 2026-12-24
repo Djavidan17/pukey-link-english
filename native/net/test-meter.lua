@@ -3,12 +3,12 @@ package.path = (source:match("^(.*[/\\])") or "./") .. "?.lua;" .. package.path
 local meter = assert(loadfile(source))()
 
 local players = {}
-for id = 1, 4 do players[id] = { id = id, name = "玩家 " .. id, intox = id * 2, cap = 41 } end
+for id = 1, 4 do players[id] = { id = id, name = "Player " .. id, intox = id * 2, cap = 41 } end
 local view = { selfId = 2, players = players, phase = "act", round = 1, kind = "normal" }
 local seats = meter.seats(view)
-assert(seats[1].heading == "玩家 3" and seats[1].player.id == 3)
-assert(seats[2].heading == "玩家 4" and seats[2].player.id == 4)
-assert(seats[3].heading == "玩家 1" and seats[3].player.id == 1)
+assert(seats[1].heading == "Player 3" and seats[1].player.id == 3)
+assert(seats[2].heading == "Player 4" and seats[2].player.id == 4)
+assert(seats[3].heading == "Player 1" and seats[3].player.id == 1)
 assert(seats[4].heading == "YOU" and seats[4].player.id == 2)
 assert(meter.interval(23) < meter.interval(4))
 

@@ -1,28 +1,36 @@
-# 《酒鬼女神的酒诡 朋友的酒（PUKEY GODDESS SHOT TRICK Phantom Toast）》联机模组
+# PUKEY GODDESS SHOT TRICK Phantom Toast: multiplayer mod, English translation
 
-碳十一制作的 Windows 非官方联机 Mod。支持 2～4 人酒客、酒鬼模式和娱乐场双人梵·醺儿模式。娱乐场 Steam P2P 酒客、酒鬼房会自动分享当前选用的自定义角色素材（含原始 MP4），请只选择愿意分享的内容。
+An unofficial English translation of the Windows multiplayer mod for *Drunken Goddess Reflux*, made by 碳十一 (Carbon-11). The original Chinese project is [carbondioxidec3d2/pukey-link](https://github.com/carbondioxidec3d2/pukey-link).
 
-## 安装与更新
+The mod supports 2–4 players in Guest and Drunkard Mode, and a two-player Femme Mode in the Casual Hall. Guest and Drunkard rooms over Steam P2P in the Casual Hall automatically share the media of your selected custom character, including the original MP4 files. Only pick content you are willing to share.
 
-[v2.0.0 更新说明和已知问题](https://github.com/carbondioxidec3d2/pukey-link/releases/tag/v2.0.0)
+## About this translation
 
-[下载《朋友的酒》v2.0.0 联机模组（ZIP）](https://github.com/carbondioxidec3d2/pukey-link/releases/download/v2.0.0/PhantomToast-Native-2.0.0.zip)，完整解压到新文件夹后启动 `together.exe`。**协议 20，请同桌玩家一起更新。** 需要安装并登录 Steam，支持原版 Build 27229662、27263398 和 27430232（原版 1.0.3）。进入主菜单后选择「联机游戏」。
+- The menus, cards, rules, messages, launcher and documents are in English. The rules and the network protocol (20) are the same as in the original v2.0.0.
+- The public server and hosts using the original mod send Chinese text. This version translates it on arrival, so you should be able to share a table with players on the original v2.0.0 (this still needs a real test). Player nicknames and room names chosen by players are left as they are. If you host, players on the original version see your card and rule text in English.
+- Card, drink and soul names follow English guides for the original game, so they should match what you see in single-player.
+- **There is no English download yet.** The release files of the original project are in Chinese. To play in English, build the package yourself with the [build guide](BUILDING.md).
+- "Check Updates" and `Check for Updates.exe` still look at the original project's releases. Installing an update from there gives you the Chinese version.
 
-**聊天和表情**　在 3D 酒馆自由探索或对局中按 T 或 Enter 打开聊天，Enter 发送，Esc 收起。输入时角色移动和视角会锁定。按 Win + 空格切换系统输入法，按 Ctrl + V 粘贴。点发送旁的笑脸可发送聊天表情。长按 E 打开轮盘，选择表情后松开 E，角色头顶就会显示表情。轮盘打开时可按 A / D 翻页。12 个表情已随包提供。
+## Installing
 
-**大厅状态**　绿色「加入」可以点击。金色「游戏中」表示已经开局，即使有空位也不会中途补人。私有房保持隐藏。
+Extract the whole package to a new folder and run `together.exe`. **This is protocol 20, so everyone at the table should use v2.0.0.** You need Steam installed and signed in. The original game's builds 27229662, 27263398 and 27430232 (original 1.0.3) are supported. Choose "Multiplayer" in the main menu.
 
-**快速匹配** 会优先加入当前分区的快速房间，没有可加入的房间时会自动建房。快速房间的玩家留在大厅等候，2～3 人全票同意或满 4 人时直接开局。
+**Chat and emotes:** Press T or Enter while exploring the 3D tavern or during a match to open chat. Enter sends and Esc closes. Movement and the camera are locked while you type. Press Win + Space to switch the system input method and Ctrl + V to paste. Click the smiley next to Send for chat emotes. Hold E to open the emote wheel, pick one and release E to show it over your character's head. Press A / D to turn the page while the wheel is open. The 12 emotes are included.
 
-从 v1.0.11 升级需手动下载。以后可以在主界面右上角点击「检查更新」。若升级原版 1.0.3 后旧启动器无法启动，请下载上方 ZIP 手动安装并保留旧目录。手动安装只需 ZIP。
+**Room status:** You can click a green "Join". A gold "In Game" means the match has started, and no one can join even if there is a free seat. Private rooms stay hidden.
 
-- [使用方法](native/使用方法.md)
-- [联机玩法规则](native/联机玩法规则.md)
-- [梵诡与酒诡效果对照](native/联机梵诡与酒诡效果对照.md)
-- [版本记录](CHANGELOG.md)
+**Quick Match** tries quick rooms in the current hall first, and creates one if there is nothing to join. Players in a quick room wait in the lobby. The match starts when all 2–3 players agree, or at 4 players.
 
-## 开发
+- [User guide](native/USER-GUIDE.md)
+- [Multiplayer rules](native/MULTIPLAYER-RULES.md)
+- [Comparison of Deceptions and cards](native/EFFECTS-COMPARISON.md)
+- [Changelog](CHANGELOG.md)
 
-`engine.mjs` 和 `rules.json` 定义对局。`native/launcher` 是 C# 启动器，`native/net` 是联机模块和回归测试，`native/Mods` 是运行在原版进程内的 Lua 界面和场景接入。构建工具、依赖和打包步骤见 [构建说明](BUILDING.md)。
+## Development
 
-角色开发请看 [动画接入说明](native/角色动画接入.md)。第三方组件许可见 [Licenses](Licenses)。
+`engine.mjs` and `rules.json` define the match. `native/launcher` is the C# launcher, `native/net` has the network module and regression tests, and `native/Mods` has the Lua interface and scene code that runs inside the original game. For tools, dependencies and packaging, see the [build guide](BUILDING.md).
+
+`english.lua` translates text from the server and Chinese hosts. When you change a line in `engine.mjs` or `rules.json`, update its English side there too. `text_fit.lua` shrinks or wraps labels that don't fit the original layout.
+
+For characters, see [character animations](native/CHARACTER-ANIMATIONS.md). Third-party licenses are in [Licenses](Licenses).

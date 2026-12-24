@@ -1,6 +1,7 @@
 local matchUI = {}
 local glassShuffle = require("glass_shuffle")
 local seatLayout = require("seat_layout")
+local fit = require("text_fit")
 local assetRoot = "/Game/Bacchus/Art/Character/Fam/"
 local glassPath = "/Game/Bacchus/Art/Prop/Glass/Texture/T_GLASS_A_TYPEA_LOOP/T_GLASS_A_TYPEA_LOOP_0001"
 local glassAnimation = "/Game/Bacchus/Art/Prop/Glass/Animation/PF_GLASS_A_TYPEA_"
@@ -104,7 +105,7 @@ local barPositions = {
     right = { x = 1530, y = 352, width = 302, height = 470, headY = 310 }
 }
 matchUI.barPositions = barPositions
-local seatNames = { near = "你", left = "左席", far = "对座", right = "右席" }
+local seatNames = { near = "You", left = "Left", far = "Across", right = "Right" }
 local playedCard = { width = 76 * 0.9, height = 112 * 0.9, spreadX = 118 * 0.9, spreadY = 54 * 0.9 }
 local seating = {
     [2] = { "near", "far" },
@@ -112,9 +113,7 @@ local seating = {
     [4] = { "near", "left", "far", "right" }
 }
 
-local function setText(label, text)
-    label:SetText(FText(text))
-end
+local setText = fit.set
 
 local function locateAsset(package, valid, objectName)
     local name = objectName or package:match("([^/]+)$")
@@ -179,11 +178,11 @@ local detailTitleInk = { ColorUseRule = 0, SpecifiedColor = { R = 0.02, G = 0.04
 local headingFont = "/Game/Bacchus/Gameplay/Font/Composite/Font_Heading"
 local boardArt = "/Game/Bacchus/Art/UI/Daialogue/Bacchus_GUI_09_BOARDlayout_02_psd/Bacchus_GUI_09_BOARDlayout_02_"
 local resultStats = {
-    { key = "drinks", title = "酒囊饭袋", unit = "杯", hint = "喝酒杯数最多的玩家，不计水。" },
-    { key = "tricks", title = "牌皇", unit = "张", hint = "成功使用酒诡张数最多的玩家。" },
-    { key = "degrees", title = "消毒湿巾", unit = "度", hint = "喝下的酒累计度数最高的玩家，不计水。" },
-    { key = "water", title = "坐小孩那桌", unit = "杯", hint = "喝水杯数最多的玩家。" },
-    { key = "ruleTarget", title = "梵选之子", unit = "次", hint = "被梵诡指定次数最多的玩家。同一轮每项生效的指定梵诡各计一次。" }
+    { key = "drinks", title = "Lush", unit = "", hint = "Drank the most glasses, not counting Water." },
+    { key = "tricks", title = "Card King", unit = "", hint = "Played the most cards." },
+    { key = "degrees", title = "Sanitizer", unit = "°", hint = "Drank the highest total ABV, not counting Water." },
+    { key = "water", title = "Kids' Table", unit = "", hint = "Drank the most glasses of Water." },
+    { key = "ruleTarget", title = "Femme's Pick", unit = "", hint = "Marked most often by Femme's Deceptions. Each active Deception that marks a player counts once per round." }
 }
 -- Fixed below Esc, aligned with the left frame in every camera mode.
 local ruleX, ruleY, ruleWidth, ruleStep = 50, 215, 520, 46
@@ -369,7 +368,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
     end
 
     local function label(x, y, width, height, fontSize, parent)
-        local text = makeLabel(fontSize)
+        local text = fit.track(makeLabel(fontSize), width, height)
         return text, put(parent or root, text, x, y, width, height)
     end
 
@@ -397,6 +396,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
             item.display = overlay
         end
         item.x, item.y, item.width, item.height = x, y, width, height
+        if not kind and width > 1 then fit.track(item.label, width - 28, 0) end
         item.placement = put(parent or root, item.display, x, y, width, height)
         return item
     end
@@ -478,7 +478,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
         fitLabel(players, resultPanel, 845, y, 405, 62)
         fitLabel(count, resultPanel, 1250, y, 115, 62)
         put(resultPanel, line, 555, y + 64, 810, 6)
-        setText(category, stat.title)
+        setText(fit.track(category, 239, 52), stat.title)
         result.rows[index] = { category = category, help = help, hint = hint, players = players, count = count, line = line }
     end
     result.ok = control(735, 818, 450, 76, nil, resultPanel)
@@ -506,7 +506,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
         title = makeLabel(23)
     end
     title:SetVisibility(3)
-    setText(title, "梵诡")
+    setText(title, "Femme's Deception")
     for index = 1, 2 do
         local rail = widget("/Script/UMG.CanvasPanel", owner)
         rail:SetVisibility(2)
@@ -553,7 +553,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
     limited.banMark:SetBrushColor({ R = 0.58, G = 0.01, B = 0.045, A = 0.97 })
     local banText = makeLabel(16)
     banText:SetColorAndOpacity({ ColorUseRule = 0, SpecifiedColor = { R = 1, G = 0.96, B = 0.87, A = 1 } })
-    setText(banText, "禁用")
+    setText(banText, "BAN")
     limited.banMark:SetContent(banText)
     put(limited.display, limited.banMark, limited.width - 12, 0, 60, 32, 2)
     limited.banMark:SetVisibility(2)
@@ -773,6 +773,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
         local font = action.label.Font
         font.Size = 22
         action.label:SetFont(font)
+        fit.track(action.label, action.width - 28, 0)
         action.placement:SetZOrder(9)
     end
     local soulLayer = widget("/Script/UMG.CanvasPanel", owner)
@@ -918,7 +919,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
         end
         -- Follow the ribbon's 4-degree slope, with separate bounds for text, coin and price.
         d.changeLabel=caption(34,92,826,140,54)
-        setText(d.changeLabel,"更改")
+        setText(d.changeLabel,"Change")
         d.price=caption(34,300,839,120,54)
         d.price:SetColorAndOpacity({ColorUseRule=0,SpecifiedColor={R=.018,G=.008,B=.016,A=1}})
         local coin=art(normal,"Hand_money_coin")
@@ -1120,7 +1121,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
     else
         if originalWidgets and originalWidgets.matchMenu then log("Original game menu unavailable: " .. tostring(native)) end
         local title = makeLabel(36)
-        setText(title, "对局菜单")
+        setText(title, "Match Menu")
         fitLabel(title, menu.layer, 300, 466, 580, 70, 2)
     end
     -- This input shield also catches clicks outside the two match actions.
@@ -1129,7 +1130,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
     shield:SetVisibility(0)
     put(menu.layer, shield, 0, 0, 1920, 1080, 0)
     local note = makeLabel(28)
-    setText(note, "对局仍在进行，倒计时不会暂停。")
+    setText(note, "The match is still running. The timer won't pause.")
     fitLabel(note, menu.layer, 480, 175, 960, 60, 3)
     menu.warning = makeLabel(23)
     menu.warning:SetColorAndOpacity({ ColorUseRule = 0, SpecifiedColor = { R = 1, G = 0.78, B = 0.57, A = 1 } })
@@ -1137,8 +1138,8 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
     menu.back = control(1040, 422, 480, 72, nil, menu.layer)
     menu.quit = control(1040, 540, 480, 72, nil, menu.layer)
     for _, item in ipairs({ menu.back, menu.quit }) do item.placement:SetZOrder(4) end
-    setText(menu.back.label, "继续对局")
-    setText(menu.quit.label, "离开对局")
+    setText(menu.back.label, "Resume Match")
+    setText(menu.quit.label, "Leave Match")
     -- Absolute hit testing is used in the original game window, so a full-screen
     -- UMG background alone would not prevent a card or a glass from being clicked.
     screen.clicked = function(item)
@@ -1180,6 +1181,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
     local statusFont = screen.status.label.Font
     statusFont.Size = 24
     screen.status.label:SetFont(statusFont)
+    fit.track(screen.status.label, screen.status.width - 28, 0)
     screen.choices = { screen.cancel, screen.useCard, screen.confirm, screen.status, discardPrev, discardNext }
 
     shell:SetVisibility(2)
@@ -1205,9 +1207,9 @@ local function show(item, text, run)
 end
 
 local function menuStats(native, view)
-    local speed = view.settings.speed == "fast" and "快速模式" or "常规模式"
-    local round = view.round and view.round > 0 and ("第 %d 轮"):format(view.round) or "开局准备"
-    setText(native.title, ("%s　·　%s　·　%s"):format(view.settings.mode == "duel" and "梵·醺儿模式" or view.settings.mode == "drunk" and "酒鬼模式" or "酒客模式", speed, round))
+    local speed = view.settings.speed == "fast" and "Fast Mode" or "Normal Mode"
+    local round = view.round and view.round > 0 and ("Round %d"):format(view.round) or "Getting ready"
+    setText(native.title, ("%s  ·  %s  ·  %s"):format(view.settings.mode == "duel" and "Femme Mode" or view.settings.mode == "drunk" and "Drunkard Mode" or "Guest Mode", speed, round))
     local own
     for _, player in ipairs(view.players) do
         if player.id == view.selfId then own = player; break end
@@ -1258,8 +1260,8 @@ function matchUI.updateMenu(screen, view, escape, serverAuthority)
     if m.blocked then screen.filteredClick, screen.pointer = nil, nil end
     if m.open ~= wasOpen then
         if m.open then
-            setText(m.warning, not serverAuthority and view.hostId == view.selfId and "房主离开后，房间将解散。" or
-                "主动离开后，无法重新加入本局。")
+            setText(m.warning, not serverAuthority and view.hostId == view.selfId and "The room closes if the host leaves." or
+                "If you leave, you can't rejoin this match.")
         end
         m.layer:SetVisibility(m.open and 4 or 2)
         m.back.held, m.back.fired, m.quit.held, m.quit.fired = false, false, false, false
@@ -1296,7 +1298,7 @@ function matchUI.reconnect(screen, notice, canCopy, copyCode)
         screen.reconnectText:SetVisibility(notice and 3 or 2)
         if notice then setText(screen.reconnectText, notice) end
         if notice and canCopy then
-            show(screen.reconnectCopy, "复制房间码", copyCode)
+            show(screen.reconnectCopy, "Copy Room Code", copyCode)
         else
             hide(screen.reconnectCopy)
             screen.copiedUntil = nil
@@ -1305,11 +1307,11 @@ function matchUI.reconnect(screen, notice, canCopy, copyCode)
     local copy = screen.reconnectCopy
     if copy.run and screen.clicked(copy) then
         screen.copiedUntil = os.time() + 2
-        screen.copyStatus = copy.run() and "已复制" or "复制失败"
+        screen.copyStatus = copy.run() and "Copied" or "Copy failed"
     end
     if screen.copiedUntil then
         if os.time() >= screen.copiedUntil then screen.copiedUntil = nil end
-        setText(copy.label, screen.copiedUntil and screen.copyStatus or "复制房间码")
+        setText(copy.label, screen.copiedUntil and screen.copyStatus or "Copy Room Code")
     end
 end
 
@@ -1370,9 +1372,9 @@ local function drawRuleDialog(screen, rules)
     local names, effects = {}, {}
     for index, rule in ipairs(rules) do
         names[index] = rule.name
-        effects[index] = #rules > 1 and (rule.name .. "　" .. rule.description) or rule.description
+        effects[index] = #rules > 1 and (rule.name .. ": " .. rule.description) or rule.description
     end
-    local title, description = table.concat(names, "　"), table.concat(effects, "\n")
+    local title, description = table.concat(names, "  "), table.concat(effects, "\n")
     if reveal.frames then clearRuleAnimation(reveal) end
     local pending
     local native = reveal.native
@@ -1403,7 +1405,7 @@ local function drawRuleDialog(screen, rules)
     reveal.shade:SetVisibility(native and 2 or 3)
     reveal.fallback:SetVisibility(native and 2 or 3)
     if not native then
-        setText(reveal.title, "梵诡　" .. title)
+        setText(reveal.title, "Femme's Deception:  " .. title)
         setText(reveal.effect, description)
     end
     return native
@@ -1510,7 +1512,7 @@ local function showRuleReveal(screen, view, now)
         drawRuleDialog(screen, rules)
         moveControl(reveal.accept, ruleAcceptBounds.x, ruleAcceptBounds.y, ruleAcceptBounds.width, ruleAcceptBounds.height)
     end
-    show(reveal.accept, "接受", function()
+    show(reveal.accept, "Accept", function()
         reveal.acceptedRound = view.round
         local motion = screen.originalWidgets and screen.originalWidgets.ruleMotion
         if motion then motion(view, "Suggest.Yes") end
@@ -1591,7 +1593,7 @@ end
 
 local function showDuel(screen, ready, run, label)
     local confirm = screen.confirm
-    show(confirm, label or "对决", ready and run or nil)
+    show(confirm, label or "SHOWDOWN", ready and run or nil)
     if screen.duelHand then screen.duelHand:SetVisibility(3) end
     if confirm.ribbon then
         local texture = ready and confirm.readyTexture or confirm.idleTexture
@@ -1633,7 +1635,7 @@ function matchUI.movieVote(screen, cue, view, vote)
         if eligible[seat] then count = count + 1 end
         if seat == view.selfId then voted = true end
     end
-    local label = ("%s  %d/%d"):format(voted and "已投跳过" or "跳过", count, math.max(1, total - 1))
+    local label = ("%s  %d/%d"):format(voted and "Voted" or "Skip", count, math.max(1, total - 1))
     if button.lastLabel ~= label then
         show(button, label, not voted and vote or nil)
         button.lastLabel = label
@@ -1649,7 +1651,7 @@ local function nameAt(view, id)
     for _, player in ipairs(view.players) do
         if player.id == id then return player.name end
     end
-    return "席位 " .. tostring(id)
+    return "Seat " .. tostring(id)
 end
 
 function matchUI.updateMatchResult(screen, view, showingRewards)
@@ -1673,7 +1675,7 @@ function matchUI.updateMatchResult(screen, view, showingRewards)
         end
         local summary = view.summary
         local winner = summary and summary.winner or { id = view.winner, name = nameAt(view, view.winner) }
-        setText(result.winner, "胜者：" .. playerID(winner))
+        setText(result.winner, "Winner: " .. playerID(winner))
         local row = 0
         for _, stat in ipairs(resultStats) do
             if (stat.key ~= "tricks" and stat.key ~= "ruleTarget") or view.settings.mode ~= "drunk" then
@@ -1686,8 +1688,8 @@ function matchUI.updateMatchResult(screen, view, showingRewards)
                 local leader = summary and summary.leaders[stat.key]
                 local names = {}
                 for _, player in ipairs(leader and leader.players or {}) do names[#names + 1] = playerID(player) end
-                setText(result.rows[row].players, #names > 0 and table.concat(names, "、") or "—")
-                setText(item.count, leader and (tostring(leader.count) .. " " .. stat.unit) or "—")
+                setText(result.rows[row].players, #names > 0 and table.concat(names, ", ") or "—")
+                setText(item.count, leader and (tostring(leader.count) .. stat.unit) or "—")
             end
         end
         for i = row + 1, #result.rows do
@@ -1779,15 +1781,15 @@ end
 
 local function showDrinkInfo(screen, drink, x, y)
     if drink then
-        showDetail(screen, "drink", x, y, drink.name, ("度数 %d°"):format(drink.abv),
-            drink.reward and ("酒诡　" .. drink.reward))
+        showDetail(screen, "drink", x, y, drink.name, ("ABV %d°"):format(drink.abv),
+            drink.reward and ("Card:  " .. drink.reward))
     else showDetail(screen, "drink") end
 end
 
 local function showSoulInfo(screen, kind, soul, x, y)
     if soul then
-        local effect = soul.effect or ("%s抽取权重 ×%d"):format(soul.drink, soul.multiplier)
-        showDetail(screen, kind, x, y, soul.name, effect, soul.detail or "整局全桌生效，同魂只计一次")
+        local effect = soul.effect or ("%s odds ×%d"):format(soul.drink, soul.multiplier)
+        showDetail(screen, kind, x, y, soul.name, effect, soul.detail or "All match, whole table, no stacking")
     else showDetail(screen, kind) end
 end
 
@@ -2189,7 +2191,7 @@ local function renderPlayers(screen, view, act, picking)
             column.art:SetVisibility(2)
             column.motion:SetVisibility(2)
         else
-            setText(column.name, own and "你" or player.name)
+            setText(column.name, own and "You" or player.name)
             local image = screen.faces[player.id]
             if image and image.animated and player.role == "guest" and view.settings.mode == "duel" then
                 local animated = soulTexture(screen, "asmoretto", os.clock())
@@ -2362,7 +2364,7 @@ function matchUI.syncTable(screen, view)
     if screen.turnPhase ~= view.phase then
         screen.turnPhase = view.phase
         if view.phase == "result" or view.phase == "ended" then
-            setText(screen.state, ("第 %d 轮　·　结算中"):format(view.round))
+            setText(screen.state, ("Round %d  ·  Settling"):format(view.round))
         end
     end
     if screen.originalScene and not screen.meterCloseup then
@@ -2670,19 +2672,19 @@ local function discardHand(screen, cards, need, act)
         end
     end
     discard.marked = marked
-    local page = pageCount > 1 and ("　　%d / %d 页"):format(discard.page, pageCount) or ""
-    if screen.discardReward then page=page.."　硬币 +"..(need*screen.discardReward) end
-    setText(discard.text, ("请选择要弃置的酒诡　%d / %d%s"):format(count, need, page))
+    local page = pageCount > 1 and ("    Page %d / %d"):format(discard.page, pageCount) or ""
+    if screen.discardReward then page=page.."  Coins +"..(need*screen.discardReward) end
+    setText(discard.text, ("Choose cards to discard  %d / %d%s"):format(count, need, page))
     local ready = not screen.waiting and count == need
-    showDuel(screen, ready, function() act("discard-cards", mask) end, "弃牌")
+    showDuel(screen, ready, function() act("discard-cards", mask) end, "DISCARD")
     if discard.page > 1 then
-        show(discard.prev, "上一页", function()
+        show(discard.prev, "Previous", function()
             discard.page = discard.page - 1
             screen.redraw = true
         end)
     end
     if discard.page < pageCount then
-        show(discard.next, "下一页", function()
+        show(discard.next, "Next", function()
             discard.page = discard.page + 1
             screen.redraw = true
         end)
@@ -2701,8 +2703,8 @@ local function showCardInfo(screen, item)
     setText(info.detail, detail)
     info.detail:SetVisibility(detail ~= "" and 3 or 1)
     local disabled = item.disabled or ""
-    setText(info.gate, item.target == "passive" and "被动牌　·　离开手牌后效果结束" or ("醉酒度要求 %d%s"):format(item.required or item.gate,
-        disabled ~= "" and ("　·　" .. disabled) or ""))
+    setText(info.gate, item.target == "passive" and "Passive  ·  The effect ends when it leaves your hand" or ("Required intoxication: %d%s"):format(item.required or item.gate,
+        disabled ~= "" and ("  ·  " .. disabled) or ""))
 end
 
 local function animateCard(screen, card, hover)
@@ -2818,7 +2820,7 @@ local function startRewards(screen, receipt, drinks, now)
                 local caption = screen.widget("/Script/UMG.TextBlock", screen.owner)
                 caption:SetFont(screen.state.Font)
                 caption:SetJustification(1)
-                setText(caption, drink.abv ~= nil and (drink.name .. "　" .. tostring(drink.abv) .. "°") or drink.name)
+                setText(caption, drink.abv ~= nil and (drink.name .. "  " .. tostring(drink.abv) .. "°") or drink.name)
                 local captionFit = screen.widget("/Script/UMG.ScaleBox", screen.owner)
                 captionFit:SetStretch(2)
                 captionFit:SetStretchDirection(1)
@@ -3005,7 +3007,7 @@ function matchUI.waitForSettlement(screen, message)
         if screen.duelHand then screen.duelHand:SetVisibility(2) end
         setText(screen.notice, "")
     end
-    message = message or "等待其他玩家完成演出"
+    message = message or "Waiting for the other players' animations"
     if screen.settlementMessage ~= message then
         screen.settlementMessage = message
         setText(screen.state, message)
@@ -3059,8 +3061,8 @@ local function animate(screen)
 end
 
 local phaseName = {
-    dice = "骰子决先手", direction = "选择行动方向",
-    act = "选杯与酒诡", result = "同时饮酒结算", ended = "对局结算"
+    dice = "Rolling for first turn", direction = "Choose the turn direction",
+    act = "Glasses and cards", result = "Everyone drinks", ended = "Match results"
 }
 
 local function diceFace(screen, point)
@@ -3099,7 +3101,7 @@ local function otherDice(screen, view, dice)
         row.number:SetVisibility(hasDigits and 3 or 2)
         if player then
             setText(row.name, player.name)
-            setText(row.score, player.point and tostring(player.point) or "待掷")
+            setText(row.score, player.point and tostring(player.point) or "To roll")
         end
     end
     return candidates
@@ -3116,7 +3118,7 @@ function matchUI.showGuestHand(screen,d,view,act,selecting)
     end
     d.handCountBg:SetVisibility(count and d.green and 3 or 2)
     d.handCount:SetVisibility(count and 3 or 2)
-    if count then setText(d.handCount,("酒客手牌　%d 张"):format(count)) end
+    if count then setText(d.handCount,("Guest's hand: %d"):format(count)) end
     local cards=count and view["local"].candidates or {}
     local rows=math.ceil(#cards/7)
     -- Match the waiting hand's 85px cards and 38px step. Keep the whole stack over its badge.
@@ -3145,7 +3147,7 @@ function matchUI.showGuestHand(screen,d,view,act,selecting)
         end
         local passive=item.target=="passive"
         local marked=selecting and selected and selected.id==item.id
-        local rank=passive and "被动" or item.level<0 and "未达门槛" or "Lv."..(item.level+1)
+        local rank=passive and "Passive" or item.level<0 and "Locked" or "Lv."..(item.level+1)
         setText(c.name,(marked and "✓ " or "")..item.name..(selecting and ("  "..rank) or ""))
         c.name:SetColorAndOpacity({ColorUseRule=0,SpecifiedColor=marked and {R=.05,G=1,B=.65,A=1} or {R=1,G=.94,B=.88,A=1}})
         if selecting then
@@ -3163,17 +3165,17 @@ function matchUI.showGuestHand(screen,d,view,act,selecting)
     end
     if not selecting then return end
     local limiting=view.rules[1].key=="limit"
-    local name=limiting and "限制" or "禁止"
+    local name=limiting and "Limit" or "Ban"
     move(d.titleSlot,310,85,1300,84)
-    setText(d.title,not count and ("等待梵·醺儿指定「"..name.."」牌种") or
-        (limiting and "限制　·　选择本轮唯一可用的酒诡" or "禁止　·　选择本轮禁用的酒诡"))
+    setText(d.title,not count and ("Waiting for Femme to pick a card for "..name) or
+        (limiting and "Limit  ·  Pick the only card allowed this round" or "Ban  ·  Pick the card to ban this round"))
     if count then
         d.handInfo:SetVisibility(3)
-        setText(d.handInfo,not hasActive and "酒客没有主动牌，本轮无需指定。" or
-            selected and (selected.name.."　"..selected.description.."　"..(selected.details or "")) or
-            "点击一张主动牌，所有同名牌本轮受影响。")
+        setText(d.handInfo,not hasActive and "The Guest has no active cards, so there is nothing to pick this round." or
+            selected and (selected.name..":  "..selected.description.."  "..(selected.details or "")) or
+            "Click an active card. Every copy of it is affected this round.")
         moveControl(d.accept,790,910,340,66)
-        show(d.accept,hasActive and ("确认"..name) or "继续",not screen.waiting and
+        show(d.accept,hasActive and ("Confirm "..name) or "Continue",not screen.waiting and
             (selected or not hasActive) and function() act("designate-card",d.selected or 0) end or nil)
         buttons[#buttons+1]=d.accept
     end
@@ -3244,9 +3246,9 @@ function matchUI.renderDuel(screen,view,act)
         (rule and view["local"].duelRules or view["local"].duelMenus)
     d.money:SetVisibility(d.moneyTexture and 3 or 2)
     setText(d.balance,tostring(view.coins or 0))
-    local title=rule and "梵诡" or "酒单"
+    local title=rule and "Deception" or "drink menu"
     setText(d.title,own and "" or
-        (review and "等待酒客确认"..title or "等待梵·醺儿选择"..title))
+        (review and "Waiting for the Guest to confirm the "..title or "Waiting for Femme to choose a "..title))
     for i,item in ipairs(d.items) do
         local value=own and options and options[i]
         local x=review and 475 or rule and 397 or 88+(i-1)*884
@@ -3259,18 +3261,19 @@ function matchUI.renderDuel(screen,view,act)
         item.rail:SetVisibility(value and rail and 3 or 2)
         if value and rail then item.rail:SetBrushFromTexture(rail,false) end
         item.name:SetColorAndOpacity({ColorUseRule=0,SpecifiedColor=rail and {R=.02,G=.006,B=.013,A=1} or {R=1,G=1,B=1,A=1}})
-        setText(item.kind,value and rule and "梵诡" or "")
-        setText(item.name,value and (rule and value.name or review and "双方各得" or "酒单 · 双方各得") or "")
+        setText(item.kind,value and rule and "Femme's Deception" or "")
+        setText(item.name,value and (rule and value.name or review and "Each player gets" or "Drink menu · Each player gets") or "")
         local reward=value and menu and (review and view.menuReward or view["local"].duelRewards and view["local"].duelRewards[i])
-        setText(item.reward,reward and ((rack and d.hasCoin and "+ " or "硬币  +")..reward) or "")
+        setText(item.reward,reward and ((rack and d.hasCoin and "+ " or "Coins  +")..reward) or "")
         item.detail:SetColorAndOpacity({ColorUseRule=0,SpecifiedColor=rack and
             {R=1,G=.97,B=.94,A=1} or {R=1,G=.13,B=.37,A=1}})
         local menuDetail=(value and menu and review and view.menuBreakdown) or nil
         local detailText=value and rule and value.description or ""
         if menuDetail then
-            detailText=("基础点数：%g    同类：×%g\n特殊酒：%g"):format(menuDetail.base,((menuDetail.sameCount or 1)+1)/2,menuDetail.special)
+            detailText=("Base points: %g    Matching: ×%g\nSpecial drinks: %g"):format(menuDetail.base,((menuDetail.sameCount or 1)+1)/2,menuDetail.special)
         end
-        setText(item.detail,detailText)
+        -- Two lines keep a long description larger than one line scaled to the box.
+        setText(item.detail,rule and table.concat(fit.wrap(detailText,46),"\n") or detailText)
         if value then
             move(item.bgSlot,x,y,w,h)
             move(item.markSlot,x+w-124,y+(rule and 101 or 40),76,68)
@@ -3323,7 +3326,7 @@ function matchUI.renderDuel(screen,view,act)
         d.reviewPage:SetVisibility(4)
         if screen.duelHand then screen.duelHand:SetVisibility(3) end
         local cost=view.rerollCost or 0
-        setText(d.changeLabel,"刷新")
+        setText(d.changeLabel,"Refresh")
         setText(d.price,cost<0 and "" or tostring(cost))
         d.changeLabel:SetVisibility(3)
         d.price:SetVisibility(3)
@@ -3333,16 +3336,16 @@ function matchUI.renderDuel(screen,view,act)
         end
         paint(d.menuChange,d.menuChange.focus or d.menuChange.normal)
         paint(d.menuAccept,d.menuAccept.normal or d.menuAccept.focus)
-        show(d.menuAccept,rule and "接受" or "就是它了",not screen.waiting and function() act("lock-in",0) end or nil)
+        show(d.menuAccept,rule and "Accept" or "This One",not screen.waiting and function() act("lock-in",0) end or nil)
         show(d.menuChange,"",not screen.waiting and cost>=0 and view.coins>=cost and function() act(rule and "change-rule" or "reroll") end or nil)
     elseif own then
         local price=view.rerollCost
         if price then
-            show(d.change,"刷新预选项  "..price.." 枚",not screen.waiting and view.coins>=price and function()
+            show(d.change,"Refresh options: "..price.." coins",not screen.waiting and view.coins>=price and function()
                 act("refresh-options")
             end or nil)
         end
-        show(d.accept,"接受",not screen.waiting and d.selected and function()
+        show(d.accept,"Accept",not screen.waiting and d.selected and function()
             act(phase,d.selected)
         end or nil)
     end
@@ -3395,8 +3398,8 @@ local function renderSoulChoices(screen, view, act)
     souls.mask,souls.count=souls.mask or 0,souls.count or 0
     hide(souls.skip)
     if active and duel then
-        show(souls.skip,"接受",not screen.waiting and souls.count==required and function() act("duel-souls",souls.mask) end or nil)
-    elseif active then show(souls.skip, "跳过", not screen.waiting and function() act("choose-soul", 0) end or nil) end
+        show(souls.skip,"Accept",not screen.waiting and souls.count==required and function() act("duel-souls",souls.mask) end or nil)
+    elseif active then show(souls.skip, "Skip", not screen.waiting and function() act("choose-soul", 0) end or nil) end
     for index, choice in ipairs(souls.choices) do
         hide(choice)
         local option = active and options[index]
@@ -3441,7 +3444,7 @@ local function renderDice(screen, view, act)
         panel.faceDigits:SetVisibility(2)
         panel.background:SetVisibility(2)
         panel.backdrop:SetVisibility(2)
-        setText(panel.title,view["local"].soulOptions and (panel.souls.wide and ("开局选魂　%d / 3"):format(panel.souls.count) or ("喝满三杯，选一个魂　%d / 1"):format(panel.souls.count)) or "等待酒客选魂")
+        setText(panel.title,view["local"].soulOptions and (panel.souls.wide and ("Choose starting souls  %d / 3"):format(panel.souls.count) or ("Three glasses down: choose a soul  %d / 1"):format(panel.souls.count)) or "Waiting for the Guest to choose souls")
         return
     end
     local dice = active and view.dice
@@ -3455,8 +3458,8 @@ local function renderDice(screen, view, act)
     if roll then
         local record = (view.lastRolls or {})[tostring(view.selfId)]
         if record and record.revision > roll.revision then roll.point = record.point end
-        setText(panel.title, "你的骰子")
-        setText(panel.status, roll.landed and "点数已定" or "掷骰中…")
+        setText(panel.title, "Your Roll")
+        setText(panel.status, roll.landed and "Result is in" or "Rolling…")
         return
     end
     local ownId = tostring(view.selfId)
@@ -3470,30 +3473,30 @@ local function renderDice(screen, view, act)
     diceFace(screen, ownPoint)
 
     if choosingSoul then
-        setText(panel.title, "掷骰结果")
-        if not view["local"].soulOptions then setText(panel.status, "等待其他玩家") end
+        setText(panel.title, "Roll Results")
+        if not view["local"].soulOptions then setText(panel.status, "Waiting for other players") end
     elseif direction then
-        setText(panel.title, view.active == view.selfId and "你获得先手" or screen.placeById[view.active] .. "获得先手")
+        setText(panel.title, view.active == view.selfId and "You go first" or "First to act: " .. screen.placeById[view.active])
         if view.active == view.selfId then
             moveControl(panel.primary, 676, 606, 264, 57)
-            show(panel.primary, "顺时针", function() act("direction", 1) end)
-            show(panel.secondary, "逆时针", function() act("direction", -1) end)
+            show(panel.primary, "Clockwise", function() act("direction", 1) end)
+            show(panel.secondary, "Counterclockwise", function() act("direction", -1) end)
         else
-            setText(panel.status, "等待先手选方向")
+            setText(panel.status, "Waiting for the first player to choose a direction")
         end
     else
-        local title = #dice.history > 0 and "最高点并列，重掷" or
-            ({ penalty = "掷骰决定自罚回合先手", win = "掷骰决胜" })[dice.kind] or "掷骰决定先手"
+        local title = #dice.history > 0 and "Tied for highest. Roll again" or
+            ({ penalty = "Roll for first turn of the penalty round", win = "Roll to decide the winner" })[dice.kind] or "Roll for first turn"
         setText(panel.title, title)
         moveControl(panel.primary, 828, 606, 264, 57)
         if not ownPoint and candidates[view.selfId] and not screen.waiting then
-            show(panel.primary, "掷骰", function()
+            show(panel.primary, "Roll", function()
                 if act("roll") then
                     panel.roll = { since = os.clock(), revision = view.version or 0, sides = view.diceSides or 6 }
                     screen.redraw = true
                 end
             end)
-        else setText(panel.status, "等待其他玩家掷骰") end
+        else setText(panel.status, "Waiting for other players to roll") end
     end
 end
 
@@ -3504,7 +3507,7 @@ local function animateDice(screen, now)
     local point
     if elapsed >= 0.7 and roll.point then
         point = roll.point
-        setText(panel.status, "点数已定")
+        setText(panel.status, "Result is in")
         roll.landed = roll.landed or now
     else
         local time = math.min(elapsed, 0.7)
@@ -3591,30 +3594,30 @@ function matchUI.refresh(screen, view, act, leave, message)
     renderRuleRail(screen, view, showRules and not picking)
     local state = phaseName[view.phase] or ""
     if view.phase == "act" then
-        state = canAct and ("轮到你　·　候选 %d / %d 杯"):format(count, need) or
-            ("轮到" .. (screen.placeById[view.active] or nameAt(view, view.active)))
-        state = ("第 %d 轮%s　·　%s"):format(view.round, view.kind == "penalty" and "自罚" or "", state)
+        state = canAct and ("Your turn  ·  Glasses chosen %d / %d"):format(count, need) or
+            ("Now acting: " .. (screen.placeById[view.active] or nameAt(view, view.active)))
+        state = ("Round %d%s  ·  %s"):format(view.round, view.kind == "penalty" and " penalty" or "", state)
     end
-    if swapping then state = "受诅咒之魂　·　选择要更换的手牌" end
-    if screen.shuffle then state = "正在洗杯" end
-    if picking then state = "点击对手立绘指定目标" end
+    if swapping then state = "Cursed Soul  ·  Choose a card to swap" end
+    if screen.shuffle then state = "Shuffling the glasses" end
+    if picking then state = "Click an opponent's portrait to target them" end
     setText(screen.state, (ruleRevealing or inspecting or discarding or view.phase == "dice" or view.phase == "souls" or
         view.phase == "direction" or screen.dice.roll)
         and "" or state)
     setText(screen.hand, view.phase == "act" and not spectating and not screen.cupConfirmation and #personal.cards > 0 and
-        (not screen.originalScene and not discarding and "你的酒诡" or "") or "")
-    local hint = picking and "" or card and ("指定目标　" .. card.name) or (not screen.originalScene and view.log[#view.log] or "")
+        (not screen.originalScene and not discarding and "Your cards" or "") or "")
+    local hint = picking and "" or card and ("Choose a target:  " .. card.name) or (not screen.originalScene and view.log[#view.log] or "")
     screen.noticeText = message or (screen.dice.roll and "" or hint)
     setText(screen.notice, screen.noticeText)
 
     if inspecting then
         screen.cardInfo.panel:SetVisibility(2)
-        show(screen.status, "返回", function()
+        show(screen.status, "Back", function()
             screen.statusView, screen.redraw = nil, true
         end)
     elseif view.phase == "act" and not screen.dice.roll and not ruleRevealing then
         if not helping and matchUI.canViewStatus(screen, view) then
-            show(screen.status, "查看状态", function()
+            show(screen.status, "View Status", function()
                 screen.statusView, screen.redraw = true, true
             end)
         end
@@ -3622,11 +3625,11 @@ function matchUI.refresh(screen, view, act, leave, message)
         if discarding then pageOffset, markedCount = discardHand(screen, personal.cards, personal.discardNeed, act)
         elseif not picking then renderCups(screen, view, canChoose and not swapping, card, act, count, need) end
         if swapping then
-            show(screen.cancel, "取消换牌", function()
+            show(screen.cancel, "Cancel Swap", function()
                 screen.swapping, screen.swapUid, screen.redraw = nil, nil, true
             end)
             if screen.swapUid then
-                show(screen.useCard, "确认更换", function()
+                show(screen.useCard, "Confirm Swap", function()
                     local uid = screen.swapUid
                     screen.swapping, screen.swapUid, screen.redraw = nil, nil, true
                     act("swap-card", uid)
@@ -3635,7 +3638,7 @@ function matchUI.refresh(screen, view, act, leave, message)
         elseif canAct and not screen.shuffle and not discarding and not card and not screen.cupConfirmation then
             if canChoose and personal.canSwap and not helping then
                 local price=personal.cost
-                show(screen.cancel, price and ("换牌 "..price.." 枚") or "免费换牌", (not price or view.coins>=price) and function()
+                show(screen.cancel, price and ("Swap: "..price.." coins") or "Free Swap", (not price or view.coins>=price) and function()
                     screen.swapping, screen.redraw = true, true
                 end or nil)
             end
@@ -3648,7 +3651,7 @@ function matchUI.refresh(screen, view, act, leave, message)
             local item = personal.cards[index + pageOffset]
             local control = screen.cards[index]
             local text = item.name .. "\n" .. (item.level >= 0 and ("Lv.%d"):format(item.level + 1) or
-                ("醉酒度 %d"):format(item.gate))
+                ("Needs %d"):format(item.gate))
             local run
             local marked = swapping and screen.swapUid == item.uid or discarding and screen.discard.marked[item.uid]
             if swapping then
@@ -3671,11 +3674,11 @@ function matchUI.refresh(screen, view, act, leave, message)
             if screen.originalScene then positionHandCard(control, index, visibleCards, discarding, compactHand, reserveSwap) end
         end
         if card and canChoose then
-            show(screen.cancel, "返回", function()
+            show(screen.cancel, "Back", function()
                 screen.targetCard = nil
                 screen.redraw = true
             end)
-            if card.target == "none" then show(screen.useCard, "使用", function() act("play", card.uid) end) end
+            if card.target == "none" then show(screen.useCard, "Use", function() act("play", card.uid) end) end
         end
     end
     screen.roundResult.onClose = leave

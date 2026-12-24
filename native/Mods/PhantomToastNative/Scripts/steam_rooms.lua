@@ -29,11 +29,11 @@ function steamRooms.create(api, clock)
     end
 
     local function start(self, mode, value)
-        if self.pending or #abandoned > 0 then return nil, "正在等待上一项 Steam 房间请求结束" end
+        if self.pending or #abandoned > 0 then return nil, "Waiting for the previous Steam room request to finish" end
         self:close()
         local create = mode == "host"
         local call = create and api.host(value) or (not create and api.join(value))
-        if not call then return nil, "Steam 无法发送房间请求。请检查 Steam 是否在线。" end
+        if not call then return nil, "Steam couldn't send the room request. Check that Steam is online." end
         local now = clock()
         self.mode = mode
         self.pending = { call = call, creating = create, deadline = now + requestTimeout }
@@ -68,11 +68,11 @@ function steamRooms.create(api, clock)
 
     function socket:send(slot, payload)
         local peer = self.peers[slot]
-        if not peer or not self.members[peer.id] then return nil, "Steam 玩家已断开" end
+        if not peer or not self.members[peer.id] then return nil, "The Steam player disconnected" end
         -- Flush sparse turn actions and their results. Keep batching movement and heartbeats.
         local flush = payload:sub(1, 4) == "ACT " or payload:sub(1, 6) == "MATCH " or
             payload:sub(1, 11) == "RULE_ERROR "
-        if not api.send(peer.id, self.prefix .. payload, flush) then return nil, "Steam 点对点发送失败" end
+        if not api.send(peer.id, self.prefix .. payload, flush) then return nil, "Steam peer-to-peer send failed" end
         return true
     end
 
@@ -121,12 +121,12 @@ function steamRooms.create(api, clock)
             local pending = self.pending
             local lobby, status = api.pollLobby(pending.call, pending.creating)
             if lobby == nil and now < pending.deadline then return end
-            if lobby == nil then self:close(); return "error", 0, "Steam 房间请求超时" end
+            if lobby == nil then self:close(); return "error", 0, "The Steam room request timed out" end
             self.pending = nil
             if not lobby then
                 self:close()
-                return "error", 0, (pending.creating and "Steam 创建房间失败（%d）" or
-                    "Steam 无法加入房间，房间可能已关闭或已开局（%d）"):format(status or 0)
+                return "error", 0, (pending.creating and "Steam couldn't create the room (%d)" or
+                    "Steam couldn't join. The room may be closed or already started (%d)"):format(status or 0)
             end
             self.lobby, self.prefix, self.waitForHost = lobby, tostring(lobby) .. ":", now + requestTimeout
             if pending.creating then return "hosted", 0, lobby end

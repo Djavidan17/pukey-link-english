@@ -24,7 +24,7 @@ function meter.seats(view)
         local player = byRole[role]
         if player then
             ordered[#ordered + 1] = { player = player, own = player.id == view.selfId,
-                heading = player.id == view.selfId and "YOU" or (player.name or ("酒客 " .. player.id)) }
+                heading = player.id == view.selfId and "YOU" or (player.name or ("Guest " .. player.id)) }
         end
     end
     return ordered

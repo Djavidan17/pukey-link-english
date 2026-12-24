@@ -93,7 +93,7 @@ namespace PhantomToast.Native
                 var game = Value(args, "--game") ?? DiscoverGame(profile);
                 if (game == null) return 2;
                 game = Path.GetFullPath(game);
-                if (Inside(game, profile)) throw new InvalidOperationException("Mod运行目录必须在原版游戏目录之外。");
+                if (Inside(game, profile)) throw new InvalidOperationException("The mod's folder must be outside the original game folder.");
                 var build = VerifyGame(game);
                 var cache = Prepare(game, profile, build);
                 File.WriteAllText(Path.Combine(profile, "GameRoot.txt"), game, new UTF8Encoding(false));
@@ -106,7 +106,7 @@ namespace PhantomToast.Native
                 if (error is ProfileVersionException) Console.Error.WriteLine(error.Message);
                 else if (Directory.Exists(profile))
                     File.WriteAllText(Path.Combine(profile, "LauncherError.txt"), error.ToString());
-                if (!prepareOnly) MessageBox.Show(error.Message, "原版联机 Mod", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (!prepareOnly) MessageBox.Show(error.Message, "Multiplayer Mod", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
         }
@@ -131,11 +131,11 @@ namespace PhantomToast.Native
             {
                 var installed = File.ReadAllText(marker).Trim();
                 if (installed == Release) return;
-                throw new ProfileVersionException("此运行目录属于 " + installed + "，请为 " + Release + " 选择独立目录。");
+                throw new ProfileVersionException("This folder belongs to " + installed + ". Choose a separate folder for " + Release + ".");
             }
             if (Directory.EnumerateDirectories(profile, "Game-*").Any() ||
                 File.Exists(Path.Combine(profile, "ModSavePath.txt")))
-                throw new ProfileVersionException("此目录已有旧版运行数据。请为 " + Release + " 选择独立目录。");
+                throw new ProfileVersionException("This folder holds data from an older version. Choose a separate folder for " + Release + ".");
             File.WriteAllText(marker, Release + Environment.NewLine, Encoding.ASCII);
         }
 
@@ -169,7 +169,7 @@ namespace PhantomToast.Native
             using (var select = new FolderBrowserDialog())
             {
                 select.ShowNewFolderButton = false;
-                select.Description = "请选择 Steam 中《酒鬼女神的酒诡》的安装目录";
+                select.Description = "Choose the Steam install folder of PUKEY GODDESS SHOT TRICK (Drunken Goddess Reflux)";
                 return select.ShowDialog() == DialogResult.OK ? select.SelectedPath : null;
             }
         }
@@ -192,21 +192,21 @@ namespace PhantomToast.Native
 
         private static GameBuild VerifyGame(string root)
         {
-            if (!IsGame(root)) throw new InvalidOperationException("没有找到游戏本体。请选择 Steam 的游戏安装目录。");
+            if (!IsGame(root)) throw new InvalidOperationException("The game was not found. Choose its Steam install folder.");
             var executableHash = Hash(Path.Combine(root, Binary, ExecutableName));
             var contentHash = Hash(Path.Combine(root, Toc));
             foreach (var build in SupportedBuilds)
                 if (build.ExecutableHash == executableHash && build.ContentHash == contentHash) return build;
-            throw new InvalidOperationException("所选安装的程序或资源版本不一致。当前支持 Steam Build " +
-                string.Join("、", SupportedBuilds.Select(build => build.Id)) + "。\r\n\r\n" +
-                "如果 Steam 刚更新了原版，请双击模组文件夹中的「检查更新.exe」，查看是否已有兼容新版。");
+            throw new InvalidOperationException("The selected install has an unsupported or mixed version. Supported Steam builds: " +
+                string.Join(", ", SupportedBuilds.Select(build => build.Id)) + ".\r\n\r\n" +
+                "If Steam just updated the game, run \"Check for Updates.exe\" in the mod folder to see whether a compatible version is out.");
         }
 
         private static string Prepare(string source, string profile, GameBuild build)
         {
             var payload = Path.Combine(Package, "UE4SS_v4.0.0.zip");
             if (!File.Exists(payload) || Hash(payload) != ExpectedLoader)
-                throw new InvalidOperationException("加载器文件缺失或校验失败。请完整解压发布包。");
+                throw new InvalidOperationException("The loader file is missing or failed verification. Extract the whole release package.");
             var marker = Path.Combine(profile, "Game-" + build.Id + ".ready");
             var runtime = Path.Combine(profile, "Game-" + build.Id);
             var exe = Path.Combine(runtime, Binary, ExecutableName);
@@ -219,7 +219,7 @@ namespace PhantomToast.Native
                     CopyTree(Path.Combine(source, "Engine"), Path.Combine(runtime, "Engine"), true);
                     CopyTree(Path.Combine(source, Project), Path.Combine(runtime, Project), true);
                 }
-                if (VerifyGame(runtime) != build) throw new InvalidOperationException("联机副本与所选游戏版本不一致。");
+                if (VerifyGame(runtime) != build) throw new InvalidOperationException("The multiplayer copy does not match the selected game version.");
                 File.WriteAllText(marker, build.ExecutableHash);
                 var bin = Path.Combine(runtime, Binary);
                 using (var archive = ZipFile.OpenRead(payload))
@@ -274,13 +274,13 @@ namespace PhantomToast.Native
         {
             var localTest = args.Contains("--local-test");
             if (localTest && Value(args, "--profile") == null)
-                throw new InvalidOperationException("本机双窗口测试需要为每个窗口指定独立目录。");
+                throw new InvalidOperationException("Local two-window testing needs a separate folder for each window.");
             foreach (var running in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(ExecutableName)))
             {
                 using (running)
                 {
                     if (!localTest || string.Equals(ProcessImagePath(running.Id), exe, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidOperationException("这个联机运行目录已有游戏窗口。");
+                        throw new InvalidOperationException("A game window is already running from this multiplayer folder.");
                 }
             }
             // Server sessions do not need the Steam transport. The original game retains

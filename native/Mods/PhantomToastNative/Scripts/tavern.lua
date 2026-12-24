@@ -12,7 +12,7 @@ function bar.reset(r)
     r.fam,r.lastFam,r.sentLimit=nil,nil,nil
     r.walkers, r.walkRate, r.lastPositions, r.lastRoster = {}, {}, nil, nil
     r.sentWalk, r.nextWalk, r.nextBroadcast = nil, 0, 0
-    r.public, r.publicPass, r.share, r.roomName = false, nil, nil, "酒客的酒馆"
+    r.public, r.publicPass, r.share, r.roomName = false, nil, nil, "Guest's Tavern"
     r.wantPublic,r.roomType=nil,nil
 end
 local function encodeFam(f)
@@ -129,7 +129,7 @@ function bar.receive(r,data,decode,valid)
         names[seat], faces[seat] = decode(nick),face
     end
     if not faces[1] or not faces[r.seat] then return end
-    r.portraits,r.names,r.public,r.roomName = faces,names,public=="1",decode(name) or "酒馆"
+    r.portraits,r.names,r.public,r.roomName = faces,names,public=="1",decode(name) or "Tavern"
     for i=1,4 do
         if not faces[i] then r.walkers[i]=nil end
     end

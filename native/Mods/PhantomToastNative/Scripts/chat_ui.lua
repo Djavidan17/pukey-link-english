@@ -3,6 +3,7 @@ local chat=require("chat")
 local original=require("original_scene")
 local match=require("match_ui")
 local meter=require("world_meter")
+local fit=require("text_fit")
 local frames
 local M={}
 local white={R=1,G=.95,B=.92,A=1}
@@ -14,7 +15,7 @@ local function hit(p,x,y,w,h)
 end
 local function move(w,x,y) w.Slot:SetPosition({X=x,Y=y}) end
 local function show(w,on) w:SetVisibility(on and 3 or 1) end
-local function text(w,t) w:SetText(FText(t)) end
+local text=fit.set
 local function widget(u,parent,kind,x,y,w,h,z)
     local item=u.ctx.construct("/Script/UMG."..kind,u.p.owner)
     local slot=parent:AddChildToCanvas(item)
@@ -35,6 +36,7 @@ local function label(u,parent,t,x,y,w,h,size,tint,center)
     v:SetColorAndOpacity({ColorUseRule=0,SpecifiedColor=tint or white})
     v:SetJustification(center and 1 or 0)
     v:SetClipping(1)
+    if center then fit.track(v,w,0) end
     text(v,t)
     return v
 end
@@ -238,7 +240,7 @@ local function build(u)
     local button=widget(u,box,"Image",505,363,116,64,3)
     local loaded,base=pcall(original.walkerAsset,"/Game/Bacchus/Art/UI/Common/Texture/Base_Button_Normal_",u.ctx.valid)
     if loaded and u.ctx.valid(base) then button:SetBrushFromTexture(base,false) else show(button,false) end
-    label(u,box,"发送",505,377,116,50,21,white,true)
+    label(u,box,"Send",505,377,116,50,21,white,true)
     local pick=widget(u,box,"CanvasPanel",652,88,370,366,8)
     u.pick=pick
     frame(pick,370,366)
@@ -262,7 +264,7 @@ local function build(u)
     u.hint=label(u,wheel,"",243,345,186,39,16,white,true)
     u.number=label(u,wheel,"",276,389,120,42,16,white,true)
     u.alert=label(u,root,"",368,457,1184,60,22,peach,true)
-    u.editor:SetText(FText("说点什么…"))
+    u.editor:SetText(FText("Say something…"))
     show(box,false);show(pick,false);show(wheel,false)
 end
 local function split(s,width)
@@ -350,7 +352,7 @@ local function history(u,s,now,scroll)
         local start=math.max(1,#u.rows-u.offset-4)
         for i,v in ipairs(u.lines) do drawRow(u,v,u.rows[start+i-1],now) end
         if u.shownOffset~=u.offset then
-            text(u.scrollLabel,u.offset>0 and ("↑  "..u.offset.." 行  ·  向下滚动回到最新") or "")
+            text(u.scrollLabel,u.offset>0 and ("↑  "..u.offset.." lines  ·  Scroll down for the latest") or "")
             u.shownOffset=u.offset
         end
     end
@@ -401,7 +403,7 @@ local function typeText(u,chars,now)
         u.tail=(start>1 and "…" or "")..u.draft:sub(start)
         u.previousDraft=u.draft
     end
-    local display=(u.tail=="" and "说点什么…" or u.tail)..(now%1<.6 and "│" or "")
+    local display=(u.tail=="" and "Say something…" or u.tail)..(now%1<.6 and "│" or "")
     if u.lastText~=display then text(u.editor,display);u.lastText=display end
 end
 
@@ -462,8 +464,8 @@ local function radial(u,point,click,release,now,page)
         animate(u,v,u.page*6+i,now*1000)
     end
     if u.highlight~=j or u.prevPage~=u.page then
-        text(u.title,j and chat.names[u.page*6+j] or "表情")
-        text(u.hint,j and "松开 E 发送" or "A / D 翻页  ·  Esc 取消")
+        text(u.title,j and chat.names[u.page*6+j] or "Emotes")
+        text(u.hint,j and "Release E to send" or "A / D: page  ·  Esc: cancel")
         text(u.number,(u.page+1).." / 2")
         u.highlight,u.prevPage=j,u.page
     end

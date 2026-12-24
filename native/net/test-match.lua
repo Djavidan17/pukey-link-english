@@ -31,7 +31,7 @@ local function playThrough(mode, size,hostGuest)
         config.transport,config.directory=route or "steam","127.0.0.1"
         relayClient(host)
     end
-    assert(rooms.start(host, "host", config, mode, "b01",nil,hostGuest and {roomType="private",hostGuest=true,name="双人测试"} or nil))
+    assert(rooms.start(host, "host", config, mode, "b01",nil,hostGuest and {roomType="private",hostGuest=true,name="Duel test"} or nil))
     if relayPort then
         local deadline=os.clock()+5
         repeat rooms.step(host); assert(host.mode~="idle" and os.clock()<deadline,host.status) until host.seat
@@ -346,7 +346,7 @@ local function verifyPartyTax()
     end
     local initial = view(1)
     local hand = initial["local"].cards
-    assert(hand[1].level == 1 and hand[1].details:find("醉酒值 +3", 1, true))
+    assert(hand[1].level == 1 and hand[1].details:find("intoxication +3", 1, true))
     assert(session:call("act", 1, initial.version, "play", hand[1].uid, 1))
     assert(view(2).players[1].intox == 16 and view(2).cups[1].visible == nil)
     local inspected = assert(view(1).cups[1].visible)
@@ -375,16 +375,16 @@ local function verifyHangover()
     local first, second = view(1), view(2)
     local cards = first["local"].cards
     local bad = cards[1].id == "badDrunk" and cards[1] or cards[2]
-    assert(#cards == 2 and bad.name == "烂醉" and bad.turns == 2 and bad.level == 0 and bad.disabled ~= "")
+    assert(#cards == 2 and bad.name == "Bad Buzz" and bad.turns == 2 and bad.level == 0 and bad.disabled ~= "")
     assert(#second["local"].cards == 0 and not second.players[2].meterStatuses)
     local badge = second.players[1].meterStatuses[1]
-    assert(badge.key == "hangover" and badge.short == "烂醉" and badge.detail:find("+1", 1, true))
+    assert(badge.key == "hangover" and badge.short == "Bad Buzz" and badge.detail:find("+1", 1, true))
     assert(not session:call("act", 1, first.version, "play", bad.uid, 0))
     assert(session:call("act", 1, first.version, "confirm-cups", 1, 0))
     assert(session:call("act", 2, view(2).version, "confirm-cups", 2, 0))
     local result = view(1)
     assert(result.last.entries[1].delta == 3 and result.last.entries[2].delta == 2)
-    assert(result.players[1].meterStatuses[1].detail:find("1 次饮酒结算", 1, true))
+    assert(result.players[1].meterStatuses[1].detail:find("expires: 1", 1, true))
     print("Hangover: hand replacement, passive badge, empty hand, blocked play and settlement verified.")
 end
 
@@ -417,7 +417,7 @@ local function verifyMeterStatuses()
         return list
     end
     local first, second = table.unpack(view().players)
-    assert(effects(first).liver:find("每杯最多减免 2 点醉意，最低减到 0", 1, true) and effects(first).overkill)
+    assert(effects(first).liver:find("up to 2 intoxication per glass, down to 0", 1, true) and effects(first).overkill)
     assert(effects(second).protect and effects(second).blocked and effects(second).cups)
     assert(not effects(first).protect and not effects(second).liver)
     assert(session:call("act", 1, view().version, "confirm-cups", 1, 0))
@@ -455,7 +455,7 @@ local function verifyBlackoutBeforePenalty()
     local result = view(1)
     for seat = 1, 4 do
         local client = view(seat)
-        assert(client.last.entries[1].status == "醉倒" and client.last.entries[2].status == "")
+        assert(client.last.entries[1].status == "Knocked Out" and client.last.entries[2].status == "")
         assert(client.performanceVersion == result.performanceVersion and not client.resultRevealed)
     end
     for seat = 1, 3 do action(seat, "performance-ready", result.performanceVersion) end
@@ -538,7 +538,7 @@ local function verifyPlayedCards()
     assert(#observer.trickQueue == 12 and not observer.players[4].played)
     for seat = 1, 3 do
         local cards = observer.players[seat].played
-        assert(#cards == 5 and cards[1].name == "查验" and cards[2].name == "冷静" and cards[3].name == "查验")
+        assert(#cards == 5 and cards[1].name == "Check" and cards[2].name == "Cool Off" and cards[3].name == "Check")
     end
     assert(session:call("act", 4, observer.version, "confirm-cups", 8, 0))
     assert(session:call("act", 1, view(1).version, "continue", 0, 0))
@@ -641,7 +641,7 @@ local function verifyDepartures()
     rooms.leave(host)
     local guest = clients[guests[1]]
     pump(function() return guest.mode == "idle" end)
-    assert(not guest.view and guest.status:find("房间已解散", 1, true))
+    assert(not guest.view and guest.status:find("the room was closed", 1, true))
     print("Four-seat room: active guest skip, automatic result, 4 → 3 → 2 tables, host disband.")
 end
 
@@ -685,8 +685,8 @@ local function verifyTurnClock()
     local key = assert(guest.view.shuffleId)
     assert(guest.view["local"].bannedCard.id == "cool" and host.view["local"].bannedCard.id == "cool")
     assert(guest.view["local"].bannedCard.level == 3 and host.view["local"].bannedCard.level == -1)
-    assert(guest.view.rules[1].description:find("冷静", 1, true))
-    assert(guest.view["local"].cards[3].disabled:find("全桌禁用", 1, true))
+    assert(guest.view.rules[1].description:find("Cool Off", 1, true))
+    assert(guest.view["local"].cards[3].disabled:find("banned for everyone", 1, true))
     assert(not rooms.cupsReady(host, key))
     assert(not rooms.cupsReady(guest, "2:normal:2"))
     now = now + 80
@@ -706,11 +706,11 @@ local function verifyTurnClock()
     assert(rooms.play(guest, "swap-card", removed))
     pump(function() return not guest.view["local"].canSwap end)
     local replacement = guest.view["local"].cards[7]
-    assert(replacement.uid ~= removed and replacement.id == "cool" and replacement.disabled:find("全桌禁用", 1, true))
+    assert(replacement.uid ~= removed and replacement.id == "cool" and replacement.disabled:find("banned for everyone", 1, true))
     assert(guest.view.shuffleId == key and rooms.turnRemaining(host) == 67 and rooms.turnRemaining(guest) == 67)
     assert(rooms.play(guest, "swap-card", replacement.uid))
     pump(function() return guest.matchError end)
-    assert(guest.matchError:find("不能免费换牌", 1, true))
+    assert(guest.matchError:find("can't use a free swap", 1, true))
     assert(rooms.play(guest, "play", guest.view["local"].cards[1].uid, 1))
     pump(function() return guest.view.cups[1].visible end)
     assert(rooms.turnRemaining(host) == 67 and rooms.turnRemaining(guest) == 67)
@@ -719,7 +719,7 @@ local function verifyTurnClock()
     pump(function() return guest.view["local"].overflow end)
     local cards = guest.view["local"].cards
     assert(#cards == 9 and guest.view["local"].discardNeed == 2 and cards[2].uid == uid)
-    assert(cards[1].id == "cool" and cards[1].disabled:find("全桌禁用", 1, true))
+    assert(cards[1].id == "cool" and cards[1].disabled:find("banned for everyone", 1, true))
     assert(cards[7].id == "check" and cards[9].id == "check")
     assert(rooms.turnRemaining(host) == 67 and rooms.turnRemaining(guest) == 67)
     now = 240

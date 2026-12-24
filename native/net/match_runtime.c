@@ -20,7 +20,7 @@ static int failure(lua_State *L, const char *reason) {
 static int js_failure(lua_State *L, JSContext *ctx) {
     JSValue error = JS_GetException(ctx);
     const char *message = JS_ToCString(ctx, error);
-    int result = failure(L, message ? message : "规则处理失败");
+    int result = failure(L, message ? message : "Rule processing failed");
     JS_FreeCString(ctx, message);
     JS_FreeValue(ctx, error);
     return result;
@@ -42,11 +42,11 @@ static int create_match(lua_State *L) {
     match->runtime = JS_NewRuntime();
     match->context = NULL;
     luaL_setmetatable(L, MATCH_MT);
-    if (!match->runtime) return failure(L, "无法创建对局规则运行时");
+    if (!match->runtime) return failure(L, "Could not create the match rules runtime");
     JS_SetMemoryLimit(match->runtime, 16 * 1024 * 1024);
     JS_SetMaxStackSize(match->runtime, 256 * 1024);
     match->context = JS_NewContext(match->runtime);
-    if (!match->context) return failure(L, "无法创建对局规则上下文");
+    if (!match->context) return failure(L, "Could not create the match rules context");
     if (source) {
         JSValue result = JS_Eval(match->context, source, length, "match-rules.js", JS_EVAL_TYPE_GLOBAL);
         if (JS_IsException(result)) return js_failure(L, match->context);
@@ -61,10 +61,10 @@ static int call_match(lua_State *L) {
     const char *operation = luaL_checkstring(L, 2);
     int count = lua_gettop(L) - 2;
     JSContext *ctx = match->context;
-    if (!ctx || count > 8) return failure(L, "无效的规则调用");
+    if (!ctx || count > 8) return failure(L, "Invalid rule call");
     for (int index = 3; index <= lua_gettop(L); index++) {
         if (!lua_isnil(L, index) && !lua_isinteger(L, index) && lua_type(L, index) != LUA_TSTRING)
-            return failure(L, "无效的规则参数");
+            return failure(L, "Invalid rule argument");
     }
     JSValue arguments[8];
     for (int index = 0; index < count; index++) {
@@ -137,16 +137,16 @@ static int decode_json(lua_State *L) {
     MatchRuntime *match = luaL_checkudata(L, 1, MATCH_MT);
     size_t length;
     const char *json = luaL_checklstring(L, 2, &length);
-    if (length > JSON_LIMIT || !match->context) return failure(L, "对局状态无效");
+    if (length > JSON_LIMIT || !match->context) return failure(L, "Invalid match state");
     char checked[JSON_LIMIT+1];
     size_t size=jg_wire(2,"",0,json,length,checked);
-    if (!size) return failure(L, "对局消息格式无效");
+    if (!size) return failure(L, "Invalid match message format");
     checked[size]=0;
     JSValue value = JS_ParseJSON(match->context, checked, size, "match-view.json");
     if (JS_IsException(value)) return js_failure(L, match->context);
     int ok = push_json(L, match->context, value, 0);
     JS_FreeValue(match->context, value);
-    return ok ? 1 : failure(L, "无法读取对局状态");
+    return ok ? 1 : failure(L, "Could not read the match state");
 }
 
 int register_match_runtime(lua_State *L) {

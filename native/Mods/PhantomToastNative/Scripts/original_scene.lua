@@ -283,15 +283,15 @@ function original.ruleVisual(controller, valid)
         closeBounds = ok and closeBounds or nil,
         reveal = function(rules)
             local first, second = rules[1], rules[2]
-            local title = second and first.name .. "　" .. second.name or first.name
+            local title = second and first.name .. "  " .. second.name or first.name
             -- The help dialog renders only its main body in manual mode.
-            local description = second and (first.name .. "　" .. first.description .. "\n" ..
-                second.name .. "　" .. second.description) or first.description
+            local description = second and (first.name .. ": " .. first.description .. "\n" ..
+                second.name .. ": " .. second.description) or first.description
             widget:SetVisibility(4)
             accept:SetVisibility(2)
             suggest:SetVisibility(3)
             dialogue:SetVisibility(3)
-            dialogue["Change Manual"](dialogue, true, false, FText("梵诡"), FText(title),
+            dialogue["Change Manual"](dialogue, true, false, FText("Femme's Deception"), FText(title),
                 FText(description), FText(""))
             for _, field in ipairs({ "Text_Type", "Text_Heading", "00_Text_Main", "00_Text_NeedValue_00", "00_Text_NeedValue_01" }) do
                 local text = dialogue[field]
@@ -363,8 +363,8 @@ function original.matchMenu(controller, valid)
     band:SetSize({ X = 600, Y = 49 })
     named.RoundBox:SetVisibility(3)
     local fields = {
-        { "Alcohol", "AlcoholMax", "醉酒值", "intox" }, { "LP", "LP", "剩余生命", "lives" },
-        { "InitialHand", "InitialHand", "当前手牌", "cards" }, { "HandLimit", "HandLimit", "醉酒值上限", "cap" }
+        { "Alcohol", "AlcoholMax", "Intoxication", "intox" }, { "LP", "LP", "Lives", "lives" },
+        { "InitialHand", "InitialHand", "Cards in Hand", "cards" }, { "HandLimit", "HandLimit", "Max Intoxication", "cap" }
     }
     local values = {}
     for _, spec in ipairs(fields) do
@@ -551,11 +551,11 @@ function original.startDrunkPlayback(scene, view, now)
     end
     if not drunk then return end
     scene.drunkPlayback = { since = now, stage = "lead-in", swayAt = selfDrunk and now or nil }
-    if not selfDrunk then return "有玩家醉倒了" end
+    if not selfDrunk then return "Someone got knocked out" end
     pcall(playSound, scene.controller, "PlayerVomit", scene.valid)
 
     drunkLevel(scene, 4)
-    return selfDrunk.overkill and "你超醉了" or "你醉倒了"
+    return selfDrunk.overkill and "Overkill!" or "You got knocked out"
 end
 
 local function cameraFade(scene, from, to, duration, hold)

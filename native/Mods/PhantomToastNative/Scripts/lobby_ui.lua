@@ -2,12 +2,14 @@ local scene = require("original_scene")
 local match = require("match_ui")
 local rooms = require("rooms")
 local portraits = require("portraits")
+local fit = require("text_fit")
+local english = require("english")
 local ui={}
 local black={R=0.011,G=0.004,B=0.009,A=0.90}
 local ivory={R=1,G=0.945,B=0.87,A=1}
 local gold={R=1,G=0.715,B=0.39,A=1}
 
-local modeLabels={duel="梵·醺儿模式",party="常规模式",fast="快速模式",drunk="酒鬼·常规",drunkfast="酒鬼·快速"}
+local modeLabels={duel="Femme Mode",party="Normal Mode",fast="Fast Mode",drunk="Drunkard · Normal",drunkfast="Drunkard · Fast"}
 local function kit(ctx,p,template,style)
     local k={p=p,ctx=ctx}
     function k:place(w,x,y,width,height,z)
@@ -47,7 +49,7 @@ local function kit(ctx,p,template,style)
     function k:label(text,x,y,w,h,size,color,z,align)
         local label=self:widget("TextBlock",x,y,w,h,z or 4)
         self:font(label,size)
-        label:SetText(FText(text))
+        fit.set(fit.track(label,w,h,size),text)
         label:SetJustification(align or 1)
         label:SetColorAndOpacity({ColorUseRule=0,SpecifiedColor=color or ivory})
         label:SetVisibility(3)
@@ -56,6 +58,8 @@ local function kit(ctx,p,template,style)
     function k:button(text,x,y,w,h,z,size)
         local btn=ctx.makeButton(p.owner,template,text,style,true)
         self:font(btn.label,size or 23)
+        -- The paper edges take some of the width, and a button only has one line.
+        fit.set(fit.track(btn.label,w-28,0),text or "")
         self:place(btn.widget,x,y,w,h,z or 5)
         return btn
     end
@@ -66,6 +70,7 @@ local function show(b,on)
     if not on then b.fired,b.held=false,false end
 end
 local function setText(w,s)
+    if fit.tracked(w) then fit.set(w,s); return end
     if w:GetText():ToString()~=s then w:SetText(FText(s)) end
 end
 function ui.close(ctx,p)
@@ -130,8 +135,8 @@ function ui.importer(ctx,menu)
     local p=scene.mount(menu.controller,ctx.construct,ctx.valid,145,true)
     local choice=scene.choiceTemplate(p.controller,ctx.valid)
     local k=kit(ctx,p,choice,choice["Button Style"])
-    frame(ctx,k,"导入角色")
-    k:label("支持 PNG、JPG、BMP 图片和 6 秒以内的 H.264 MP4 动画。每种状态可多选，触发时随机播放。",135,136,1650,54,21,ivory)
+    frame(ctx,k,"Import Character")
+    k:label("Supports PNG, JPG and BMP images, and H.264 MP4 animations up to 6 seconds. Add several per state to play one at random.",135,136,1650,54,21,ivory)
     p.cells,p.cache,p.slots,p.actions,p.draft={},{},{},{},{}
     local function button(label,x,y,w)
         local b=paperButton(k:button(label,x,y,w,56,6,20))
@@ -143,7 +148,7 @@ function ui.importer(ctx,menu)
         k:panel(x,y,388,322,{R=.165,G=.108,B=.139,A=.95},2)
         k:panel(x+2,y+2,384,318,{R=.013,G=.006,B=.018,A=1},3)
         if i==8 then
-            k:label("角色名",x+18,y+17,352,50,24,mint)
+            k:label("Character Name",x+18,y+17,352,50,24,mint)
             art(ctx,k,"UI/GameOver/daialgue_0316",x+16,y+82,356,68,4)
             local box=k:panel(x+18,y+82,352,66,{R=0,G=0,B=0,A=0},5)
             box:SetPadding({Left=16,Top=0,Right=12,Bottom=0})
@@ -153,11 +158,11 @@ function ui.importer(ctx,menu)
             p.input:SetFont(font)
             p.input.ClearKeyboardFocusOnCommit=false
             p.input.AllowContextMenu=true
-            p.input:SetHintText(FText("输入名字，最多 16 个字"))
+            p.input:SetHintText(FText("Name, up to 16 characters"))
             box:SetContent(p.input)
             p.input.Slot:SetVerticalAlignment(2)
             p.progress=k:label("",x+10,y+182,368,50,21,gold)
-            p.submit=button("提交角色",x+35,y+247,318)
+            p.submit=button("Save Character",x+35,y+247,318)
         else
             local key=library.slots[i]
             p.slots[key]={}
@@ -166,15 +171,15 @@ function ui.importer(ctx,menu)
             k:label(library.names[i],x+8,y+10,372,48,24,mint)
             c.image=k:widget("Image",x+130,y+59,128,140,4)
             c.image:SetVisibility(1)
-            c.empty=k:label("尚未添加",x+12,y+119,364,53,20,{R=.6,G=.53,B=.56,A=1})
+            c.empty=k:label("Nothing added yet",x+12,y+119,364,53,20,{R=.6,G=.53,B=.56,A=1})
             c.count=k:label("",x+9,y+202,370,41,17,gold)
-            c.add=button("添加",x+18,y+247,108)
-            c.next=button("下一份",x+136,y+247,116)
-            c.remove=button("移除",x+262,y+247,108)
+            c.add=button("Add",x+18,y+247,108)
+            c.next=button("Next",x+136,y+247,116)
+            c.remove=button("Remove",x+262,y+247,108)
         end
     end
     p.hint=k:label("",155,908,1328,59,20,ivory,5,0)
-    p.back=button("返回",1515,897,245)
+    p.back=button("Back",1515,897,245)
     p.focusTarget=p.input
     scene.takeInput(p)
     return p
@@ -201,9 +206,9 @@ local function updateCell(ctx,p,c)
     if face then
         fitPreview(c.image,face,c.x+194,c.y+128,324,137)
     end
-    setText(c.empty,item and "预览不可用" or "尚未添加")
-    setText(c.count,item and ("%d / %d    %s%s"):format(c.index,c.size,item.ms==0 and "图片" or
-        ("动画 %.2f 秒"):format(item.ms/1000),item.chroma and " · 抠色" or "") or "")
+    setText(c.empty,item and "Preview unavailable" or "Nothing added yet")
+    setText(c.count,item and ("%d / %d    %s%s"):format(c.index,c.size,item.ms==0 and "Image" or
+        ("Animation %.2f s"):format(item.ms/1000),item.chroma and " · Chroma key" or "") or "")
 end
 function ui.tickImporter(ctx,p,net)
     if p.pending then
@@ -215,12 +220,12 @@ function ui.tickImporter(ctx,p,net)
         for _,item in ipairs(c.items) do seen[item.hash]=true end
         for _,item in ipairs(items) do if item.fresh then p.draft[item.hash]=item end end
         for _,item in ipairs(items) do
-            if #c.items>=32 then p.notice="每种状态最多 32 份素材" break end
+            if #c.items>=32 then p.notice="Up to 32 media files per state" break end
             if not seen[item.hash] then
                 c.items[#c.items+1]=item
                 seen[item.hash]=true
                 c.index=#c.items
-            else p.notice=p.notice or "已跳过重复素材" end
+            else p.notice=p.notice or "Skipped duplicate media" end
         end
         scene.takeInput(p)
     end
@@ -233,10 +238,10 @@ function ui.tickImporter(ctx,p,net)
         if ctx.click(c.add) then
             if net and net.characterPick and net.characterPick() then
                 p.pending=c
-                setText(p.hint,"正在选择素材…")
+                setText(p.hint,"Choosing media…")
                 return
             end
-            p.notice="无法打开文件选择窗口"
+            p.notice="Couldn't open the file picker"
         elseif ctx.click(c.next) and #c.items>1 then c.index=c.index%#c.items+1
         elseif ctx.click(c.remove) and #c.items>0 then
             table.remove(c.items,c.index)
@@ -249,32 +254,32 @@ function ui.tickImporter(ctx,p,net)
     local text=p.input:GetText():ToString()
     if text~=p.lastText then p.notice=nil;p.lastText=text end
     local name=library.name(text)
-    setText(p.progress,("已填写 %d / 7 种状态"):format(filled))
+    setText(p.progress,("%d / 7 states filled"):format(filled))
     local ready=filled==7 and name~=nil
     p.submit.button:SetIsEnabled(ready)
     if submit and ready then
         local role,err=library.submit(ctx.root,net,text,p.slots)
         if role then
             ctx.log("Local character submitted")
-            p.notice="提交成功，可在娱乐场酒馆的「选择角色」中切换到「"..role.name.."」。"
+            p.notice="Saved. Switch to \""..role.name.."\" under Choose Character in a Casual Hall tavern."
         else p.notice=err end
     end
-    setText(p.hint,p.notice or (filled==7 and not name and "请填写 1～16 个字的角色名" or
-        "Steam 娱乐场会将所选角色的图片和短视频发给同桌玩家，无需双方重复导入。"))
+    setText(p.hint,p.notice or (filled==7 and not name and "Enter a character name of 1–16 characters" or
+        "Steam rooms in the Casual Hall send your character's images and clips to the table, so others don't need to import them."))
 end
 
 function ui.lobby(ctx,menu)
     local p=scene.mount(menu.controller,ctx.construct,ctx.valid,110,true)
     local choice=scene.choiceTemplate(p.controller,ctx.valid)
     local k=kit(ctx,p,choice,choice["Button Style"])
-    frame(ctx,k,"联机酒馆")
-    p.server=paperButton(k:button("裁度局",175,167,288,73))
-    p.casual=paperButton(k:button("娱乐场",485,167,288,73))
+    frame(ctx,k,"Multiplayer Tavern")
+    p.server=paperButton(k:button("Refereed Hall",175,167,288,73))
+    p.casual=paperButton(k:button("Casual Hall",485,167,288,73))
     p.serverMark=k:panel(191,242,256,4,mint,4)
     p.casualMark=k:panel(501,242,256,4,mint,4)
-    p.create=paperButton(k:button("创建房间",795,167,288,73))
-    p.join=paperButton(k:button("加入房间",1105,167,288,73))
-    p.exit=paperButton(k:button("退出大厅",1415,167,328,73))
+    p.create=paperButton(k:button("Create Room",795,167,288,73))
+    p.join=paperButton(k:button("Join Room",1105,167,288,73))
+    p.exit=paperButton(k:button("Leave Lobby",1415,167,328,73))
     local function line(y)
         return art(ctx,k,"UI/GameOver/line_0316",177,y,1566,6,3)
     end
@@ -283,7 +288,7 @@ function ui.lobby(ctx,menu)
     p.columns={}
     local positions={245,701,958,1164,1320,1600}
     local widths={438,239,188,138,265,115}
-    for i,v in ipairs({"房间名","房间模式","延迟","人数","联机方式"}) do
+    for i,v in ipairs({"Room Name","Mode","Ping","Players","Connection"}) do
         p.columns[i]=k:label(v,positions[i],271,widths[i],44,20,ivory,4,0)
     end
     p.rows={}
@@ -315,11 +320,11 @@ function ui.lobby(ctx,menu)
     p.empty=k:label("",255,595,1410,72,31,ivory,4)
     p.hint=k:label("",255,674,1410,64,22,{R=.70,G=.62,B=.65,A=1},4)
     p.status=k:label("",191,858,648,60,20,ivory,4,0)
-    p.prev=paperButton(k:button("上页",854,847,125,60,5,21))
+    p.prev=paperButton(k:button("Prev",854,847,125,60,5,21))
     p.page=k:label("",980,856,127,51,20)
-    p.next=paperButton(k:button("下页",1108,847,125,60,5,21))
-    p.reload=paperButton(k:button("刷新",1265,844,228,66))
-    p.quick=paperButton(k:button("快速匹配",1515,844,228,66))
+    p.next=paperButton(k:button("Next",1108,847,125,60,5,21))
+    p.reload=paperButton(k:button("Refresh",1265,844,228,66))
+    p.quick=paperButton(k:button("Quick Match",1515,844,228,66))
     p.actions={p.server,p.casual,p.create,p.join,p.exit,p.prev,p.next,p.reload,p.quick}
     scene.takeInput(p)
     return p
@@ -356,14 +361,14 @@ function ui.nickname(ctx,menu)
     local k=kit(ctx,p,choice,choice["Button Style"])
     k:panel(0,0,1920,1080,{R=.006,G=.002,B=.009,A=.70},0)
     k:art(481,291,958,498,1)
-    k:label("自定义昵称",570,350,780,64,36,mint,4)
+    k:label("Set Nickname",570,350,780,64,36,mint,4)
     art(ctx,k,"UI/GameOver/daialgue_0316",583,448,754,96,3)
-    nameField(ctx,k,menu,587,455,741,"输入昵称，最多 16 个字")
+    nameField(ctx,k,menu,587,455,741,"Nickname, up to 16 characters")
     p.nameLimit=16
     p.input:SetText(FText(rooms.readNickname(ctx.root)))
-    p.hint=k:label("留空并保存，使用 Steam 昵称",560,554,800,55,22,ivory,4)
-    p.accept=paperButton(k:button("保存",648,635,290,76))
-    p.back=paperButton(k:button("取消",982,635,290,76))
+    p.hint=k:label("Save it empty to use your Steam name",560,554,800,55,22,ivory,4)
+    p.accept=paperButton(k:button("Save",648,635,290,76))
+    p.back=paperButton(k:button("Cancel",982,635,290,76))
     return focusName(ctx,p,menu)
 end
 
@@ -393,7 +398,7 @@ function ui.create(ctx,menu,pool)
     end
     local casual=pool=="S"
     p.roomType=casual and "casual" or "public"
-    frame(ctx,k,casual and "娱乐场 · 创建房间" or "裁度局 · 创建房间")
+    frame(ctx,k,casual and "Casual Hall · Create Room" or "Refereed Hall · Create Room")
     -- Keep the original two-card viewport. Only the cards scroll, not the form or footer.
     p.modeScroll=k:widget("ScrollBox",906,179,858,598,5)
     p.modeScroll:SetClipping(1)
@@ -422,31 +427,31 @@ function ui.create(ctx,menu,pool)
         end
         return hit
     end
-    p.party=card(0,"【酒客模式】","2～4 人围桌对饮。\n花里胡哨的机制，请客人坚持到最后\n真正的顶级智斗，这里，要长脑子了")
-    p.drunk=card(314,"【酒鬼模式】","2～4 人，随机先手，顺时针轮换。\n翻看计量板背面的酒单。\n每三轮多一杯九度酒或水。")
-    p.duel=card(628,"【梵·醺儿模式】",casual and "双方各一命　·　酒客开局五选三\n每三杯，酒客选魂，梵·醺儿选梵诡。" or "请前往娱乐场创建双人房。",not casual)
-    k:label("房间名称",195,208,600,60,28,ivory,4,0)
+    p.party=card(0,"Guest Mode","2–4 players drink around the table.\nFlashy tricks galore: be the last guest standing.\nA true battle of wits. You'll need your brain here.")
+    p.drunk=card(314,"Drunkard Mode","2–4 players. Random first player, then clockwise.\nThe drink menu is on the back of the score board.\nEvery third round adds a 9 ABV drink or Water.")
+    p.duel=card(628,"Femme Mode",casual and "One life each  ·  Guest starts with 3 of 5 souls\nEvery 3 glasses, the Guest picks a soul and Femme picks a Deception." or "Create two-player rooms in the Casual Hall.",not casual)
+    k:label("Room Name",195,208,600,60,28,ivory,4,0)
     art("GameOver/daialgue_0316",186,273,633,94,3)
-    nameField(ctx,k,menu,190,280,620,"输入房间名，最多 20 个字")
+    nameField(ctx,k,menu,190,280,620,"Room name, up to 20 characters")
     local function row(y,title)
         p.ruleLabel=k:label(title,195,y+9,241,53,25,ivory,4,0)
         k:panel(192,y+79,618,2,{R=.4,G=.34,B=.34,A=.7},3)
         return k:button("",485,y,325,65)
     end
-    k:label("房间类型",195,409,200,53,25,ivory,4,0)
+    k:label("Room Type",195,409,200,53,25,ivory,4,0)
     if casual then
-        p.casual=paperButton(k:button("休闲房",406,400,194,65))
-        p.private=paperButton(k:button("私有房",616,400,194,65))
+        p.casual=paperButton(k:button("Casual Room",406,400,194,65))
+        p.private=paperButton(k:button("Private Room",616,400,194,65))
         p.casualMark=k:panel(422,470,162,4,mint,4)
         p.privateMark=k:panel(632,470,162,4,mint,4)
     else
-        k:label("公开房",485,409,325,53,25,mint,4)
+        k:label("Public Room",485,409,325,53,25,mint,4)
     end
     k:panel(192,484,618,2,{R=.4,G=.34,B=.34,A=.7},3)
-    p.mode=paperButton(row(508,"酒客规则"))
+    p.mode=paperButton(row(508,"Guest Rules"))
     p.hint=k:label("",195,614,696,177,20,ivory,4,0)
-    p.accept=paperButton(k:button("确定",1160,833,280,74))
-    p.back=paperButton(k:button("返回",1466,833,280,74))
+    p.accept=paperButton(k:button("OK",1160,833,280,74))
+    p.back=paperButton(k:button("Back",1466,833,280,74))
     p.actions={p.accept,p.back,p.mode,p.casual,p.private}
     p.gameMode="party"
     if p.duel.mark then p.duel.mark:SetVisibility(1) end
@@ -497,9 +502,9 @@ function ui.nameInput(p,off,net,now,commit)
 end
 
 local roomHints={
-    public="公开房在裁度局展示，参与快速匹配。\n服务器裁定对局，房主只看自己的手牌。\n对局掉线后会自动重连。",
-    casual="休闲房在娱乐场展示，参与快速匹配。\n需登录 Steam，由房主裁定对局。\n建房失败时自动使用云中继，中继可读取消息。",
-    private="私有房不进列表、不参与匹配。\n仅限 Steam 邀请或输入房间码，房主裁定对局。\n建房失败后自动中继，仅用房间码加入。\n普通中继可读取消息。"
+    public="Listed in the Refereed Hall and used by Quick Match.\nThe server runs the match. The host only sees their own hand.\nYou reconnect automatically if you drop out.",
+    casual="Listed in the Casual Hall and used by Quick Match.\nNeeds Steam. The host runs the match.\nFalls back to a cloud relay, which can read messages.",
+    private="Not listed and not used by Quick Match.\nJoin by Steam invite or room code. The host runs the match.\nFalls back to a cloud relay (room code only).\nStandard relays can read messages."
 }
 function ui.tickCreate(ctx,p,dir)
     for _,action in ipairs(p.actions) do hoverButton(action) end
@@ -508,12 +513,12 @@ function ui.tickCreate(ctx,p,dir)
     if ctx.nameInput then ctx.nameInput(p,false,accept) end
     if ctx.click(p.duel) then
         if p.private then p.isDuel,p.blind,p.error=true,false,nil
-        else p.error="请前往娱乐场创建双人房。" end
+        else p.error="Create two-player rooms in the Casual Hall." end
     end
     if ctx.click(p.party) then p.isDuel=false;p.blind=false;p.error=nil end
     if ctx.click(p.drunk) then p.isDuel=false;p.blind=true;p.error=nil end
     if p.casual then
-        setText(p.casual.label,p.isDuel and "公开房" or "休闲房")
+        setText(p.casual.label,p.isDuel and "Public Room" or "Casual Room")
         if ctx.click(p.casual) then p.roomType="casual";p.error=nil end
         if ctx.click(p.private) then p.roomType="private";p.error=nil end
         p.casualMark:SetVisibility(p.roomType=="casual" and 3 or 1)
@@ -521,8 +526,8 @@ function ui.tickCreate(ctx,p,dir)
     end
     if ctx.click(p.mode) then if p.isDuel then p.hostGuest=not p.hostGuest else p.fast=not p.fast end end
     p.gameMode=p.isDuel and "duel" or p.blind and (p.fast and "drunkfast" or "drunk") or (p.fast and "fast" or "party")
-    setText(p.mode.label,p.isDuel and (p.hostGuest and "酒客" or "梵·醺儿") or p.fast and "快速模式" or "常规模式")
-    setText(p.ruleLabel,p.isDuel and "房主身份" or p.blind and "酒鬼规则" or "酒客规则")
+    setText(p.mode.label,p.isDuel and (p.hostGuest and "Guest" or "Femme") or p.fast and "Fast Mode" or "Normal Mode")
+    setText(p.ruleLabel,p.isDuel and "Host Role" or p.blind and "Drunkard Rules" or "Guest Rules")
     if p.selectedMode~=(p.isDuel and p.duel or p.blind and p.drunk or p.party) then
         p.selectedMode=p.isDuel and p.duel or p.blind and p.drunk or p.party
         for _,button in ipairs({p.party,p.drunk,p.duel.mark and p.duel}) do
@@ -535,12 +540,12 @@ function ui.tickCreate(ctx,p,dir)
     if accept then
         local name=p.input:GetText():ToString():match("^%s*(.-)%s*$")
         if name=="" or not utf8.len(name) or utf8.len(name)>20 or name:find("[%c<>]") then
-            p.error="请输入 1～20 个字的房名，不能包含换行或尖括号。"
-        elseif p.roomType~="private" and not dir.host then p.error="大厅尚未连接，可到娱乐场创建私有房。"
+            p.error="Enter a room name of 1–20 characters, with no line breaks or angle brackets."
+        elseif p.roomType~="private" and not dir.host then p.error="The lobby isn't connected. You can create a private room in the Casual Hall."
         else p.name=name; return "host" end
     end
-    local duelHint=p.roomType=="private" and "私有房仅限邀请或房间码加入。" or "公开房在娱乐场列表展示，其他玩家可直接加入。"
-    setText(p.hint,p.error or p.isDuel and (duelHint.."\n双人 Steam 直连，需使用同一版本，不参与快速匹配。") or roomHints[p.roomType])
+    local duelHint=p.roomType=="private" and "Private rooms are joined by invite or room code." or "Public rooms are listed in the Casual Hall for anyone to join."
+    setText(p.hint,p.error or p.isDuel and (duelHint.."\nTwo players over direct Steam, same version needed. Not used by Quick Match.") or roomHints[p.roomType])
 end
 
 -- A single modal lives on the hall canvas. The shield consumes pointer input
@@ -552,11 +557,11 @@ local function quickDialog(ctx,p)
     q.shade=k:panel(0,0,1920,1080,{R=.006,G=.002,B=.009,A=.72},20)
     q.panel=k:panel(475,286,970,508,black,21)
     q.art=art(ctx,k,"UI/GameOver/daialgue_0316",481,292,958,496,22)
-    q.title=k:label("匹配成功",560,351,800,72,38,mint,23)
+    q.title=k:label("Match Found",560,351,800,72,38,mint,23)
     q.count=k:label("",560,449,800,62,29,ivory,23)
     q.hint=k:label("",545,526,830,52,21,gold,23)
     q.start=paperButton(k:button("",609,620,340,78,24))
-    q.leave=paperButton(k:button("退出房间",971,620,340,78,24))
+    q.leave=paperButton(k:button("Leave Room",971,620,340,78,24))
     return q
 end
 
@@ -570,15 +575,15 @@ function ui.tickLobby(ctx,p,dir,busy,message,quick)
         show(box.start,matched)
         show(box.leave,matched)
     end
-    setText(p.exit.label,quick and "退出房间" or "退出大厅")
+    setText(p.exit.label,quick and "Leave Room" or "Leave Lobby")
     p.exit.button:SetIsEnabled(not matched)
     if matched then
         local starting=quick.count==4 or quick.votes==quick.count
         local canVote=not starting and not quick.voted
-        setText(box.count,("已经匹配人数 %d/4"):format(quick.count))
-        setText(box.start.label,("开始对局 %d/%d"):format(quick.votes,quick.count))
-        setText(box.hint,message or (starting and "正在开始对局…" or
-            quick.voted and "已选择开始，等待其他玩家" or "全员选择开始，或满 4 人自动开局"))
+        setText(box.count,("Players found: %d/4"):format(quick.count))
+        setText(box.start.label,("Start %d/%d"):format(quick.votes,quick.count))
+        setText(box.hint,message or (starting and "Starting the match…" or
+            quick.voted and "You're ready. Waiting for the others" or "Starts when everyone is ready, or at 4 players"))
         box.start.button:SetIsEnabled(canVote)
         hoverButton(box.start)
         hoverButton(box.leave)
@@ -591,7 +596,7 @@ function ui.tickLobby(ctx,p,dir,busy,message,quick)
     local empty=#dir.rows==0 and not quick
     for _,action in ipairs(p.actions) do hoverButton(action) end
     local casual=dir.pool=="S"
-    local kind=casual and "休闲房" or "公开房"
+    local kind=casual and "casual rooms" or "public rooms"
     p.server.button:SetIsEnabled(not busy)
     p.casual.button:SetIsEnabled(not busy)
     p.serverMark:SetVisibility(casual and 1 or 3)
@@ -621,7 +626,7 @@ function ui.tickLobby(ctx,p,dir,busy,message,quick)
     for i,row in ipairs(p.rows) do
         local r=dir.rows[i]
         if quick and i==1 then
-            r={id="local",name="快速房间",mode="party",quick=true,count=quick.count,route=quick.route or (casual and "S" or "A")}
+            r={id="local",name="Quick Room",mode="party",quick=true,count=quick.count,route=quick.route or (casual and "S" or "A")}
         elseif quick then r=nil end
         show(row.btn,r~=nil)
         local joinable=available and r~=nil and not r.playing
@@ -634,15 +639,11 @@ function ui.tickLobby(ctx,p,dir,busy,message,quick)
         for _,label in ipairs(row.labels) do label:SetVisibility(r and 3 or 1) end
         if r then
             if row.id~=r.id then row.btn.held,row.btn.fired=false,false; row.id=r.id end
-            local lag=r.ms and (r.ms>9999 and ">9999 ms" or ("约 %d ms"):format(r.ms)) or "—"
-            local nameSize=math.max(16,math.min(22,math.floor(320/math.max(1,utf8.len(r.name)))))
-            if row.nameSize~=nameSize then
-                local f=row.labels[1].Font; f.Size=nameSize; row.labels[1]:SetFont(f);row.nameSize=nameSize
-            end
-            local label=not r.quick and r.name=="快速房间" and "快速房间（普通房）" or r.name
-            local mode=r.mode=="party" and "酒客·常规" or r.mode=="fast" and "酒客·快速" or modeLabels[r.mode] or "未知模式"
+            local lag=r.ms and (r.ms>9999 and ">9999 ms" or ("~%d ms"):format(r.ms)) or "—"
+            local label=not r.quick and (r.name==english.quickRoom or r.name=="Quick Room") and "Quick Room (standard)" or english.text(r.name)
+            local mode=r.mode=="party" and "Guest · Normal" or r.mode=="fast" and "Guest · Fast" or modeLabels[r.mode] or "Unknown mode"
             for j,text in ipairs({label,mode,lag,r.count..(r.mode=="duel" and " / 2" or " / 4"),
-                r.route=="A" and "公开房" or r.mode=="duel" and "公开房 · Steam" or r.route=="S" and "休闲房 · Steam" or r.route=="C" and "休闲房 · 中继" or "未知",r.playing and "游戏中" or "加入"}) do
+                r.route=="A" and "Public Room" or r.mode=="duel" and "Public · Steam" or r.route=="S" and "Casual · Steam" or r.route=="C" and "Casual · Relay" or "Unknown",r.playing and "In Game" or "Join"}) do
                 setText(row.labels[j],text)
                 tint(row.labels[j],j==6 and r.playing and gold or (j==6 or hot) and mint or ivory)
             end
@@ -651,12 +652,12 @@ function ui.tickLobby(ctx,p,dir,busy,message,quick)
     end
     setText(p.page,(dir.page+1).." / "..dir.pages)
     local loading=dir.pending and not dir.tag
-    setText(p.empty,not empty and "" or (not dir.host and "大厅暂未连接" or
-        (loading and "正在查找"..kind.."…" or "暂无"..kind)))
-    setText(p.hint,(not empty or loading) and "" or (casual and "梵·醺儿支持双人公开房。私有房仅限邀请或房间码加入。" or
-        "创建一间公开房，等其他酒客入座吧。"))
-    if quick then message=message or ("快速房间 · 正在匹配 %d/4"):format(quick.count) end
-    setText(p.status,message or dir.message or (casual and "仅匹配休闲房 · 房主裁定，普通中继可读取消息" or "仅匹配公开房 · 服务器裁定对局"))
+    setText(p.empty,not empty and "" or (not dir.host and "Not connected to the lobby" or
+        (loading and "Looking for "..kind.."…" or "No "..kind.." yet")))
+    setText(p.hint,(not empty or loading) and "" or (casual and "Femme Mode supports two-player public rooms. Private rooms are joined by invite or room code." or
+        "Create a public room and wait for other guests to take a seat."))
+    if quick then message=message or ("Quick Room · Matching %d/4"):format(quick.count) end
+    setText(p.status,message or dir.message or (casual and "Casual rooms only · Host runs the match, standard relays can read messages" or "Public rooms only · The server runs the match"))
 end
 
 -- Opaque from the first waiting-world frame until the search pawn is ready.
@@ -674,15 +675,18 @@ end
 function ui.ending(ctx,menu)
     local p=scene.mount(menu.controller,ctx.construct,ctx.valid,500,true)
     local k=kit(ctx,p,menu.template,menu.template.NavButton.WidgetStyle)
-    frame(ctx,k,"联机酒馆")
+    frame(ctx,k,"Multiplayer Tavern")
     local ok,heading=pcall(scene.walkerAsset,"/Game/Bacchus/Gameplay/Font/Composite/Font_Heading",ctx.valid)
-    local letters={{"错",516,-11,93},{"过",471,6,105},{"了",511,-6,93},{"酒",476,10,111},{"局",509,-7,100}}
-    local width,spacing=180,170
-    local left=(1920-width-(#letters-1)*spacing)/2
-    for i,letter in ipairs(letters) do
-        local w=k:label(letter[1],left+(i-1)*spacing,letter[2]-89,width,207,letter[4],ivory,5)
+    -- Word, vertical center, angle, size and the width reserved for it.
+    local words={{"You",516,-7,84,270},{"Missed",474,4,92,500},{"the",511,-5,78,250},{"Party",482,6,94,420}}
+    local left=1920
+    for _,word in ipairs(words) do left=left-word[5] end
+    left=left/2
+    for _,word in ipairs(words) do
+        local w=k:label(word[1],left,word[2]-89,word[5],207,word[4],ivory,5)
+        left=left+word[5]
         if ok and ctx.valid(heading) then local f=w.Font; f.FontObject=heading; w:SetFont(f) end
-        w:SetRenderTransformAngle(letter[3])
+        w:SetRenderTransformAngle(word[3])
     end
     local function hand(right)
         -- Reuse the detached game hand: the solo WB_GameOver buttons also start a
@@ -704,7 +708,7 @@ function ui.ending(ctx,menu)
         local hover=art(ctx,k,prefix.."02_Focus_psd/Bacchus_GUI_06_HandUI_OK-Cancel-02_Focus"..
             suffix:gsub("_normal_","_focus_"),x,y,456,101,4)
         hover:SetVisibility(1)
-        local btn=ctx.makeButton(p.owner,menu.template,right and "继续游戏" or "标题画面",nil,true)
+        local btn=ctx.makeButton(p.owner,menu.template,right and "Play Again" or "Title Screen",nil,true)
         k:font(btn.label,28)
         plain(btn.label)
         k:place(btn.widget,x,y,456,101,6)
@@ -773,38 +777,13 @@ local function pickerControls(ctx,k,choice)
         return hit
     end
     pic.prev,pic.next=arrow(199,true),arrow(667,false)
-    pic.use=paperButton(k:button("选用",151,663,265,65,7,24))
-    pic.cancel=paperButton(k:button("取消",450,663,265,65,7,24))
+    pic.use=paperButton(k:button("Use",151,663,265,65,7,24))
+    pic.cancel=paperButton(k:button("Cancel",450,663,265,65,7,24))
     pic.widgets={pic.paper,pic.name,pic.portrait,pic.prev.icon,pic.next.icon}
     return pic
 end
 
 local catalog=require("trick_catalog")
--- The pause menu can ignore reflected wrap properties. Insert real line
--- breaks before handing text to Slate. At 20 pt, 21 em leaves 30 px in 590.
-local function bookText(text)
-    local lines={}
-    while true do
-        local width,stop,clause,cut=0
-        for pos,cp in utf8.codes(text) do
-            width=width+(cp<128 and .65 or 1)
-            if width>21 then
-                cut=stop or clause or pos
-                break
-            end
-            if cp==0x3002 then stop=pos+#"。"
-            elseif cp==0xFF0C then clause=pos+#"，"
-            -- Keep the two parts of 呕吐之吻 together on their own lines.
-            elseif pos>1 and text:sub(pos,pos+#"连同"-1)=="连同" then clause=pos end
-        end
-        if not cut then break end
-        lines[#lines+1]=text:sub(1,cut-1)
-        text=text:sub(cut)
-    end
-    lines[#lines+1]=text
-    return table.concat(lines,"\n")
-end
-
 local function bookControls(ctx,k,choice)
     local book={buttons={},tabs={},parts={}}
     local function part(w) book.parts[#book.parts+1]=w; return w end
@@ -815,9 +794,6 @@ local function bookControls(ctx,k,choice)
         button.art=part(art(ctx,k,"Prop/Card/"..match.cardTexture(card.id,0),x+22,y,100,177,5))
         button.rank=1
         button.caption=part(k:label(card.name,x,y+181,144,39,18,ivory,6))
-        button.description=bookText(card.description)
-        button.effects={}
-        for rank,rule in ipairs(card.ranks) do button.effects[rank]=bookText(rule.effect) end
         book.buttons[i]=button
     end
     part(art(ctx,k,"UI/Daialogue/DialogueBox_Obi_White",965,201,600,59,5))
@@ -829,7 +805,7 @@ local function bookControls(ctx,k,choice)
     end
     book.gate=part(k:label("",970,491,590,52,21,mint,6))
     book.effect=part(k:label("",970,554,590,101,20,ivory,6,0))
-    book.close=paperButton(k:button("返回菜单",1102,702,324,62,7,22))
+    book.close=paperButton(k:button("Back to Menu",1102,702,324,62,7,22))
     return book
 end
 local function tickBook(ctx,k,on)
@@ -865,11 +841,10 @@ local function tickBook(ctx,k,on)
         end
     end
     local card=catalog[b.index]
-    local button=b.buttons[b.index]
     setText(b.name,card.name)
-    setText(b.description,button.description)
+    setText(b.description,card.description)
     setText(b.gate,card.ranks[b.rank].gate)
-    setText(b.effect,button.effects[b.rank])
+    setText(b.effect,card.ranks[b.rank].effect)
 end
 
 local function pauseControls(ctx,menu,choice)
@@ -914,12 +889,12 @@ local function pauseControls(ctx,menu,choice)
         btn.label:SetRenderTranslation({X=0,Y=-4})
         return btn
     end
-    k.invite=roomAction("邀请好友",338)
-    k.copy=roomAction("复制房间码",456)
-    k.begin=roomAction("开始对局",574)
-    k.tricks=roomAction("酒诡",420,true)
-    k.outfit=roomAction("选择角色",503,true)
-    k.exit=roomAction("离开房间",586,true)
+    k.invite=roomAction("Invite Friends",338)
+    k.copy=roomAction("Copy Room Code",456)
+    k.begin=roomAction("Start Match",574)
+    k.tricks=roomAction("Card Guide",420,true)
+    k.outfit=roomAction("Choose Character",503,true)
+    k.exit=roomAction("Leave Room",586,true)
     k.actions={k.invite,k.copy,k.begin,k.tricks,k.outfit,k.exit}
     k.note=k:label("",700,708,930,52,19,gold,8)
     k.picker=pickerControls(ctx,k,choice)
@@ -945,7 +920,7 @@ local function tickPicker(ctx,k,s,r)
     if pic.id~=opt.id then
         local face=portraits.load(s.cache,ctx.root,opt.id,s.p.controller,s.valid)
         setText(pic.name,shortName(opt.name))
-        setText(pic.use.label,opt.imported and r.steamSocket and r.socket==r.steamSocket and "选用并同步" or "选用")
+        setText(pic.use.label,opt.imported and r.steamSocket and r.socket==r.steamSocket and "Use and Share" or "Use")
         pic.id,pic.available=opt.id,face~=nil
         pic.use.button:SetIsEnabled(pic.available)
         if face then
@@ -995,14 +970,14 @@ local function tickPause(ctx,k,s,r,dir,now)
     setText(k.note,not home and "" or (message or ""))
     if reading then return end
     if picker then return tickPicker(ctx,k,s,r) end
-    setText(k.name,r.roomName)
-    setText(k.info,("%s　·　%s　·　%d / %d 人"):format((r.authority or (r.public and r.gameMode=="duel")) and "公开房" or r.public and "休闲房" or "私有房",
-        r.gameMode=="duel" and ("梵·醺儿模式 · "..(rooms.role(r)=="fam" and "梵·醺儿" or "酒客")) or modeLabels[r.gameMode] or "常规模式",count,r.gameMode=="duel" and 2 or 4))
+    setText(k.name,english.text(r.roomName))
+    setText(k.info,("%s  ·  %s  ·  %d / %d players"):format((r.authority or (r.public and r.gameMode=="duel")) and "Public Room" or r.public and "Casual Room" or "Private Room",
+        r.gameMode=="duel" and ("Femme Mode · "..(rooms.role(r)=="fam" and "Femme" or "Guest")) or modeLabels[r.gameMode] or "Normal Mode",count,r.gameMode=="duel" and 2 or 4))
     local owner=r.names and r.names[1]
-    setText(k.host,"房主　"..shortName(owner or (host and "你" or "酒客 1"))..
-        (r.authority and "　·　服务器裁定" or r.encrypted and "　·　加密中继" or r.relayCode and "　·　云中继" or "　·　Steam"))
+    setText(k.host,"Host:  "..shortName(owner or (host and "You" or "Guest 1"))..
+        (r.authority and "  ·  Server-run" or r.encrypted and "  ·  Encrypted relay" or r.relayCode and "  ·  Cloud relay" or "  ·  Steam"))
     local duel=r.gameMode=="duel"
-    setText(k.outfit.label,duel and (rooms.role(r)=="fam" and "切换为酒客" or "切换为梵·醺儿") or "选择角色")
+    setText(k.outfit.label,duel and (rooms.role(r)=="fam" and "Switch to Guest" or "Switch to Femme") or "Choose Character")
     local canBegin=host and count>=2 and not r.beginPending and not r.reconnecting and (not duel or r.duelReady~=nil)
     k.begin.button:SetIsEnabled(canBegin)
     local function tip(text) k.status,k.untilTime=text,now+3 end
@@ -1012,7 +987,7 @@ local function tickPause(ctx,k,s,r,dir,now)
     elseif ctx.click(k.outfit) then
         if duel then
             local ok,reason=rooms.swapRole(r)
-            if not ok then tip(reason or "切换身份失败。") end
+            if not ok then tip(reason or "Couldn't switch roles.") end
             return
         end
         k.options=portraits.available(ctx.root,rooms.casual(r))
@@ -1021,8 +996,8 @@ local function tickPause(ctx,k,s,r,dir,now)
         for i,o in ipairs(k.options) do if o.id==r.portrait then k.index=i end end
     elseif not r.relayCode and ctx.click(k.invite) then
         local ok,reason=rooms.invite(r)
-        tip(ok and "请在 Steam 中选择好友" or reason or "需要 Steam 房间")
-    elseif ctx.click(k.copy) then tip(rooms.copyCode(r) and "房间码已复制" or "暂时无法复制房间码")
+        tip(ok and "Choose a friend in Steam" or reason or "A Steam room is needed")
+    elseif ctx.click(k.copy) then tip(rooms.copyCode(r) and "Room code copied" or "Can't copy the room code right now")
     end
 end
 
@@ -1046,9 +1021,9 @@ function ui.room(ctx,p)
         k.walkerLabels[i]=k:label("",0,0,460,52,20,nil,1)
         k.walkerLabels[i]:SetVisibility(1)
     end
-    k.back=paperButton(k:button("继续探索",724,448,472,76,9,26))
-    k.sip=paperButton(k:button("陪我喝一杯",724,544,472,76,9,26))
-    k.stop=paperButton(k:button("离开小酌",1630,40,238,58,8))
+    k.back=paperButton(k:button("Keep Exploring",724,448,472,76,9,26))
+    k.sip=paperButton(k:button("Have a Drink With Me",724,544,472,76,9,26))
+    k.stop=paperButton(k:button("Stop Drinking",1630,40,238,58,8))
     for _,button in ipairs({k.back,k.sip,k.stop}) do show(button,false) end
     return k
 end
@@ -1090,7 +1065,7 @@ function ui.tickRoom(ctx,k,s,r,dir,now)
     hoverButton(k.sip)
     local blocked=s.room and (not r.fam or r.fam.limit==0 or s.unavailable or s.pending)
     k.sip.button:SetIsEnabled(not blocked)
-    setText(k.sip.label,s.unavailable and "梵正在忙" or blocked and "等待同步" or "陪我喝一杯")
+    setText(k.sip.label,s.unavailable and "Femme is busy" or blocked and "Syncing…" or "Have a Drink With Me")
     if ctx.escape or ctx.click(k.back) then
         waiting.resume(s)
     elseif ctx.click(k.sip) and not blocked then

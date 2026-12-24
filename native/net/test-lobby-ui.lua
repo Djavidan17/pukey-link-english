@@ -84,14 +84,14 @@ local function checkPlaque(p,text)
     assert(title and title.x+title.w/2==960 and title.y+title.h<rail.y+rail.h)
 end
 local lobby=ui.lobby(ctx,menu)
-checkPlaque(lobby,"联机酒馆")
-assert(lobby.server.label.value=="裁度局" and lobby.casual.label.value=="娱乐场")
+checkPlaque(lobby,"Multiplayer Tavern")
+assert(lobby.server.label.value=="Refereed Hall" and lobby.casual.label.value=="Casual Hall")
 local function step() return ui.tickLobby(ctx,lobby,list,false) end
 ctx.escape=true
 assert(step()=="exit")
 ctx.escape=false
 step()
-assert(lobby.empty.value=="暂无公开房" and lobby.still[1].v==3 and lobby.columns[1].v==1)
+assert(lobby.empty.value=="No public rooms yet" and lobby.still[1].v==3 and lobby.columns[1].v==1)
 assert(lobby.next.widget.v==1 and lobby.prev.widget.v==1)
 for _,b in ipairs(lobby.actions) do fit(b.widget) end
 for _,name in ipairs({"create","join","exit"}) do press(lobby[name]); assert(step()==name) end
@@ -105,7 +105,7 @@ for i,b in ipairs(top) do
         assert(b.widget.w==top[1].widget.w and b.widget.x+b.widget.w+22==top[i+1].widget.x)
     else assert(b.widget.w>top[1].widget.w and b.widget.w<top[1].widget.w*1.2) end
 end
-assert(lobby.columns[2].value=="房间模式" and lobby.columns[3].value=="延迟")
+assert(lobby.columns[2].value=="Mode" and lobby.columns[3].value=="Ping")
 assert(lobby.columns[2].x==701 and lobby.columns[1].x+lobby.columns[1].w<lobby.columns[2].x)
 assert(lobby.status.x+lobby.status.w<lobby.prev.widget.x and lobby.next.widget.x+lobby.next.widget.w<refresh.x)
 assert(quick.x+quick.w==lobby.exit.widget.x+lobby.exit.widget.w)
@@ -117,19 +117,19 @@ step()
 assert(lobby.still[1].v==1 and lobby.columns[1].v==3 and lobby.empty.value=="")
 for i,row in ipairs(lobby.rows) do
     fit(row.btn.widget)
-    assert(row.btn.widget.y+row.btn.widget.h<820 and row.labels[3].value=="约 48 ms")
-    assert(row.labels[2].value==(i%2==0 and "酒客·常规" or "酒客·快速"))
-    assert(row.labels[1].Font.Size==16 and row.labels[2].x==lobby.columns[2].x)
+    assert(row.btn.widget.y+row.btn.widget.h<820 and row.labels[3].value=="~48 ms")
+    assert(row.labels[2].value==(i%2==0 and "Guest · Normal" or "Guest · Fast"))
+    assert(row.labels[1].Font.Size==15 and row.labels[2].x==lobby.columns[2].x)
     for j=1,5 do assert(row.labels[j].x+row.labels[j].w<row.labels[j+1].x) end
     press(row.btn); step(); assert(list.op=="OPEN" and list.id=="id"..i)
 end
 list.op=nil
-for mode,title in pairs({drunk="酒鬼·常规",drunkfast="酒鬼·快速",duel="梵·醺儿模式"}) do
+for mode,title in pairs({drunk="Drunkard · Normal",drunkfast="Drunkard · Fast",duel="Femme Mode"}) do
     list.rows[1].mode=mode
     step()
     local labels=lobby.rows[1].labels
     assert(labels[1].value==string.rep("酒",20) and labels[2].value==title)
-    assert(labels[3].value=="约 48 ms" and labels[4].value==(mode=="duel" and "2 / 2" or "2 / 4"))
+    assert(labels[3].value=="~48 ms" and labels[4].value==(mode=="duel" and "2 / 2" or "2 / 4"))
 end
 list.rows[1].mode="fast"
 list.rows[1].playing=true
@@ -137,11 +137,11 @@ list.rows[1].count=4
 lobby.rows[1].btn.button.hover=true
 press(lobby.rows[1].btn);step()
 assert(not list.op and not lobby.rows[1].btn.button.enabled)
-assert(lobby.rows[1].labels[6].value=="游戏中" and lobby.rows[1].labels[4].value=="4 / 4")
+assert(lobby.rows[1].labels[6].value=="In Game" and lobby.rows[1].labels[4].value=="4 / 4")
 assert(lobby.rows[1].focus.v==1 and lobby.rows[1].arrow.v==1)
 list.rows[1].playing=false;list.rows[1].count=2
 list.rows[1].ms=nil;step();assert(lobby.rows[1].labels[3].value=="—")
-assert(not list.op and lobby.rows[1].btn.button.enabled and lobby.rows[1].labels[6].value=="加入")
+assert(not list.op and lobby.rows[1].btn.button.enabled and lobby.rows[1].labels[6].value=="Join")
 press(lobby.next); step(); assert(list.op=="LIST" and list.id==1)
 lobby.rows[1].btn.button.hover=true; step()
 assert(lobby.rows[1].focus.v==3 and lobby.rows[1].bg.v==1)
@@ -149,61 +149,61 @@ assert(lobby.serverMark.v==3 and lobby.casualMark.v==1)
 local q={count=1,votes=0,route="A"}
 local function matchStep() return ui.tickLobby(ctx,lobby,list,true,nil,q) end
 matchStep()
-assert(not lobby.matching and lobby.exit.label.value=="退出房间")
-assert(lobby.rows[1].labels[1].value=="快速房间" and not lobby.rows[1].btn.button.enabled)
+assert(not lobby.matching and lobby.exit.label.value=="Leave Room")
+assert(lobby.rows[1].labels[1].value=="Quick Room" and not lobby.rows[1].btn.button.enabled)
 press(lobby.exit);assert(matchStep()=="leaveQuick")
 q.count=2; matchStep()
 local dialog=lobby.matching
-assert(dialog.title.value=="匹配成功" and dialog.count.value=="已经匹配人数 2/4")
-assert(dialog.start.label.value=="开始对局 0/2" and dialog.leave.label.value=="退出房间")
+assert(dialog.title.value=="Match Found" and dialog.count.value=="Players found: 2/4")
+assert(dialog.start.label.value=="Start 0/2" and dialog.leave.label.value=="Leave Room")
 press(dialog.start);assert(matchStep()=="vote")
 q.count,q.votes,q.voted=3,1,true
 press(dialog.start);assert(not matchStep() and not dialog.start.button.enabled)
-assert(dialog.start.label.value=="开始对局 1/3")
+assert(dialog.start.label.value=="Start 1/3")
 press(dialog.leave);assert(matchStep()=="leaveQuick")
 ctx.escape=true;assert(matchStep()=="leaveQuick");ctx.escape=false
 q.count=1;matchStep();assert(dialog.shade.v==1 and dialog.start.widget.v==1)
-q.count=4;q.voted=false;matchStep();assert(not dialog.start.button.enabled and dialog.hint.value:find("正在开始"))
-step();assert(lobby.exit.label.value=="退出大厅" and dialog.shade.v==1)
+q.count=4;q.voted=false;matchStep();assert(not dialog.start.button.enabled and dialog.hint.value:find("Starting"))
+step();assert(lobby.exit.label.value=="Leave Lobby" and dialog.shade.v==1)
 local public=ui.create(ctx,menu,list.pool)
 ctx.escape=true
 assert(ui.tickCreate(ctx,public,list)=="close")
 ctx.escape=false
-checkPlaque(public,"裁度局 · 创建房间")
+checkPlaque(public,"Refereed Hall · Create Room")
 ui.tickCreate(ctx,public,list)
-assert(public.roomType=="public" and not public.private and not public.casual and public.hint.value:find("服务器裁定对局"))
-assert(public.hint.value:find("公开房在裁度局展示"))
-assert(public.mode.label.value=="常规模式")
-press(public.mode);ui.tickCreate(ctx,public,list);assert(public.mode.label.value=="快速模式" and public.gameMode=="fast")
-press(public.mode);ui.tickCreate(ctx,public,list);assert(public.mode.label.value=="常规模式" and public.gameMode=="party")
+assert(public.roomType=="public" and not public.private and not public.casual and public.hint.value:find("The server runs the match"))
+assert(public.hint.value:find("Listed in the Refereed Hall"))
+assert(public.mode.label.value=="Normal Mode")
+press(public.mode);ui.tickCreate(ctx,public,list);assert(public.mode.label.value=="Fast Mode" and public.gameMode=="fast")
+press(public.mode);ui.tickCreate(ctx,public,list);assert(public.mode.label.value=="Normal Mode" and public.gameMode=="party")
 assert(public.modeScroll.h==598 and public.modeScroll.child.height==912 and public.duel.widget.y==628)
 press(public.drunk);ui.tickCreate(ctx,public,list)
 assert(public.gameMode=="drunk" and public.drunk.mark.v==3 and public.party.mark.v==1)
 press(public.mode);ui.tickCreate(ctx,public,list)
-assert(public.gameMode=="drunkfast" and public.ruleLabel.value=="酒鬼规则")
+assert(public.gameMode=="drunkfast" and public.ruleLabel.value=="Drunkard Rules")
 press(public.duel);ui.tickCreate(ctx,public,list);assert(public.error and public.gameMode=="drunkfast")
 press(public.party);ui.tickCreate(ctx,public,list);assert(not public.error and public.gameMode=="fast")
 press(public.drunk);ui.tickCreate(ctx,public,list)
-public.input.value="服务器测试"
+public.input.value="Server test"
 press(public.accept)
 assert(ui.tickCreate(ctx,public,list)=="host" and public.roomType=="public" and public.gameMode=="drunkfast")
 ui.close(ctx,public)
 function list:switch() self.pool=self.pool=="S" and "A" or "S";self.rows={} end
 press(lobby.casual);step();step()
-assert(list.pool=="S" and lobby.casualMark.v==3 and lobby.empty.value=="暂无休闲房")
+assert(list.pool=="S" and lobby.casualMark.v==3 and lobby.empty.value=="No casual rooms yet")
 press(lobby.casual);step();assert(list.pool=="S")
 press(lobby.quick);step();assert(list.op=="QUICK" and list.requestPool=="S")
 local p=ui.create(ctx,menu,list.pool)
-checkPlaque(p,"娱乐场 · 创建房间")
+checkPlaque(p,"Casual Hall · Create Room")
 ui.tickCreate(ctx,p,list)
-assert(p.roomType=="casual" and p.casualMark.v==3 and p.hint.value:find("参与快速匹配"))
-assert(p.hint.value:find("休闲房在娱乐场展示"))
+assert(p.roomType=="casual" and p.casualMark.v==3 and p.hint.value:find("used by Quick Match"))
+assert(p.hint.value:find("Listed in the Casual Hall"))
 press(p.duel);ui.tickCreate(ctx,p,list)
-assert(p.gameMode=="duel" and p.roomType=="casual" and p.duel.mark.v==3 and p.mode.label.value=="梵·醺儿")
-press(p.mode);ui.tickCreate(ctx,p,list);assert(p.hostGuest and p.mode.label.value=="酒客")
+assert(p.gameMode=="duel" and p.roomType=="casual" and p.duel.mark.v==3 and p.mode.label.value=="Femme")
+press(p.mode);ui.tickCreate(ctx,p,list);assert(p.hostGuest and p.mode.label.value=="Guest")
 press(p.private);ui.tickCreate(ctx,p,list);assert(p.roomType=="private" and not p.error)
-press(p.casual);ui.tickCreate(ctx,p,list);assert(p.roomType=="casual" and not p.error and p.casual.label.value=="公开房")
-p.input.value="双人公开测试"
+press(p.casual);ui.tickCreate(ctx,p,list);assert(p.roomType=="casual" and not p.error and p.casual.label.value=="Public Room")
+p.input.value="Public duel test"
 press(p.accept);assert(ui.tickCreate(ctx,p,list)=="host" and p.gameMode=="duel" and p.hostGuest)
 list.rows={{id="A0A0A0A0",name=p.name,mode="duel",route="S",count=1}}
 step();assert(lobby.rows[1].labels[4].value=="1 / 2" and lobby.rows[1].btn.button.enabled)
@@ -214,8 +214,8 @@ press(p.party);ui.tickCreate(ctx,p,list);press(p.casual);ui.tickCreate(ctx,p,lis
 fit(p.casual.widget);fit(p.private.widget)
 assert(p.casual.widget.x+p.casual.widget.w<p.private.widget.x and p.mode.widget.y+p.mode.widget.h<p.hint.y)
 press(p.private);ui.tickCreate(ctx,p,list)
-assert(p.roomType=="private" and p.privateMark.v==3 and p.hint.value:find("不参与匹配"))
-p.input.value="仅限邀请"
+assert(p.roomType=="private" and p.privateMark.v==3 and p.hint.value:find("not used by Quick Match"))
+p.input.value="Invite only"
 press(p.accept);assert(ui.tickCreate(ctx,p,list)=="host" and p.roomType=="private")
 press(p.casual);ui.tickCreate(ctx,p,list)
 assert(p.roomType=="casual" and p.privateMark.v==1)
@@ -254,13 +254,13 @@ input(.68)
 assert(p.input.value=="日本語"..("酒"):rep(17))
 press(p.accept)
 assert(ui.tickCreate(ctx,p,list)=="host" and p.name==p.input.value)
-input(1,"酒馆")
+input(1,"Tavern")
 input(1.03,nil,"01")
 input(1.11)
-assert(p.input.value=="酒馆01")
-input(1.14,"酒馆012","2")
+assert(p.input.value=="Tavern01")
+input(1.14,"Tavern012","2")
 input(1.24)
-assert(p.input.value=="酒馆012")
+assert(p.input.value=="Tavern012")
 input(1.28,"1234567890123456789")
 input(1.31,nil,"00")
 input(1.39)
@@ -271,24 +271,24 @@ ui.nameInput(p,true,net,2)
 assert(not focus)
 -- Digits immediately followed by a click. Slate may keep or drop keyboard focus.
 ctx.nameInput=function(target,off,commit) ui.nameInput(target,off,net,2.02,commit) end
-input(2,"酒馆")
+input(2,"Tavern")
 chars="29"
 p.input.focus=false
 press(p.accept)
-assert(ui.tickCreate(ctx,p,list)=="host" and p.name=="酒馆29" and not focus)
+assert(ui.tickCreate(ctx,p,list)=="host" and p.name=="Tavern29" and not focus)
 p.input.focus=true
-input(2,"房间")
+input(2,"Room")
 chars="7"
 press(p.accept)
-assert(ui.tickCreate(ctx,p,list)=="host" and p.name=="房间7" and focus)
-input(2.2,"房间7","8")
-input(2.24,"房间78")
+assert(ui.tickCreate(ctx,p,list)=="host" and p.name=="Room7" and focus)
+input(2.2,"Room7","8")
+input(2.24,"Room78")
 input(2.32)
-assert(p.input.value=="房间78")
+assert(p.input.value=="Room78")
 ui.close(ctx,p)
 assert(not focus)
 local ending=ui.ending(ctx,menu)
-checkPlaque(ending,"联机酒馆")
+checkPlaque(ending,"Multiplayer Tavern")
 local words,centers={},{}
 for _,w in ipairs(ending.canvas) do
     if w.angle and w.value~="" then
@@ -297,15 +297,15 @@ for _,w in ipairs(ending.canvas) do
         centers[#centers+1]=w.x+w.w/2
     end
 end
-assert(#words==5 and table.concat(words)=="错过了酒局")
-assert(centers[3]==960 and centers[1]+centers[5]==1920 and centers[2]+centers[4]==1920)
+assert(#words==4 and table.concat(words," ")=="You Missed the Party")
+for i=2,4 do assert(centers[i]>centers[i-1]) end
 press(ending.again); assert(ui.tickEnding(ctx,ending)=="create")
 press(ending.title); assert(ui.tickEnding(ctx,ending)=="title")
 assert(ui.curtain(ctx,menu.controller))
 local waiting=require("bar_scene")
 local portraits=require("portraits")
 local rooms=require("rooms")
-local hostPortrait,owner="fam","店长"
+local hostPortrait,owner="fam","Manager"
 local world={GetAddress=function() return 123 end}
 local currentMenu
 function FindAllOf(name)
@@ -352,13 +352,13 @@ local waitingPage={owner={},canvas=widget(),controller={},surface=surface}
 local k=ui.room(ctx,waitingPage)
 local s={menu=true,state={player=1,fam=1},cap=6,p=waitingPage,valid=valid,world=world,cache={}}
 local r={mode="host",seat=1,portraits={hostPortrait},names={owner},portrait=hostPortrait,code="private",gameMode="party",
-    roomName="酒馆2026",public=true}
+    roomName="Tavern 2026",public=true}
 waiting.tick=noop
 local function stepRoom() return ui.tickRoom(ctx,k,s,r,list,1) end
 stepRoom()
 assert(not k.guide and not k.room and not k.invite and not k.exit)
 assert(k.back.widget.v==0 and k.sip.widget.v==0 and k.stop.widget.v==1)
-assert(k.sip.label.value=="陪我喝一杯" and k.back.label.value=="继续探索")
+assert(k.sip.label.value=="Have a Drink With Me" and k.back.label.value=="Keep Exploring")
 s.talk=27
 waiting.resume=function(state) state.activity,state.talk,state.menu=nil,nil,false end
 press(k.back)
@@ -393,11 +393,11 @@ assert(parts.TrickListButton.v==1 and parts.TrickNewBadge.v==1)
 assert(parts.MenuButtons.x==95 and parts.BackButton.dx<0 and parts.BackGuideGlyph.dx<0)
 assert(pause.name.value==r.roomName and pause.host.value:find(owner) and pause.info.value:find("1 / 4"))
 assert(not pause.info.value:find(r.code) and pause.begin.button.enabled==false)
-assert(not pause.privacy and pause.info.value:find("休闲房"))
+assert(not pause.privacy and pause.info.value:find("Casual Room"))
 r.gameMode="drunkfast";stepRoom()
-assert(pause.tricks.widget.v==1 and pause.info.value:find("酒鬼·快速"))
+assert(pause.tricks.widget.v==1 and pause.info.value:find("Drunkard · Fast"))
 r.gameMode="party";stepRoom()
-for _,btn in ipairs(pause.actions) do assert(btn.label.Font.Size==28) end
+for _,btn in ipairs(pause.actions) do assert(btn.label.Font.Size==(btn==pause.outfit and 25 or 28)) end
 for i,btn in ipairs({pause.invite,pause.copy,pause.begin}) do
     local w=btn.widget
     assert(w.v==0 and w.x==910 and w.w==480 and w.y==338+(i-1)*118)
@@ -408,8 +408,8 @@ for _,btn in ipairs({pause.tricks,pause.outfit,pause.exit}) do
 end
 r.code,r.relayCode=nil,"C20-"..("B"):rep(40)
 stepRoom()
-assert(pause.invite.widget.v==1 and pause.copy.widget.v==0 and pause.host.value:find("云中继"))
-r.authority=true;stepRoom();assert(pause.info.value:find("公开房") and pause.invite.widget.v==1)
+assert(pause.invite.widget.v==1 and pause.copy.widget.v==0 and pause.host.value:find("Cloud relay"))
+r.authority=true;stepRoom();assert(pause.info.value:find("Public Room") and pause.invite.widget.v==1)
 r.authority=nil
 r.code,r.relayCode="private",nil
 stepRoom()
@@ -421,14 +421,12 @@ local cards=require("trick_catalog")
 -- The real menu can draw a single line even when AutoWrapText is set.
 -- Verify the actual FText, including the space reserved above the next control.
 local function checkBookText(label,source,below)
-    assert(label.value:gsub("\n","")==source,source)
+    assert(label.value:gsub("\n"," ")==source,source)
     local lines=0
     for line in (label.value.."\n"):gmatch("(.-)\n") do
         lines=lines+1
-        assert(line~="" and not line:match("^%%") and not line:match("^，") and not line:match("^。"),line)
-        local em=0
-        for _,cp in utf8.codes(line) do em=em+(cp<128 and .65 or 1) end
-        assert(em*label.Font.Size*4/3+12<=label.w,"Guide line too wide: "..line)
+        assert(line~="" and not line:match("^[%%,.]"),line)
+        assert(require("text_fit").em(line)*label.Font.Size*4/3+12<=label.w,"Guide line too wide: "..line)
     end
     -- In-game GetDesiredSize measured 44.3 units per 20 pt line at 2560x1440.
     assert(lines*label.Font.Size*2.25<=label.h and label.y+label.h+10<=below,"Guide text too tall: "..source)
@@ -443,14 +441,11 @@ for i,card in ipairs(cards) do
         assert(book.name.value==card.name and book.gate.value==card.ranks[rank].gate)
         checkBookText(book.description,card.description,book.tabs[1].widget.y)
         checkBookText(book.effect,card.ranks[rank].effect,book.close.widget.y)
-        if card.id=="double" or card.id=="doping" then
-            assert(book.effect.value==card.ranks[rank].effect:gsub("，","，\n",1))
-        end
         if card.id=="double" and rank==4 then
-            assert(book.effect.value:match("50%%，\n结算另获一张 Lv%.1 恶魔之肝的概率 30%%。$"))
+            assert(book.effect.value:gsub("\n"," "):match("^50%%.* 30%% chance of a Demon's Liver Lv%.1 at settlement%.$"))
         end
         if card.id=="bell" then assert(book.effect.value:find(({30,40,55,70})[rank].."%",1,true)) end
-        if card.id=="kiss" then assert(book.gate.value:find("上限")) end
+        if card.id=="kiss" then assert(book.gate.value:find("max")) end
     end
 end
 press(book.close); stepRoom(); stepRoom()
@@ -463,7 +458,7 @@ assert(parts.MenuButtons.v==4 and parts.BackButton.v==0 and parts.BackGuideGlyph
 assert(book.buttons[1].widget.v==1 and pause.invite.widget.v==0)
 r.portraits[2]="fam"
 press(pause.begin); assert(stepRoom()=="begin")
-r.public=false;stepRoom();assert(pause.info.value:find("私有房"))
+r.public=false;stepRoom();assert(pause.info.value:find("Private Room"))
 local invited,shared=false,false
 rooms.invite=function() invited=true; return true end
 rooms.copyCode=function() shared=true; return true end
@@ -471,9 +466,9 @@ press(pause.invite); stepRoom()
 press(pause.copy); stepRoom()
 assert(invited and shared)
 local chosen
-assert(portraits.byId.fam.name=="梵·醺儿")
+assert(portraits.byId.fam.name=="Femme")
 assert(#portraits.available(ctx.root,true)==1 and #portraits.options==1)
-portraits.available=function() return {portraits.byId.fam,{name="自选",id="a01"}} end
+portraits.available=function() return {portraits.byId.fam,{name="Custom",id="a01"}} end
 portraits.load=function(_,_,id) return {texture=id,aspect=id=="fam" and .57 or 1.35} end
 ctx.choose=function(id) chosen=id end
 press(pause.outfit); stepRoom(); stepRoom()
@@ -483,11 +478,11 @@ assert(not stepRoom() and not pause.index)
 ctx.escape=false
 stepRoom()
 press(pause.outfit); stepRoom(); stepRoom()
-assert(pic.name.value=="梵·醺儿" and pic.portrait.texture=="fam" and pause.name.v==1)
+assert(pic.name.value=="Femme" and pic.portrait.texture=="fam" and pause.name.v==1)
 assert(pic.prev.widget.v==0 and pic.next.widget.v==0 and pic.use.widget.v==0 and pause.exit.widget.v==1)
 for _,w in ipairs(pic.widgets) do assert(w.v==3 and w.x>0 and w.x+w.w<840) end
 press(pic.next); stepRoom()
-assert(pic.name.value=="自选" and pic.portrait.texture=="a01")
+assert(pic.name.value=="Custom" and pic.portrait.texture=="a01")
 assert(math.abs(pic.portrait.w/pic.portrait.h-1.35)<.001 and pic.portrait.w<=310)
 press(pic.prev); stepRoom(); assert(pic.portrait.texture=="fam")
 press(pic.cancel); stepRoom(); stepRoom(); assert(not chosen and pause.name.v==3)
@@ -496,13 +491,13 @@ press(pic.use); stepRoom(); stepRoom()
 assert(chosen=="a01" and pause.name.v==3 and #parts.Content==1)
 r.gameMode,r.hostGuest,r.seats,r.resuming,r.port="duel",false,{},{},1234
 stepRoom()
-assert(pause.outfit.label.value=="切换为酒客")
+assert(pause.outfit.label.value=="Switch to Guest")
 press(pause.outfit);stepRoom();stepRoom()
-assert(not pause.index and r.hostGuest and pause.outfit.label.value=="切换为梵·醺儿")
+assert(not pause.index and r.hostGuest and pause.outfit.label.value=="Switch to Femme")
 press(pause.outfit);stepRoom();stepRoom()
-assert(not r.hostGuest and pause.outfit.label.value=="切换为酒客")
+assert(not r.hostGuest and pause.outfit.label.value=="Switch to Guest")
 r.gameMode="party";stepRoom()
-assert(pause.outfit.label.value=="选择角色")
+assert(pause.outfit.label.value=="Choose Character")
 currentMenu=nil; stepRoom(); assert(surface.v==4)
 r.mode,r.seat="join",2
 openMenu(5); stepRoom()

@@ -22,10 +22,11 @@ local privateState
 
 local meterState = require("meter_state")
 local portraits = require("portraits")
+local fit = require("text_fit")
 local portraitCache = {}
 local portraitChoice = "fam"
 local nativeInput
-local joinFailed = "加入房间失败"
+local joinFailed = "Couldn't join the room"
 local function log(message)
     print("[PhantomToastNative] " .. message .. "\n")
     if not logPath then return end
@@ -160,12 +161,12 @@ local function openCodeDialog(menu)
         local font = menu.template.NavText.Font
         font.Size = size
         item:SetFont(font)
-        item:SetText(FText(text))
+        fit.set(fit.track(item, width, 0), text)
         item:SetJustification(1)
         item:SetVisibility(3)
         return item
     end
-    local title = label("加入房间", 582, 377, 756, 45, 30)
+    local title = label("Join Room", 582, 377, 756, 45, 30)
     title:SetColorAndOpacity({ ColorUseRule = 0, SpecifiedColor = { R = 1, G = 1, B = 1, A = 1 } })
     local border = widget("Border", 570, 463, 780, 78, 3)
     border:SetBrushColor({ R = 0.026, G = 0.009, B = 0.018, A = 1 })
@@ -174,12 +175,12 @@ local function openCodeDialog(menu)
     local font = menu.template.NavText.Font
     font.Size = 26
     input:SetFont(font)
-    input:SetHintText(FText("粘贴房间码"))
+    input:SetHintText(FText("Paste a room code"))
     input.AllowContextMenu = true
     input.ClearKeyboardFocusOnCommit = false
     border:SetContent(input)
     input.Slot:SetVerticalAlignment(2)
-    dialog.message = label("输入完整房间码，可加入公开房、休闲房或私有房", 565, 567, 790, 43, 24)
+    dialog.message = label("Enter a full room code (public, casual or private)", 565, 567, 790, 43, 24)
     local function option(text, x)
         local button = makeButton(dialog.owner, menu.template, text, menu.template.NavButton.WidgetStyle, true)
         local slot = dialog.canvas:AddChildToCanvas(button.widget)
@@ -188,7 +189,7 @@ local function openCodeDialog(menu)
         slot:SetZOrder(3)
         return button
     end
-    dialog.back, dialog.join = option("返回", 652), option("确认加入", 1004)
+    dialog.back, dialog.join = option("Back", 652), option("Join", 1004)
     dialog.input, dialog.focusTarget = input, input
     menu.codeDialog = dialog
     dialog.surface:ForceLayoutPrepass()
@@ -252,6 +253,7 @@ local function attach(title)
     local panel = construct("/Script/UMG.VerticalBox", owner)
     local function option(text, collapsed)
         local item = makeButton(owner, template, text, template.NavButton.WidgetStyle, true)
+        fit.set(fit.track(item.label, bounds.width - 20, 0), text)
         item.size = construct("/Script/UMG.SizeBox", owner)
         item.size:SetContent(item.widget)
         item.slot = panel:AddChildToVerticalBox(item.size)
@@ -263,11 +265,11 @@ local function attach(title)
         item.slot:SetPadding({ Left = 0.0, Top = 0.0, Right = 0.0, Bottom = 8.0 })
         return item
     end
-    local entry = option("联机游戏")
-    local importer = option("导入角色")
-    local checkUpdate = option("检查更新")
-    local nickname = option("自定义昵称")
-    local leave = option("离开房间", true)
+    local entry = option("Multiplayer")
+    local importer = option("Import Character")
+    local checkUpdate = option("Check Updates")
+    local nickname = option("Set Nickname")
+    local leave = option("Leave Room", true)
     local detail = construct("/Script/UMG.TextBlock", owner)
     detail:SetFont(template.NavText.Font)
     detail:SetJustification(1)
@@ -305,7 +307,7 @@ local function attach(title)
             labels[#labels + 1] = label
         end
         titleLabel(release, 25, 0, 28, 22, { R = 1, G = 0.94, B = 0.91, A = 1 })
-        titleLabel("联机模式制作者 碳十一", 18, 1, -28, -20, { R = 0.83, G = 0.8, B = 0.79, A = 0.85 })
+        titleLabel("Multiplayer mod by 碳十一 (Carbon-11)", 18, 1, -28, -20, { R = 0.83, G = 0.8, B = 0.79, A = 0.85 })
     end
     local menu = { nicknameButton=nickname, importButton=importer, updateButton=checkUpdate, title = title, canvas = canvas, owner = owner, template = template, controller = controller, panel = panel,
         entry = entry, leave = leave, labels = labels, detail = detail }
@@ -366,7 +368,7 @@ local function requestUpdate(item)
     -- button. A directly launched game still reports the real cause clearly.
     item.updateRetryUntil=os.clock()+1.5
     item.updateRetryAt=0
-    item.label:SetText(FText("正在连接启动器…"))
+    fit.set(item.label, "Connecting…")
 end
 
 local function tickUpdateRequest(item)
@@ -378,13 +380,13 @@ local function tickUpdateRequest(item)
         item.updateRetryUntil=nil
         item.updateRetryAt=nil
         log("Manual update check requested")
-        item.label:SetText(FText("正在检查…"))
+        fit.set(item.label, "Checking…")
         item.resetAt=now+2
     elseif now>=item.updateRetryUntil then
         item.updateRetryUntil=nil
         item.updateRetryAt=nil
         log("Update launcher unavailable or busy; start the game with together.exe")
-        item.label:SetText(FText("启动器未连接"))
+        fit.set(item.label, "Launcher not found")
         item.resetAt=now+3
     end
 end
@@ -937,7 +939,7 @@ local function updateMatch(presentation, useOriginal)
         local counting = blending or (useOriginal and meterState.step(screen.meterReading, now))
         drawMeter(true)
         if counting then
-            matchUI.waitForSettlement(screen, "正在结算醉酒值")
+            matchUI.waitForSettlement(screen, "Settling intoxication")
             return
         end
         local scene = presentation.original
@@ -1096,7 +1098,7 @@ local function updateNativeMatch()
         end
         if current and valid(current.detail) then
             local failed = nativeSession.error or os.clock() - nativeSession.startedAt >= 35
-            current.detail:SetText(FText(failed and "原版酒吧未能载入\n可离开房间后重试" or "正在载入原版酒吧"))
+            current.detail:SetText(FText(failed and "The original bar failed to load.\nLeave the room and try again" or "Loading the original bar"))
             if clicked(current.leave) then rooms.leave(room) end
         end
         return
@@ -1288,9 +1290,9 @@ local function update()
         if hadCode and room.mode=="idle" then roomFailure=room.status end
         if wasQuick and room.mode=="idle" and directory then
             directory.nextRead=0
-            if room.status=="房间数量或建房频率已达上限，请稍后再试。" then
+            if room.status=="Too many rooms or room requests. Try again later." then
                 directory.quickRetryAt=os.time()+300
-                directory.quickRetryMessage="快速房间创建受限，请在 5 分钟后重试。"
+                directory.quickRetryMessage="Quick room creation is limited. Try again in 5 minutes."
             end
         end
     end
@@ -1336,7 +1338,7 @@ local function update()
         if room.quick and not room.authority and room.mode=="host" and not room.view
             and rooms.quickReady(room) and not room.quick.failed then
             beginMatch()
-            if not room.view then room.quick.failed=roomFailure or "开局失败，请退出房间后重试。" end
+            if not room.view then room.quick.failed=roomFailure or "Couldn't start. Leave the room and try again." end
         end
         if testStartSeats and room.mode=="host" and rooms.playerCount(room)==testStartSeats and (room.gameMode~="duel" or room.duelReady) then
             testStartSeats=nil
@@ -1408,7 +1410,7 @@ local function update()
     if not testConnected and tick >= nextTestConnection and (testRole == "host" or testRole == "guest") then
         if room and (room.mode == "host" or room.seat) then testConnected = true
         elseif not room or room.mode == "idle" then
-            current.entry.label:SetText(FText("收起联机游戏"))
+            fit.set(current.entry.label, "Hide Multiplayer")
             startRoom(testRole == "host" and "host" or "join", testMode)
             nextTestConnection = tick + 100
         end
@@ -1432,7 +1434,7 @@ local function update()
     if check and not current.lobby and not current.importer and not current.codeDialog then
         tickUpdateRequest(check)
         if check.resetAt and os.clock()>=check.resetAt then
-            check.label:SetText(FText("检查更新"))
+            fit.set(check.label, "Check Updates")
             check.resetAt=nil
         end
         if clicked(check) and not check.resetAt and not check.updateRetryUntil then requestUpdate(check); return end
@@ -1483,7 +1485,7 @@ local function update()
         elseif clicked(dialog.join) then
             if startRoom("join", nil, dialog.input:GetText():ToString()) then closeCodeDialog(current)
             else
-                dialog.message:SetText(FText(roomFailure or joinFailed))
+                fit.set(dialog.message, (roomFailure or joinFailed):gsub("\n", " "))
                 dialog.input:SetUserFocus(current.controller)
             end
         end

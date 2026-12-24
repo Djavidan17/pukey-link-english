@@ -1,158 +1,166 @@
-# 版本记录
+# Changelog
 
-## 《朋友的酒》v2.0.0 正式发布
+This is a translation of the original project's changelog. The English build notes come first. Everything below them describes the original releases, whose downloads are in Chinese.
 
-- 酒客模式支持 2～4 人同桌，常规 3 条命，快速 1 条命。
-- 新增酒鬼模式，随机先手、顺时针轮换，免去掷骰、选魂和诡牌环节。
-- 新增梵·醺儿双人模式，在娱乐场选择身份，体验独立硬币结算和双结局。
-- 新增独立的「检查更新.exe」。
+## English translation of v2.0.0
 
-**自定义立绘分享提醒**
+- Translated the menus, cards, rules, messages, launcher, updater and documents into English. The rules and protocol 20 are unchanged.
+- Chinese text from the public server and from hosts on the original version is translated on arrival (`english.lua`).
+- Labels shrink or wrap when the English text is longer than the original layout (`text_fit.lua`).
+- The separate updater is now called `Check for Updates.exe`. Updates still come from the original project and install its Chinese version.
 
-娱乐场 Steam P2P 酒客、酒鬼房会自动向同桌同步当前角色的七组素材，包括上次记住的选择和原始 MP4 文件。房主会转发给其他玩家。请只选用愿意分享的素材。对方无需预先导入，收到的素材不会加入角色库。云中继仍需自行安装相同素材，裁度局和梵·醺儿模式使用固定立绘。
+## Phantom Toast v2.0.0, official release
 
-**安装与兼容性**
+- Guest Mode supports 2–4 players, with 3 lives in Normal and 1 in Fast.
+- Added Drunkard Mode, with a random first player and clockwise turns, and no dice, souls or cards.
+- Added the two-player Femme Mode. Choose roles in the Casual Hall, with separate coins and two endings.
+- Added a separate `Check for Updates.exe`.
 
-请全桌一起更新到 v2.0.0（协议 20）。需安装 Steam 原版并登录。下载 PhantomToast-Native-2.0.0.zip，完整解压到较短的新路径（如 D:\Games\Toast200），保留旧版和存档，运行 together.exe。路径过长可能导致更新失败。.sig 是更新器使用的签名文件。
+**About sharing custom portraits**
 
-**验证范围**
+Guest and Drunkard rooms over Steam P2P in the Casual Hall automatically sync the seven media groups of your current character to the table, including a selection remembered from last time and the original MP4 files. The host passes them on to other players. Only use media you are willing to share. Others don't need to import anything, and received media isn't added to their library. Cloud relays still need the same media installed on each PC. The Refereed Hall and Femme Mode use fixed portraits.
 
-梵·醺儿双结局和自定义立绘同步尚未完成双端实机验收。
+**Installing and compatibility**
 
-## 朋友的酒 · v1.3.2
+Everyone at the table should update to v2.0.0 (protocol 20). You need the original game on Steam and to be signed in. Download PhantomToast-Native-2.0.0.zip, extract all of it to a new folder with a short path (such as D:\Games\Toast200), keep your old version and saves, and run together.exe. A long path can make updates fail. The .sig file is the signature used by the updater.
 
-模组正式名称为「酒鬼女神的酒诡 朋友的酒（PUKEY GODDESS SHOT TRICK Phantom Toast）」。本版沿用协议 20，对局规则不变。
+**What was tested**
 
-- 重做酒馆和对局的聊天输入。按 T 或 Enter 打开聊天，编辑时锁定角色移动和视角。按 Enter 发送，Esc 收起。
-- 聊天接入 Windows 输入法，可用 Win + 空格切换输入法，支持 Ctrl + V 粘贴。调整了中文候选确认和退格的处理。
-- 调整昵称与正文的间距，减少短昵称被消息遮挡的情况。聊天框和表情轮盘加入游戏内光标覆盖层。
+Femme Mode's two endings and custom portrait syncing haven't been fully tested between two PCs yet.
 
-部分中文输入法的候选提交和游戏内光标显示仍需实机确认。若中文无法直接输入，可先用 Ctrl + V 粘贴。
+## Phantom Toast v1.3.2
 
-## 朋友的酒 · v1.3.1
+The mod's official name is now "PUKEY GODDESS SHOT TRICK Phantom Toast" (酒鬼女神的酒诡 朋友的酒). This version stays on protocol 20 with the same match rules.
 
-- 表情轮盘支持键盘 A / D 翻页，对应界面上的 `<` 和 `>`。轮盘打开时这两个按键不会传给角色移动或原版菜单。
-- 修复 3D 酒馆和对局聊天的中文输入法焦点，让 Windows IME 候选窗口锚定在聊天输入行。
-- 协议 20、对局规则、聊天表情资源和大厅状态保持与 v1.3.0 一致。请同桌玩家一起更新。
+- Rebuilt chat input for the tavern and matches. Press T or Enter to open chat. Movement and the camera are locked while you type. Enter sends and Esc closes.
+- Chat now uses the Windows input method. Switch with Win + Space and paste with Ctrl + V. Changed how Chinese candidates are confirmed and how backspace works.
+- Adjusted the space between nicknames and messages, so short nicknames are covered less often. The chat box and emote wheel are now on the in-game cursor layer.
 
-## 朋友的酒 · v1.3.0
+Committing candidates in some Chinese input methods and the in-game cursor still need testing in the real game. If you can't type Chinese directly, paste it with Ctrl + V.
 
-### 酒馆和对局聊天
+## Phantom Toast v1.3.1
 
-- 在 3D 酒馆自由探索或对局中按 T 或 Enter 打开聊天，Enter 发送，Esc 收起。打开时能看五行记录，滚轮可翻看历史，鼠标仍可操作游戏。
-- 昵称跟随醉酒条配色。收起聊天后，其他玩家的新消息在屏幕左侧中部短暂显示。
-- 点击发送旁的笑脸可以发送聊天表情。长按 E 打开表情轮盘，移到表情上松开 E 即可在角色头顶显示，左右箭头可翻页。短按 E 保留探索交互。
-- 共两页 12 个表情，随包提供，无需另行安装数字画册。
+- The emote wheel can turn pages with A / D, matching the `<` and `>` on screen. While the wheel is open these keys don't reach the character or the original menus.
+- Fixed input method focus for Chinese in 3D tavern and match chat, so the Windows IME candidate window appears at the chat input line.
+- Protocol 20, match rules, chat emotes and room status are the same as v1.3.0. Everyone at the table should update together.
 
-### 大厅房间状态
+## Phantom Toast v1.3.0
 
-- 可加入的房间排在前面。已开局的公开房和休闲房显示金色「游戏中」，禁止中途加入，快速匹配会跳过这些房间。
-- 原玩家仍可断线重连。私有房继续隐藏。Steam 直连休闲房需要房主也更新到 1.3.0 才能在对局中保持显示。
+### Tavern and match chat
 
-### 安装和更新
+- Press T or Enter while exploring the 3D tavern or during a match to open chat. Enter sends and Esc closes. It shows five lines, the mouse wheel scrolls back, and the mouse still controls the game.
+- Nicknames use the intoxication bar colors. When chat is closed, new messages from others appear briefly at the middle left.
+- Click the smiley next to Send for chat emotes. Hold E for the emote wheel, move to an emote and release E to show it over your character's head. The arrows turn the page. A short press of E still interacts while exploring.
+- There are 12 emotes on two pages. They are included, so you don't need the digital artbook.
 
-- 协议 20，建议全桌升级到 1.3.0。已安装支持更新的版本可在主菜单选择「检查更新」。
-- 手动安装只需下载 PhantomToast-Native-1.3.0.zip，完整解压到新文件夹并运行 together.exe。请保留旧版文件夹和存档。需要已安装 Steam 原版游戏。
-- 支持原版 Build 27229662、27263398、27430232（原版 1.0.3）。
+### Room status in the lobby
 
-## 朋友的酒 · v1.2.5
+- Rooms you can join are listed first. Public and casual rooms that have started show a gold "In Game". You can't join them, and Quick Match skips them.
+- Original players can still reconnect. Private rooms stay hidden. For direct Steam casual rooms, the host also needs 1.3.0 to stay listed during a match.
 
-### 规则与界面
+### Installing and updating
 
-- 恶魔之肝按每杯正向醉意变化减免，最低减到 0，水的 −3 醒酒效果保留。
-- 酒诡介绍界面为长规则文本预留换行和边距，避免文字被边框或下方控件覆盖。
-- 规则引擎、客户端规则产物、酒诡图鉴和对照表由同一生成检查同步。
+- Protocol 20. We recommend that the whole table upgrades to 1.3.0. If your version supports updates, choose "Check Updates" in the main menu.
+- To install by hand you only need PhantomToast-Native-1.3.0.zip. Extract all of it to a new folder and run together.exe. Keep your old folder and saves. The original game must be installed from Steam.
+- Supports the original game's builds 27229662, 27263398 and 27430232 (original 1.0.3).
 
-### 快速匹配
+## Phantom Toast v1.2.5
 
-- 快速房登记遇到频率限制时进入退避，避免连续重复建房。目录查询和登记失败会等待后再重试。
-- 快速房继续在联机大厅等待，匹配成功后按全票或满四人条件开局。
+### Rules and interface
 
-### 更新与安装
+- Demon's Liver reduces the intoxication gained from each glass, down to 0. Water's −3 sobering effect is kept.
+- The card guide leaves room for line breaks and margins in long rules, so text isn't covered by the frame or the controls below.
+- The rules engine, the client's rules, the card guide and the comparison are kept in sync by one generator check.
 
-支持 Windows 64 位 Steam 原版 1.0.3，联机协议仍为 20。请同桌玩家一起更新到 v1.2.5。手动安装只需下载 PhantomToast-Native-1.2.5.zip，完整解压到新文件夹后运行 together.exe。
+### Quick Match
 
+- Registering a quick room now backs off when it hits a rate limit, instead of creating rooms again and again. Failed directory queries and registrations wait before retrying.
+- Quick rooms still wait in the multiplayer lobby, and start when everyone agrees or at four players.
 
-## 朋友的酒 · v1.2.4
+### Updating and installing
 
-### 快速匹配
+Supports the original game 1.0.3 on 64-bit Windows, still on protocol 20. Everyone at the table should update to v1.2.5. To install by hand you only need PhantomToast-Native-1.2.5.zip. Extract all of it to a new folder and run together.exe.
 
-- 在裁度局或娱乐场点击「快速匹配」，优先加入当前分区的快速房间，其次尝试其他可加入的房间。如果都没有空位，系统会自动创建常规模式的「快速房间」。你也可以从房间列表直接加入。
-- 快速房间的玩家在联机大厅等候。第二位玩家加入后，所有人都会看到「匹配成功」、当前人数和开局票数。例如「开始对局 1/3」表示 3 人中有 1 人同意开局。
-- 2～3 人全票通过，或满 4 人时，直接开始对局。等候时点击「退出房间」或按 Esc 即可离开。离开者的票会被移除，房主在等候时退出会解散临时房间。
-- 普通房间仍在 3D 酒馆等候，由房主开局。
+## Phantom Toast v1.2.4
 
-### 更新与安装
+### Quick Match
 
-支持 Windows 64 位 Steam 原版 1.0.3，联机协议仍为 20。请同桌玩家一起更新到 v1.2.4，旧版客户端看不到快速房间。
+- Click "Quick Match" in the Refereed Hall or Casual Hall to join a quick room in the current hall, or another room with space. If there is none, a "Quick Room" in Normal Mode is created automatically. You can also join one from the list.
+- Players in a quick room wait in the multiplayer lobby. When a second player joins, everyone sees "Match Found", the number of players and the votes to start. "Start 1/3", for example, means 1 of 3 players has agreed.
+- The match starts when all 2–3 players agree, or at 4 players. While waiting, click "Leave Room" or press Esc to leave. Your vote is removed, and the temporary room closes if its host leaves while waiting.
+- Standard rooms still wait in the 3D tavern, and the host starts the match.
 
-已有 v1.2.3 的玩家可在主菜单点击「检查更新」。手动安装只需下载 PhantomToast-Native-1.2.4.zip，完整解压到新文件夹后运行 together.exe。请保留旧目录，手动安装不会自动迁移旧版资料。
+### Updating and installing
 
-## 朋友的酒 · v1.2.3
+Supports the original game 1.0.3 on 64-bit Windows, still on protocol 20. Everyone at the table should update to v1.2.4. Older clients can't see quick rooms.
 
-修复 Steam 原版更新至 1.0.3（Build 27430232）后，旧版联机启动器提示游戏版本不受支持、无法启动的问题。
+If you have v1.2.3, click "Check Updates" in the main menu. To install by hand you only need PhantomToast-Native-1.2.4.zip. Extract all of it to a new folder and run together.exe. Keep your old folder, because a manual install doesn't move data from older versions.
 
-- 保留对 Build 27229662 和 27263398 的支持。联机协议仍为 20，玩法与 v1.2.2 一致。
-- 已用原版 1.0.3 的兼容预览运行 1 个隔离房主和 3 个本机模拟席，完成 10 轮极速对局，四席结算一致。尚未验证异地 Steam 联机。
+## Phantom Toast v1.2.3
 
-**如果旧版无法启动，请手动下载 PhantomToast-Native-1.2.3.zip**，完整解压到新文件夹后运行 together.exe。请保留旧目录，手动安装不会自动迁移旧版资料。仍能进入主菜单的玩家可以点击「检查更新」。手动安装只需 ZIP。
+Fixes the old launcher saying that the game version isn't supported, and not starting, after Steam updated the original game to 1.0.3 (build 27430232).
 
-## 朋友的酒 · v1.2.2
+- Builds 27229662 and 27263398 are still supported. Still protocol 20, and it plays the same as v1.2.2.
+- A compatibility preview on the original 1.0.3 ran one isolated host and 3 simulated seats on one PC through a 10-round Fast match, and all four seats settled the same. Steam multiplayer between different locations hasn't been tested yet.
 
-支持 Windows 64 位 Steam 原版，2～4 人，联机协议 20。请同桌玩家一起更新。
+**If your old version won't start, download PhantomToast-Native-1.2.3.zip by hand**, extract all of it to a new folder and run together.exe. Keep your old folder, because a manual install doesn't move data from older versions. If you can still reach the main menu, click "Check Updates". You only need the ZIP to install by hand.
 
-- 主菜单新增自定义昵称，最多 16 个字，留空保存可恢复 Steam 昵称。修复多语言房名输入。
-- 淘汰结果公布后，醉酒值面板显示血迹，观战时清空手牌。跳过酒诡演出只统计在局玩家，四、三、两人分别需要 3、2、1 票。
-- 梵的祝福按杯面度数差扣减上限，最多扣 13。呕吐之吻按出牌顺序连锁转移。
-- 双杯双饮结算时额外发一张查验，并有机会获得一阶恶魔之肝。查验额外查看一杯的概率调整为 0%、20%、40%、60%。
-- 受诅咒之魂整组权重减半，极速模式只出现Ⅰ。更新窗口改用游戏内弹窗风格。
+## Phantom Toast v1.2.2
 
-已有 v1.2.1 可在主菜单点击「检查更新」。手动安装请下载 PhantomToast-Native-1.2.2.zip，完整解压到新文件夹并运行 together.exe。保留旧目录，手动安装不会自动迁移旧版资料。
+Supports the original Steam game on 64-bit Windows, 2–4 players, protocol 20. Everyone at the table should update together.
 
-已知情况：一次本机四席极速测试中房主在第 8 轮提前退出，原因尚未确认。
+- Added custom nicknames to the main menu, up to 16 characters. Saving it empty brings back your Steam name. Fixed typing room names in several languages.
+- After an elimination is revealed, the intoxication panel shows blood, and spectators' hands are emptied. Votes to skip card animations only count players still in: 3, 2 and 1 votes with four, three and two players.
+- Femme's Blessing lowers the max by the difference in ABV drunk, up to 13. Pukey Kiss passes intoxication along in the order played.
+- Double-Fist gives an extra Check at settlement and a chance of a Demon's Liver Lv.1. Check's chance to see another glass is now 0%, 20%, 40% or 60%.
+- Halved the weight of the Cursed Souls as a group, and Fast Mode only has I. The update window now matches the game's dialogs.
+
+If you have v1.2.1, click "Check Updates" in the main menu. To install by hand, download PhantomToast-Native-1.2.2.zip, extract all of it to a new folder and run together.exe. Keep your old folder, because a manual install doesn't move data from older versions.
+
+Known issue: in one four-seat Fast test on a single PC, the host quit early in round 8. The cause isn't known yet.
 
 ## 1.2.1 · 2026-12-16
 
-**联机协议 20，请同桌玩家一起更新。** v1.0.11 用户请先手动下载 ZIP，完整解压到新文件夹，再运行 `together.exe`。需要 Windows 64 位和已安装的 Steam 原版游戏。
+**Protocol 20. Everyone at the table should update together.** If you have v1.0.11, download the ZIP by hand first, extract all of it to a new folder, then run `together.exe`. You need 64-bit Windows and the original game installed from Steam.
 
-[夸克网盘下载](https://pan.quark.cn/s/98ebfd21b834)
+[Quark Drive download](https://pan.quark.cn/s/98ebfd21b834)
 
-### 从 v1.0.11 更新到 v1.2.1
+### From v1.0.11 to v1.2.1
 
-- 新增裁度局和娱乐场。裁度局由服务器判定，娱乐场支持休闲房和私有房。可在当前分区快速匹配，也可用房间码加入私有房。
-- 等待酒馆可自由探索，与梵对话、小酌。全桌累计喝完第 4 杯后梵离席，每次只有最先获准的玩家能进房。每位玩家单独累计进房次数，第 3 次触发「为你沉醉」。
-- 主界面可导入自定义角色，在娱乐场使用图片或短视频。素材保存在本机，其他玩家需导入同一套素材才能看到。
-- **个人回合从 60 秒延长到 80 秒**，从酒杯落桌开始，出牌和选杯共用计时。最后 10 秒变红，超时自动选杯。
-- 「错乱之钟」不再禁牌。「碎杯破局」每张减少一杯应选数，使用后只能继续打出该牌或选完余杯，归零后自动换人或结算。
-- 梵诡详情显示指定玩家姓名，补充头顶标记。支持用 Esc 返回或取消操作，修复小酌后光标和视角异常。
+- Added the Refereed Hall and the Casual Hall. The server runs matches in the Refereed Hall. The Casual Hall has casual and private rooms. You can use Quick Match in the current hall, or join a private room with its code.
+- You can explore the waiting tavern, talk to Femme and have a drink with her. She leaves after the table's 4th glass, and only the first player accepted each time can enter her room. Visits are counted for each player, and the 3rd one triggers "Drunk on You" (为你沉醉).
+- You can import custom characters from the title screen and use images or short clips in the Casual Hall. Media is stored on your PC, and others need to import the same set to see it.
+- **Turns are now 80 seconds instead of 60**, starting when the glasses land. Cards and glasses share the time. The last 10 seconds are red, and glasses are chosen for you when time runs out.
+- Bell of Confusion no longer blocks cards. Each Breakthrough removes one glass you must choose. After using it you can only play more of them or choose your remaining glasses. At zero the turn passes on or the round settles.
+- Deception details show the marked player's name, with a mark over their head. Esc can go back or cancel. Fixed the cursor and view after having a drink.
 
-### 如何检查更新
+### How to check for updates
 
-点击主界面右上角「导入角色」下方的「检查更新」。启动游戏时不会自动检查。GitHub 超过 5 分钟没有响应或更新失败时，可使用发布说明中的夸克链接手动下载。首次检查如无法连接且没有缓存，请重试。
+Click "Check Updates" under "Import Character" at the top right of the title screen. The game doesn't check when it starts. If GitHub doesn't respond for 5 minutes or the update fails, use the Quark link in the release notes to download by hand. If the first check can't connect and nothing is cached, try again.
 
-手动安装只需下载 ZIP，`.zip.sig` 是启动器验证更新包所用的签名。若已安装同版本号的早期预览版，请手动换用本页的 80 秒版。
+To install by hand you only need the ZIP. `.zip.sig` is the signature the launcher uses to verify update packages. If you installed an early preview with the same version number, replace it by hand with the 80-second version from this page.
 
 ZIP SHA-256 `6024471D9A49425E6A26AE411DB208F068BC48CEBE2F3FC4ADDD55D11129AF83`
 
 ## 1.0.11 · 2026-12-14
 
-**联机协议升级至 18，同桌玩家须一起更新。** 将新包解压到新文件夹，用 `together.exe` 启动。仍开放 2～4 人「酒客」普通和极速模式，「梵·醺儿」1v1 暂未开放。
+**The multiplayer protocol is now 18, so everyone at the table must update together.** Extract the new package to a new folder and start it with `together.exe`. Normal and Fast Guest Mode for 2–4 players are available. Femme 1v1 isn't open yet.
 
-- 主菜单可创建或加入房间、选择角色、复制房间码和邀请 Steam 好友。好友先用同版联机程序进入主页，再接受邀请。房主在线时，Steam 客机掉线默认保留席位 180 秒，可用原账号和房间码重连。房主离开会解散房间。
-- 每人选杯前重新洗混余杯，查验信息跟随原杯。酒杯落桌后，出牌和选杯共用 60 秒，最后 10 秒转红，超时随机选够所需的合法余杯。
-- 调整计量板、数字、背面酒单及液柱分色，昵称跟随角色头顶。补充梵的动作、语音和醉倒演出，淘汰后保留待机。改进梵诡确认和查验转场的稳定性。
-- 错乱之钟逐个判定后手，命中率为 30%、40%、55%、70%。兴奋剂按饮用杯数发放「恶魔之肝」。宿醉随机将一张手牌变为「烂醉 Lv.1」。
-- 新增「禁止」，全桌当轮禁用同一种酒诡，含新获得的同名牌。重置一饮只换自己，额外获得 0、1、2、3 张查验。呕吐之吻门槛改为上限减 8、6、4、2，结算后仅留 2、3、4、5 张查验。
-- 本地验证使用 Build 27263398 四席局域网和自动回归。真实异地 Steam 邀请、重连和原玩家两处闪退场景仍待复测。
+- From the main menu you can create or join rooms, choose a character, copy the room code and invite Steam friends. Friends should first open the title screen in the same version, then accept. While the host is online, a Steam player who drops out keeps their seat for 180 seconds by default, and can reconnect with the same account and room code. The room closes if the host leaves.
+- The remaining glasses are shuffled before each player chooses, and Check results follow their glass. After the glasses land, cards and glasses share 60 seconds. The last 10 turn red, and when time runs out enough valid glasses are chosen at random.
+- Adjusted the intoxication panel, its numbers, the drink menu on its back and the liquid colors. Nicknames follow the characters' heads. Added Femme's actions, voice and knockout scenes, and eliminated players keep an idle animation. Improved the Deception confirmation and Check transitions.
+- Bell of Confusion rolls for each later player, with a 30%, 40%, 55% or 70% chance to hit. Doping gives a Demon's Liver for each glass drunk. Hangover turns one random card into Bad Buzz Lv.1.
+- Added Ban, which stops the whole table from playing one card type this round, including new copies. Resetting Shot only replaces itself, and gives 0, 1, 2 or 3 extra Checks. Pukey Kiss now needs the max minus 8, 6, 4 or 2, and leaves only 2, 3, 4 or 5 Checks after settlement.
+- Tested locally on build 27263398 with four seats over LAN and automated tests. Real Steam invites between locations, reconnecting, and two crashes reported by players still need testing.
 
 ## 1.0.10 · 2026-12-13
 
-- 醉倒后，联机计量板、梵诡栏、原版台词和提示随眩晕晃动。短暂黑屏时，对局画面和台词一起淡出，屏幕木框与「离开对局」按钮保持清晰。
-- Build 27263398 四席局域网隔离实机验证了醉倒者的眩晕、黑屏和恢复，以及未醉倒玩家的黑屏。
-- 酒客正常轮仍独立随机抽取梵诡，允许重复。联机协议沿用 17。
+- After a knockout, the intoxication panel, Deception bar, original lines and hints sway with the dizziness. During the short blackout, the match and lines fade out together, but the wooden frame and "Leave Match" stay clear.
+- An isolated four-seat LAN test in the real game on build 27263398 confirmed the dizziness, blackout and recovery for the player who was knocked out, and the blackout for the others.
+- Normal rounds in Guest Mode still draw Deceptions independently at random, and they can repeat. Still protocol 17.
 
 ## 1.0.9 · 2026-12-13
 
-- 调整梵诡标记更新时对 Unreal 控件的定位和校验，缓解双人极速局第一轮结算转场时发生的闪退。
-- Build 27263398 同机双窗局域网实测完成五轮并进入第六轮，确认标记会随指定席位显示并在结算时清除。本次实测未复现闪退。
-- 联机协议为 17。安装包启动器为 `together.exe`。Steam 异地双账号联机待复测。
+- Changed how Unreal widgets are located and validated when Deception marks update, to reduce crashes in the first settlement of two-player Fast matches.
+- A LAN test with two windows on one PC on build 27263398 finished five rounds and entered the sixth. It confirmed that marks follow the marked seat and clear at settlement. The crash didn't happen in this test.
+- The multiplayer protocol is 17. The package starts with `together.exe`. Steam multiplayer between two accounts in different locations still needs testing.

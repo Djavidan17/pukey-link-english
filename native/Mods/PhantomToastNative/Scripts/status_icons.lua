@@ -42,8 +42,8 @@ function icons.ruleHelp(rule, view, target)
     if not target or not rules[rule.key] then return rule end
     for _, player in ipairs(view.players) do
         if player.id == target and not player.departed then
-            local name = player.name .. (target == view.selfId and "（你）" or "")
-            return {key=rule.key, name=rule.name, description=rule.description .. "\n本局指定玩家：" .. name}
+            local name = player.name .. (target == view.selfId and " (you)" or "")
+            return {key=rule.key, name=rule.name, description=rule.description .. "\nMarked player: " .. name}
         end
     end
     return rule

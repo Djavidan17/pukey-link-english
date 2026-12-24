@@ -85,7 +85,7 @@ local function exercise(role,exit,destination)
         tickLobby=noop,tickCreate=noop
     }
     local modules={rooms=rooms,chat_ui={tick=noop},match_ui={},original_scene=original,bar_scene=bar,lobby_ui=hall,
-        meter_state={},portraits={readChoice=noop}}
+        meter_state={},text_fit=dofile(dir.."/text_fit.lua"),portraits={readChoice=noop}}
     local env=setmetatable({
         require=function(name) return assert(modules[name],name) end,
         os={clock=function() return now end,time=function() return 1 end,

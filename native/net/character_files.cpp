@@ -32,7 +32,7 @@ extern "C" {
 using Microsoft::WRL::ComPtr;
 namespace fs=std::filesystem;
 namespace {
-void ok(HRESULT r){ if(FAILED(r)) throw std::runtime_error("无法解码素材，请检查格式"); }
+void ok(HRESULT r){ if(FAILED(r)) throw std::runtime_error("Couldn't decode the file. Check its format"); }
 // Normalized to 1/10000 of the input canvas. Ignore isolated specks
 // and store one stable envelope per take to avoid pumping during playback.
 struct Bounds {
@@ -69,18 +69,18 @@ Job* job=nullptr;
 fs::path directory(){
     wchar_t root[32768];
     DWORD n=GetEnvironmentVariableW(L"PHANTOM_NATIVE_PROFILE",root,32768);
-    if(!n||n>=32768||!fs::path(root).is_absolute())throw std::runtime_error("无角色目录");
+    if(!n||n>=32768||!fs::path(root).is_absolute())throw std::runtime_error("No character folder");
     return fs::path(root)/L"Characters";
 }
 std::wstring stage(){
     ULONGLONG token;
     if(BCryptGenRandom(nullptr,(PUCHAR)&token,sizeof(token),BCRYPT_USE_SYSTEM_PREFERRED_RNG))
-        throw std::runtime_error("无法创建临时文件");
+        throw std::runtime_error("Couldn't create a temporary file");
     return L"stage-"+std::to_wstring(token);
 }
 void dimensions(unsigned w,unsigned h){
     if(!w||!h||w>8192||h>8192||uint64_t(w)*h>16777216)
-        throw std::runtime_error("分辨率过大，请使用 1600 万像素以内的素材");
+        throw std::runtime_error("Resolution too high. Use media under 16 megapixels");
 }
 // A green edge is evidence of a backdrop, not a green costume. Keep
 // transparent artwork intact. Movies use the original shader at runtime.
@@ -122,7 +122,7 @@ bool png(IWICImagingFactory* factory,IWICBitmapSource* image,const fs::path& tar
     ok(frame->SetPixelFormat(&format));
     ComPtr<IWICBitmapSource> converted;
     ok(WICConvertBitmapSource(format,image,&converted));
-    if(format!=GUID_WICPixelFormat32bppBGRA)throw std::runtime_error("无法转换素材");
+    if(format!=GUID_WICPixelFormat32bppBGRA)throw std::runtime_error("Couldn't convert the file");
     std::vector<BYTE> pixels(size_t(w)*h*4);
     ok(converted->CopyPixels(nullptr,w*4,(UINT)pixels.size(),pixels.data()));
     bool chroma=keyPreview(pixels,w,h);
@@ -137,7 +137,7 @@ bool picture(IWICImagingFactory* factory,const fs::path& file,const fs::path& ta
     GUID container{};
     ok(decoder->GetContainerFormat(&container));
     if(container!=GUID_ContainerFormatPng && container!=GUID_ContainerFormatJpeg && container!=GUID_ContainerFormatBmp)
-        throw std::runtime_error("图片仅支持 PNG、JPG 和 BMP");
+        throw std::runtime_error("Only PNG, JPG and BMP images are supported");
     ComPtr<IWICBitmapFrameDecode> source;
     ok(decoder->GetFrame(0,&source));
     return png(factory,source.Get(),target,fit);
@@ -153,12 +153,12 @@ unsigned video(IWICImagingFactory* factory,const fs::path& file,const fs::path& 
     ok(reader->GetNativeMediaType(stream,0,&original));
     GUID codec{};
     ok(original->GetGUID(MF_MT_SUBTYPE,&codec));
-    if(codec!=MFVideoFormat_H264) throw std::runtime_error("请使用 H.264 编码的 MP4");
+    if(codec!=MFVideoFormat_H264) throw std::runtime_error("Use an H.264 MP4");
     PROPVARIANT duration{};
     ok(reader->GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE,MF_PD_DURATION,&duration));
     ULONGLONG ticks=duration.vt==VT_UI8 ? duration.uhVal.QuadPart : 0;
     PropVariantClear(&duration);
-    if(!ticks || ticks>60000000ULL) throw std::runtime_error("每段动画须大于 0 秒且不超过 6 秒");
+    if(!ticks || ticks>60000000ULL) throw std::runtime_error("Animations must be longer than 0 and at most 6 seconds");
     UINT32 w=0,h=0;
     ok(MFGetAttributeSize(original.Get(),MF_MT_FRAME_SIZE,&w,&h));
     dimensions(w,h);
@@ -178,7 +178,7 @@ unsigned video(IWICImagingFactory* factory,const fs::path& file,const fs::path& 
             ok(reader->ReadSample(stream,0,nullptr,&flags,nullptr,&sample));
             if(flags&(MF_SOURCE_READERF_ENDOFSTREAM|MF_SOURCE_READERF_ERROR|MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED))break;
         }
-        if(!sample)throw std::runtime_error("动画无可读首帧");
+        if(!sample)throw std::runtime_error("The animation's first frame can't be read");
         ComPtr<IMFMediaBuffer> buffer;
         ok(sample->ConvertToContiguousBuffer(&buffer));
         std::vector<BYTE> pixels(size_t(w)*h*4);
@@ -193,7 +193,7 @@ unsigned video(IWICImagingFactory* factory,const fs::path& file,const fs::path& 
             ok(buffer->Lock(&data,nullptr,&len));
             if(len==pixels.size())memcpy(pixels.data(),data,len);
             buffer->Unlock();
-            if(len!=pixels.size())throw std::runtime_error("动画帧格式无效");
+            if(len!=pixels.size())throw std::runtime_error("Invalid animation frame format");
         }
         for(size_t i=3;i<pixels.size();i+=4)pixels[i]=255;
         return pixels;
@@ -230,7 +230,7 @@ std::string digest(const fs::path& path){
     good=good && in.eof() && !in.bad() && BCryptFinishHash(hash,out,sizeof out,0)==0;
     if(hash) BCryptDestroyHash(hash);
     if(alg) BCryptCloseAlgorithmProvider(alg,0);
-    if(!good) throw std::runtime_error("读取素材失败");
+    if(!good) throw std::runtime_error("Couldn't read the file");
     std::string result;
     for(auto b:out) { result+="0123456789abcdef"[b>>4]; result+="0123456789abcdef"[b&15]; }
     return result;
@@ -240,18 +240,18 @@ struct Temp {
     ~Temp(){ if(!file.empty())DeleteFileW(file.c_str()); }
     void commit(const fs::path& dest){
         if(!MoveFileExW(file.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
-            throw std::runtime_error("保存素材失败");
+            throw std::runtime_error("Couldn't save the file");
         file.clear();
     }
 };
 Item add(IWICImagingFactory* factory,const fs::path& dir,const fs::path& src){
     if(!src.is_absolute() || !fs::is_regular_file(src) || fs::file_size(src)>128ULL*1024*1024)
-        throw std::runtime_error("请使用 128 MB 以内的本地文件");
+        throw std::runtime_error("Use a local file under 128 MB");
     const bool film=_wcsicmp(src.extension().c_str(),L".mp4")==0;
     // Decode only the local copy so the file cannot change between inspection and storage.
     auto stem=stage();
     fs::path tmp=dir/(stem+(film?L".mp4":L".img"));
-    if(!CopyFileW(src.c_str(),tmp.c_str(),TRUE))throw std::runtime_error("无法复制素材");
+    if(!CopyFileW(src.c_str(),tmp.c_str(),TRUE))throw std::runtime_error("Couldn't copy the file");
     SetFileAttributesW(tmp.c_str(),FILE_ATTRIBUTE_NORMAL);
     Temp input{tmp};
     Temp preview{dir/(stem+L".png")};
@@ -270,18 +270,18 @@ void process(Job& state,const std::vector<fs::path>& paths){
     if(paths.empty())return;
     fs::create_directories(state.root);
     auto attr=GetFileAttributesW(state.root.c_str());
-    if(attr==INVALID_FILE_ATTRIBUTES || (attr&FILE_ATTRIBUTE_REPARSE_POINT))throw std::runtime_error("角色目录不可用");
+    if(attr==INVALID_FILE_ATTRIBUTES || (attr&FILE_ATTRIBUTE_REPARSE_POINT))throw std::runtime_error("The character folder is unavailable");
     ComPtr<IWICImagingFactory> factory;
     ok(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)));
     bool media=SUCCEEDED(MFStartup(MF_VERSION));
     for(auto& file:paths){
         try {
-            if(state.media.size()>=16)throw std::runtime_error("每次最多选择 16 份素材");
+            if(state.media.size()>=16)throw std::runtime_error("Choose up to 16 files at a time");
             state.media.push_back(add(factory.Get(),state.root,file));
         }catch(const std::runtime_error& e){
             state.rejected++;
-            state.error=dynamic_cast<const fs::filesystem_error*>(&e)?"无法读取素材":e.what();
-        }catch(...){state.rejected++;state.error="无法读取素材";}
+            state.error=dynamic_cast<const fs::filesystem_error*>(&e)?"Couldn't read the file":e.what();
+        }catch(...){state.rejected++;state.error="Couldn't read the file";}
     }
     if(media)MFShutdown();
 }
@@ -293,8 +293,8 @@ DWORD WINAPI selectFiles(LPVOID arg){
         std::vector<wchar_t> buf(65536);
         OPENFILENAMEW ofn={sizeof ofn};
         ofn.hwndOwner=state.owner;
-        ofn.lpstrFilter=L"图片和动画\0*.png;*.jpg;*.jpeg;*.bmp;*.mp4\0图片\0*.png;*.jpg;*.jpeg;*.bmp\0MP4 动画\0*.mp4\0\0";
-        ofn.lpstrTitle=L"选择角色素材（可多选，动画最长 6 秒）";
+        ofn.lpstrFilter=L"Images and animations\0*.png;*.jpg;*.jpeg;*.bmp;*.mp4\0Images\0*.png;*.jpg;*.jpeg;*.bmp\0MP4 animations\0*.mp4\0\0";
+        ofn.lpstrTitle=L"Choose character media (multiple allowed, animations up to 6 seconds)";
         ofn.lpstrFile=buf.data(); ofn.nMaxFile=(DWORD)buf.size();
         ofn.Flags=OFN_ALLOWMULTISELECT|OFN_EXPLORER|OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_DONTADDTORECENT;
         if(GetOpenFileNameW(&ofn)){
@@ -304,8 +304,8 @@ DWORD WINAPI selectFiles(LPVOID arg){
             if(!*item)files.push_back(first);
             else while(*item){files.push_back(first/item); item+=wcslen(item)+1;}
             process(state,files);
-        }else if(CommDlgExtendedError())state.error="打开选择窗口失败，请减少单次选择数量";
-    }catch(...){state.error="打开角色素材失败";}
+        }else if(CommDlgExtendedError())state.error="Couldn't open the file picker. Choose fewer files at once";
+    }catch(...){state.error="Couldn't open the character media";}
     if(SUCCEEDED(init))CoUninitialize();
     state.done=true;
     return 0;

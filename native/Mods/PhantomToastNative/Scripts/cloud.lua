@@ -42,12 +42,12 @@ local function nick(r)
 end
 function cloud.open(r,route,code)
     local device=credential(r)
-    if not device then return nil,"无法读取本机联机凭据。" end
+    if not device then return nil,"Couldn't read this PC's multiplayer credentials." end
     local sock={route=route,code=code,hosting=not code,queue={},nonce=0}
     local wire
     local function write(b)
         if wire and b and wire:send(b) then sock.beat=os.time()+12; return true end
-        return nil,"服务器连接已断开。"
+        return nil,"The server connection was lost."
     end
     local function connect()
         if wire then wire:close() end
@@ -82,11 +82,11 @@ function cloud.open(r,route,code)
         if self.ready and self.hosting and self.digest then return signed(cmd,true) end
     end
     function sock:send(peer,payload)
-        if not self.ready then return nil,"正在重新连接，请稍后再试。" end
+        if not self.ready then return nil,"Reconnecting. Try again shortly." end
         if route=="A" then return write(payload) end
         if self.box then
             payload=self.box:encode(peer,payload)
-            if not payload then return nil,"加密消息过长或密钥失效。" end
+            if not payload then return nil,"The encrypted message is too long or the key has expired." end
         end
         return write(string.pack(">c1I4","D",peer)..payload)
     end
@@ -97,14 +97,14 @@ function cloud.open(r,route,code)
         return "error",0,message,reason
     end
     local function retry(now)
-        if route~="A" or not sock.resume or not r.seat then return failed("连接失败，请检查服务器或网络。") end
+        if route~="A" or not sock.resume or not r.seat then return failed("Connection failed. Check the server or your network.") end
         sock.expires=sock.expires or now+(r.view and 175 or 25)
-        if now>=sock.expires then return failed("重连保留时间已结束。") end
+        if now>=sock.expires then return failed("The time allowed for reconnecting has ended.") end
         if wire then wire:close();wire=nil end
         sock.ready=nil
         sock.delay=math.min(15,(sock.delay or 1)*2)
         sock.retry=now+sock.delay
-        r.matchError="连接中断，正在自动重连…"
+        r.matchError="Connection lost. Reconnecting…"
         r.reconnecting=true
     end
     local function init()
@@ -140,22 +140,22 @@ function cloud.open(r,route,code)
             local op=msg:sub(1,1)
             if op=="T" and msg:sub(2,2)==" " then
                 local k,t=msg:match("^T (%x+) (%d+)$")
-                if not k or #k~=64 then return failed("会话认证失败。") end
+                if not k or #k~=64 then return failed("Session authentication failed.") end
                 self.session,self.offset,self.rekey=k,tonumber(t)-now,now+660
                 if not self.started then
                     self.started=true
-                    if not init() then return failed("无法提交房间请求。") end
+                    if not init() then return failed("Couldn't submit the room request.") end
                 end
             elseif op=="E" then
                 if msg=="E404" and self.expires then return retry(now) end
-                return failed(({E429="房间数量或建房频率已达上限，请稍后再试。",E404="房间不存在、已满或已开局。",
-                    ECLOSED="房间已解散。"})[msg] or "服务器拒绝了连接。",msg=="E429" and "E429" or "rejected")
+                return failed(({E429="Too many rooms or room requests. Try again later.",E404="The room doesn't exist, is full or has started.",
+                    ECLOSED="The room was closed."})[msg] or "The server refused the connection.",msg=="E429" and "E429" or "rejected")
             elseif not self.ready then
                 local roomCode,pid=msg:match("^H ([AC]20%-%x+) (%w+)$")
                 local resume
                 if not pid then pid,resume=msg:match("^J (%w+) ([AC]20%-%x+)$") end
                 if route=="S" then roomCode,pid=msg:match("^H (S20%-%x+) (%w+)$") end
-                if not pid or #pid~=32 then return failed("房间协议不匹配。") end
+                if not pid or #pid~=32 then return failed("Room protocol mismatch.") end
                 self.ready,self.resume,self.playerId=true,roomCode or resume,pid
                 self.expires,self.delay,r.reconnecting,r.matchError=nil,nil,nil,nil
                 if route=="S" then return "hosted",0,roomCode end
@@ -166,12 +166,12 @@ function cloud.open(r,route,code)
                 else
                     if self.hosting and r.config.private_cipher=="on" and not r.public then
                         self.cipherKey=r.random()
-                        if not self.cipherKey then return failed("无法创建私密房间。") end
+                        if not self.cipherKey then return failed("Couldn't create the private room.") end
                     end
                     if self.cipherKey then
                         local key=(roomCode or self.code):sub(5)
                         self.box=require("private_relay").new(r,key,self.cipherKey,self.hosting)
-                        if not self.box then return failed("无法启用私密传输。") end
+                        if not self.box then return failed("Couldn't enable private transport.") end
                         r.encrypted=true
                     end
                     if roomCode then return "hosted",0,roomCode:sub(5) end
@@ -186,7 +186,7 @@ function cloud.open(r,route,code)
                 if (tag==77 or tag==82 or tag==68) and msg:byte(2)==1 then
                     local raw=r.wire(1,self.last or "",msg)
                     if not raw then
-                        if self.sync then return failed("房间状态无法恢复。") end
+                        if self.sync then return failed("Couldn't restore the room.") end
                         self.sync=true;write("SYNC")
                     else
                         self.last,self.sync=raw,nil
@@ -199,9 +199,9 @@ function cloud.open(r,route,code)
             elseif op=="B" and route=="C" then
                 local i=2
                 while i<=#msg do
-                    if i+1>#msg then return failed("无效的中继消息。") end
+                    if i+1>#msg then return failed("Invalid relay message.") end
                     local size=string.unpack(">I2",msg,i);i=i+2
-                    if size<6 or i+size-1>#msg or msg:sub(i,i)~="D" then return failed("无效的中继消息。") end
+                    if size<6 or i+size-1>#msg or msg:sub(i,i)~="D" then return failed("Invalid relay message.") end
                     self.queue[#self.queue+1]=msg:sub(i,i+size-1);i=i+size
                 end
             elseif op=="D" and #msg>5 then
@@ -211,7 +211,7 @@ function cloud.open(r,route,code)
                     if self.box then
                         payload=self.box:decode(peer,payload)
                         if not payload then
-                            if not self.hosting then return failed("私密房间消息校验失败。") end
+                            if not self.hosting then return failed("A private room message failed verification.") end
                             self:drop(peer)
                         end
                     end
@@ -221,10 +221,10 @@ function cloud.open(r,route,code)
                 local peer=tonumber(msg:sub(2))
                 if self.box then self.box:drop(peer) end
                 return "closed",peer
-            else return failed("中继状态异常。") end
+            else return failed("Unexpected relay state.") end
         end
     end
-    if not connect() then return nil,"无法连接联机服务器。" end
+    if not connect() then return nil,"Couldn't connect to the multiplayer server." end
     return sock
 end
 return cloud

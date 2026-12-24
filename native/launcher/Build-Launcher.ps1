@@ -16,7 +16,7 @@ if ($Development) {
 New-Item -ItemType Directory -Path $Destination -Force | Out-Null
 & $csc @flags /target:winexe /main:PhantomToast.Native.Program "/out:$Destination\together.exe" @files
 if ($LASTEXITCODE -ne 0) { throw 'Launcher build failed.' }
-& $csc @flags /target:winexe /main:PhantomToast.Native.StandaloneUpdater "/out:$Destination\检查更新.exe" @files
+& $csc @flags /target:winexe /main:PhantomToast.Native.StandaloneUpdater "/out:$Destination\Check for Updates.exe" @files
 if ($LASTEXITCODE -ne 0) { throw 'Standalone updater build failed.' }
 if ($WithTests) {
     & $csc @flags /target:exe /main:PhantomToast.Native.UpdaterTests "/out:$Destination\UpdaterTests.exe" @files (Join-Path $PSScriptRoot 'tests\UpdaterTests.cs')

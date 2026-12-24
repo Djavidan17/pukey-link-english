@@ -6,7 +6,7 @@ import { resolve, extname, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Match, config } from './engine.mjs';
 
-const root = fileURLToPath(new URL('./public/', import.meta.url));
+const root = fileURLToPath(new URL('./output/地狱酒局-0.1.0/后续工作稿/public/', import.meta.url));
 const version = '0.1.0';
 const mime = {
   '.html': 'text/html; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',

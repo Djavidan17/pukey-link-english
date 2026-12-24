@@ -10,7 +10,7 @@ use std::{
     slice,
 };
 pub const MAX: usize = 16384;
-const KEYS:&str="version players cups local round phase active selfId shuffleId trickQueue dice settings hostId kind order direction winner summary log activeSouls rules ruleTarget roundLimitCard roundBanCard coins rerollCost offer last resultVersion performanceVersion resultRevealed lastRolls diceSides awaitingDiscard waitingSeats turnMs mode speed cap stage bout strong femmeCap id name seat role intox lives cards selected departed forbidden soulKey status portrait played meterStatuses key short detail effect drink multiplier description stages cost reward abv slot selectedBy broken boosted visible limitedCard bannedCard canSwap soulOptions need overflow discardNeed rewards bottles uid symbol target level gate required details disabled turns sequence votes skipped player roundKind candidates results history leader entries animationCups delta before value overkill point revision leaders drinks tricks degrees water count 1 2 3 4";
+const KEYS:&str="version players cups local round phase active selfId shuffleId trickQueue dice settings hostId kind order direction winner summary log activeSouls rules ruleTarget roundLimitCard roundBanCard coins rerollCost offer last resultVersion performanceVersion resultRevealed lastRolls diceSides awaitingDiscard waitingSeats turnMs mode speed cap stage bout strong femmeCap id name seat role intox lives cards selected departed forbidden soulKey status portrait played meterStatuses key short detail effect drink multiplier description stages cost reward abv slot selectedBy broken boosted visible limitedCard bannedCard canSwap soulOptions need overflow discardNeed rewards bottles uid symbol target level gate required details disabled turns sequence votes skipped player roundKind candidates results history leader entries animationCups delta before value overkill point revision leaders drinks tricks degrees water count 1 2 3 4 coinBalances guest femme discardReward victoryIncome menuReward menuBreakdown base special sameCount duelRules duelRewards duelMenus";
 fn keys() -> &'static [&'static str] {
     static K: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
     K.get_or_init(|| KEYS.split_ascii_whitespace().collect())
@@ -112,11 +112,13 @@ pub fn sign(key: &[u8], data: &[u8]) -> String {
 }
 pub fn validated(v: &V) -> Option<u64> {
     let rev = v["version"].as_u64()?;
+    let duel = v["settings"]["mode"] == "duel" && v["players"].as_array()?.len() == 2;
     if rev == 0
-        || !matches!(
-            v["phase"].as_str()?,
-            "dice" | "souls" | "direction" | "act" | "result" | "ended"
-        )
+        || !match v["phase"].as_str()? {
+            "dice" | "souls" | "direction" | "act" | "result" | "ended" => true,
+            "choose-rule" | "review-rule" | "choose-menu" | "review-menu" => duel,
+            _ => false,
+        }
         || !(1..=4).contains(&v["selfId"].as_u64()?)
         || !(2..=4).contains(&v["players"].as_array()?.len())
         || !v["local"]["cards"].is_array()
@@ -354,6 +356,32 @@ pub unsafe extern "C" fn jg_wire(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn duel_wire_roundtrip() {
+        assert_eq!(key("4", true).as_deref(), Some("118"));
+        assert_eq!(key("coinBalances", true).as_deref(), Some("119"));
+        let mut v = json!({
+            "version":1, "selfId":2, "settings":{"mode":"duel"},
+            "players":[{"id":1,"name":"A","cards":0},{"id":2,"name":"B","cards":0}],
+            "cups":[], "trickQueue":[], "local":{"cards":[]},
+            "coinBalances":{"guest":0,"femme":0}, "discardReward":20
+        });
+        for phase in ["choose-menu", "review-menu", "choose-rule", "review-rule"] {
+            v["phase"] = json!(phase);
+            for resume in [false, true] {
+                let frame = packet(None, &v, resume).unwrap();
+                assert_eq!(unpack(None, &frame), Some(v.clone()));
+            }
+            v["settings"]["mode"] = json!("party");
+            assert!(packet(None, &v, false).is_none());
+            v["settings"]["mode"] = json!("duel");
+        }
+        v["phase"] = json!("unknown");
+        assert!(packet(None, &v, false).is_none());
+        v["phase"] = json!("act");
+        v["unexpected"] = json!(true);
+        assert!(packet(None, &v, false).is_none());
+    }
     #[test]
     fn rejects() {
         for x in [

@@ -173,7 +173,9 @@ function scene.barAsset(path)
     local list
     if path:find("EVENT_090") then
         list=commands(command("Intro"),gate,command("NormalRoom"))
-    elseif path:find("EVENT_100") then
+    elseif path:find("EVENT_020") then
+        list=commands(command("Defeat"))
+    elseif path:find("EVENT_100") or path:find("CS_Battle_GameOver") then
         list=commands(command("BCS_ChobiCommand_AchieveEnding"),command("BCS_ChobiCommand_ShowEnding"),
             command("BCS_ChobiCommand_WaitNext"),command("BCS_ChobiCommand_HideEnding"),command("Retry"))
     end
@@ -188,7 +190,7 @@ function ctx.construct(path,outer)
     return {name=path:match("BCS_ChobiCommand_(.+)$"),RequiredContextClass=contextClass}
 end
 function scripts:CreateInstance(pc,source,_,cls)
-    if source.path:find("EVENT_090") then
+    if source.path:find("EVENT_090") or source.path:find("EVENT_020") then
         local task=script(27,"visit","CBS_Command_Wait")
         function task:GetContext() return {} end
         function task:Start(asset)
@@ -498,6 +500,17 @@ for _,kind in ipairs({"AchieveEnding","ShowEnding","WaitNext","HideEnding"}) do
 end
 instances={}
 assert(waiting.tick(s,r,{},now)=="ending" and s.ending)
+for _,role in ipairs({"guest","femme"}) do
+    local ending=waiting.duelEnding(ctx,s.p,role)
+    local intro=role=="guest" and "Intro" or "Defeat"
+    assert(events[#events]==intro..",BCS_ChobiCommand_ShowEnding,BCS_ChobiCommand_WaitNext,BCS_ChobiCommand_HideEnding")
+    now=now+1
+    assert(waiting.duelPlaying(ending))
+    instances[1].GetSourceAsset=function() return nil end
+    assert(waiting.duelPlaying(ending))
+    instances={}
+    assert(not waiting.duelPlaying(ending))
+end
 scripts.RunningInstances.ForEach=function() error("Read a script after ending") end
 assert(waiting.tick(s,r,{},now)=="ending")
 waiting.close(s,true)

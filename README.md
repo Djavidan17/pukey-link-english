@@ -1,12 +1,12 @@
 # 《酒鬼女神的酒诡 朋友的酒（PUKEY GODDESS SHOT TRICK Phantom Toast）》联机模组
 
-碳十一制作的 Windows 非官方联机 Mod。在 Steam 原版游戏进程内提供 2～4 人「酒客」模式，可在裁度局或娱乐场开房、匹配。常规模式有 3 条命，极速模式只有 1 条命。
+碳十一制作的 Windows 非官方联机 Mod。支持 2～4 人酒客、酒鬼模式和娱乐场双人梵·醺儿模式。娱乐场 Steam P2P 酒客、酒鬼房会自动分享当前选用的自定义角色素材（含原始 MP4），请只选择愿意分享的内容。
 
 ## 安装与更新
 
-[v1.3.2 更新说明和已知问题](https://github.com/carbondioxidec3d2/pukey-link/releases/tag/v1.3.2)
+[v2.0.0 更新说明和已知问题](https://github.com/carbondioxidec3d2/pukey-link/releases/tag/v2.0.0)
 
-[下载《朋友的酒》v1.3.2 联机模组（ZIP）](https://github.com/carbondioxidec3d2/pukey-link/releases/download/v1.3.2/PhantomToast-Native-1.3.2.zip)，完整解压到新文件夹后启动 `together.exe`。**协议 20，请同桌玩家一起更新。** 需要安装并登录 Steam，支持原版 Build 27229662、27263398 和 27430232（原版 1.0.3）。进入主菜单后选择「联机游戏」。
+[下载《朋友的酒》v2.0.0 联机模组（ZIP）](https://github.com/carbondioxidec3d2/pukey-link/releases/download/v2.0.0/PhantomToast-Native-2.0.0.zip)，完整解压到新文件夹后启动 `together.exe`。**协议 20，请同桌玩家一起更新。** 需要安装并登录 Steam，支持原版 Build 27229662、27263398 和 27430232（原版 1.0.3）。进入主菜单后选择「联机游戏」。
 
 **聊天和表情**　在 3D 酒馆自由探索或对局中按 T 或 Enter 打开聊天，Enter 发送，Esc 收起。输入时角色移动和视角会锁定。按 Win + 空格切换系统输入法，按 Ctrl + V 粘贴。点发送旁的笑脸可发送聊天表情。长按 E 打开轮盘，选择表情后松开 E，角色头顶就会显示表情。轮盘打开时可按 A / D 翻页。12 个表情已随包提供。
 

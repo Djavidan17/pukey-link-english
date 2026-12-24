@@ -289,6 +289,17 @@ local function drawRow(u,v,e,now)
         -- margin while allowing short IDs to pull the message left.
         -- The font outline adds a few pixels beyond the nominal glyph width.
         -- Keep a stable one-space gap even for a one-character Chinese ID.
+        local maxName=math.max(80,v.wide-176)
+        if pixels>maxName then
+            local out,n="",0
+            for _,cp in utf8.codes(name) do
+                local add=cp<128 and 11 or 19
+                if n+add>maxName-22 then break end
+                out=out..utf8.char(cp);n=n+add
+            end
+            name=out.."..."
+            pixels=n+22
+        end
         bodyX=math.max(42,math.min(v.wide-40,pixels+18))
     end
     if v.bodyX~=bodyX then
@@ -306,7 +317,7 @@ local function drawRow(u,v,e,now)
     end
     if v.entry~=e then
         v.entry=e
-        text(v.name,e and e.name or "")
+        text(v.name,name)
         text(v.body,e and not e.icon and e.text or "")
     end
     animate(u,v.icon,e and e.icon,e and (now-e.time)*1000)

@@ -32,6 +32,67 @@ function firstRound(match) {
   match.act(match.active, { type: 'direction', direction: 1 });
   return [...match.roundOrder];
 }
+test('drunk starts clockwise immediately, with a sorted menu, hidden cups and no cards', () => {
+  for (const size of [2, 3, 4]) for (const speed of ['normal', 'fast']) {
+    const m = fixture({mode:'drunk', speed, cap:94}, size);
+    const first = Number(m.active);
+    assert.equal(m.phase, 'act');
+    assert.equal(m.cups.length, 2 * size - 1);
+    assert.equal(m.dice, null);
+    assert.throws(() => m.act(m.active, {type:'choose-soul', choice:1}));
+    assert.throws(() => m.act(m.active, {type:'play', card:1}));
+    for (let round=0; round<6; ++round) {
+      for (let seat=0; seat<size; ++seat) {
+        const id = String((first + round + seat) % size);
+        assert.equal(m.active, id);
+        const v = m.view(id);
+        assert.equal(v.direction, 1);
+        assert.deepEqual([v.rules,v.activeSouls,v.local.cards], [[],[],[]]);
+        const bonus = (round+1)%3===0 ? 1 : 0;
+        assert.equal(v.offer.length, 2*size-1+bonus);
+        assert.equal(v.offer.filter(d=>['water','spirit'].includes(d.key)).length,bonus);
+        assert.deepEqual(v.offer.map(d=>d.key),m.cups.map(c=>c.key).sort());
+        assert.ok(v.offer.every(d=>!d.reward && !d.id && !d.slot));
+        assert.ok(!v.local.soulOptions && v.cups.every(c => !c.visible));
+        const cup=m.cups[m.cups.length-1-seat];
+        cup.abv = 1;
+        m.act(id, {type:'confirm-cups', cups:[cup.id]});
+      }
+      assert.equal(m.phase, 'result');
+      for (const p of m.players) {
+        assert.equal(p.hand.length, 0);
+        assert.equal(p.lives, speed === 'fast' ? 1 : 3);
+        assert.deepEqual(m.view(p.id).local.rewards.cards, []);
+      }
+      m.act(m.hostId, {type:'continue'});
+    }
+  }
+});
+test('drunk extra cup skips a penalty at a multiple of three', () => {
+  const m = fixture({mode:'drunk'},4);
+  m.round = 3;
+  m.beginRound(m.players.map(p=>p.id),'penalty');
+  assert.equal(m.round,3);
+  assert.equal(m.cups.length,7);
+  assert.equal(m.roundOffer.length,7);
+});
+
+test('drunk penalties keep the current order, skip eliminated seats and break exact ties without dice', () => {
+  const m = fixture({mode:'drunk'});
+  const [a,b,c,d] = m.order;
+  m.phase = 'result';
+  m.penalty = [c,a];
+  m.player(b).lives = 0;
+  m.reseat = true;
+  m.continue();
+  assert.deepEqual(m.roundOrder, [a,c]);
+  m.penalty = [];
+  m.continue();
+  assert.deepEqual(m.roundOrder, [c,d,a]);
+  m.decideWinner([a,c].map(id => ({id,excess:1,cap:34})));
+  assert.equal(m.phase,'ended');
+  assert.ok([a,c].includes(m.winner));
+});
 test('party redraws only free slots at each handoff, preserving cup identity and private knowledge', () => {
   for (const size of [2, 3, 4]) {
     const match = fixture({}, size);
@@ -1309,8 +1370,27 @@ test('terminal settlement skips pending penalty for final survivor; duel has a h
   assert.equal(duel.last.entries[1].cups.length, 1);
 });
 
+test('targeted awards count each active rule once, including ties but not previews', () => {
+  const m = fixture({}, 3);
+  m.chooseRules = () => ['double'];
+  firstRound(m);
+  for (const [i,rules] of [[0,['asta','decree']], [1,['last','favor']], [2,['limit','ban']]]) {
+    m.anchor = m.players[i].id;
+    m.rules = rules;
+    m.view('0');
+    m.beginActions();
+    m.view('0');
+    m.view('1');
+  }
+  m.end('0');
+  const award = m.summary.leaders.ruleTarget;
+  assert.equal(award.count,2);
+  assert.deepEqual(award.players.map(p=>p.id),['0','1']);
+});
+
 test('match summary ranks actual cups and successful plays across rounds, including departed players', () => {
   const match = fixture({ cap: 94 }, 3);
+  match.chooseRules = () => ['double'];
   firstRound(match);
   match.rules = [];
   match.limitedCard = null;
@@ -1351,7 +1431,8 @@ test('match summary ranks actual cups and successful plays across rounds, includ
       drinks: { count: 1, players: playerIds },
       tricks: { count: 1, players: [playerIds[2]] },
       degrees: { count: 18, players: [playerIds[2]] },
-      water: { count: 1, players: playerIds }
+      water: { count: 1, players: playerIds },
+      ruleTarget: { count: 0, players: [] }
     }
   };
   assert.deepEqual(match.view(host.id).summary, summary);
@@ -1439,4 +1520,422 @@ test('four HTTP clients complete a match, with revision guards and independent s
   }
   assert.equal(view.phase, 'ended');
   assert.ok(view.winner);
+});
+
+test('human duel: private 5 choose 3, role checks and guest-first round after refreshing', () => {
+  const m = fixture({mode:'duel', humanDuel:true}, 2);
+  const [guest, fam] = m.players;
+  assert.equal(m.view(fam.id).players[1].cap,168);
+  assert.equal(m.coins,0);
+  assert.equal(m.phase,'souls');
+  assert.equal(m.view(fam.id).local.soulOptions,undefined);
+  assert.equal(new Set(guest.soulOptions).size,5);
+  assert.throws(()=>m.act(fam.id,{type:'duel-souls',choice:7}));
+  for(const choice of [0,1,3,15,32,63]) assert.throws(()=>m.act(guest.id,{type:'duel-souls',choice}));
+  guest.soulOptions=['charity','blessed','cursed1','drunkard','asmoretto'];
+  m.act(guest.id,{type:'duel-souls',choice:7});
+  assert.equal(guest.baseCap,44);
+  assert.equal(guest.hand.length,3);
+  m.coins=150;
+  for(let round=1;round<=3;round++) {
+    const menus=m.view(fam.id).local.duelMenus;
+    assert.equal(m.view(guest.id).local.duelMenus,undefined);
+    assert.notDeepEqual(menus[0],menus[1]);
+    assert.deepEqual(m.view(guest.id).cups,[]);
+    assert.throws(()=>m.act(guest.id,{type:'choose-menu',choice:1}));
+    m.act(fam.id,{type:'choose-menu',choice:1});
+    const balance=m.coins, famBalance=m.coinsFor(fam), credit=m.deckBonus(menus[1]);
+    m.act(guest.id,{type:'reroll'});
+    assert.equal(m.phase,'choose-menu');
+    assert.equal(m.active,fam.id);
+    assert.equal(m.coins,balance-50);
+    assert.equal(m.coinsFor(fam),famBalance);
+    assert.deepEqual(m.menus[1].offer,menus[1]);
+    assert.notDeepEqual(m.menus[0].offer,menus[0]);
+    assert.equal(m.view(guest.id).local.duelMenus,undefined);
+    m.act(fam.id,{type:'choose-menu',choice:2});
+    m.act(guest.id,{type:'lock-in'});
+    assert.equal(m.coins,balance-50+credit);
+    assert.equal(m.coinsFor(fam),famBalance+credit);
+    assert.deepEqual(m.roundOffer,menus[1]);
+    assert.equal(m.active,guest.id);
+    assert.equal(m.canSwap(guest),true);
+    assert.throws(()=>m.act(guest.id,{type:'reroll'}));
+    m.act(guest.id,{type:'confirm-cups',cups:[1]});
+    m.act(fam.id,{type:'confirm-cups',cups:[2]});
+    assert.equal(m.coins,balance-50+credit+Math.max(0,m.cups[0].abv));
+    assert.equal(m.coinsFor(fam),famBalance+credit+Math.max(0,m.cups[1].abv));
+    m.continue();
+  }
+  assert.equal(m.phase,'souls');
+  assert.equal(m.view(fam.id).local.soulOptions,undefined);
+  assert.equal(m.view(guest.id).local.soulOptions.length,3);
+  assert.throws(()=>m.act(fam.id,{type:'duel-souls',choice:1}));
+  for (const choice of [0,3,7,8]) assert.throws(()=>m.act(guest.id,{type:'duel-souls',choice}));
+  m.act(guest.id,{type:'duel-souls',choice:1});
+  assert.equal(m.chosenSouls.size,4);
+  assert.equal(m.phase,'choose-rule');
+  assert.equal(m.view(guest.id).local.duelRules,undefined);
+  assert.equal(new Set(m.rulePool).size,3);
+  m.rulePool=['ban','double','triple'];
+  m.act(fam.id,{type:'choose-rule',choice:1});
+  assert.equal(m.view(guest.id).rerollCost,100);
+  m.coins=99;
+  assert.throws(()=>m.act(guest.id,{type:'change-rule'}),/硬币不足/);
+  assert.equal(m.coins,99);
+  assert.deepEqual(m.rules,['ban']);
+  m.coins=100;
+  m.act(guest.id,{type:'change-rule'});
+  assert.equal(m.coins,0);
+  assert.equal(m.phase,'choose-rule');
+  assert.notEqual(m.rulePool[0],'ban');
+  assert.deepEqual(m.rulePool.slice(1),['double','triple']);
+  m.rulePool=['decree','double','triple'];
+  m.act(fam.id,{type:'choose-rule',choice:1});
+  m.coins=199;
+  assert.throws(()=>m.act(guest.id,{type:'change-rule'}));
+  assert.equal(m.coins,199);
+  m.coins=200;
+  m.act(guest.id,{type:'change-rule'});
+  assert.equal(m.coins,0);
+  assert.equal(m.phase,'choose-rule');
+  assert.deepEqual(m.rulePool.slice(1),['double','triple']);
+  assert.ok(!['decree','double','triple'].includes(m.rulePool[0]));
+  assert.deepEqual(m.view(guest.id).rules,[]);
+  assert.equal(m.view(guest.id).local.duelRules,undefined);
+  assert.throws(()=>m.act(guest.id,{type:'lock-in'}));
+  for(const choice of [2,3,1,2]){
+    const before=[...m.rulePool];
+    m.act(fam.id,{type:'choose-rule',choice});
+    const price=m.view(guest.id).rerollCost;
+    if(before[choice-1]==='double') assert.equal(price,200);
+    if(before[choice-1]==='triple') assert.equal(price,300);
+    m.coins=price;
+    m.act(guest.id,{type:'change-rule'});
+    assert.equal(m.coins,0);
+    assert.equal(m.active,fam.id);
+    assert.equal(m.phase,'choose-rule');
+    assert.ok(!before.includes(m.rulePool[choice-1]));
+    before.forEach((key,i)=>{ if(i!==choice-1)assert.equal(m.rulePool[i],key); });
+  }
+  m.act(fam.id,{type:'choose-rule',choice:1});
+  m.act(guest.id,{type:'lock-in'});
+  assert.equal(m.phase,'choose-menu');
+});
+
+test('human duel: every three drinks, no duplicate ranks, exhaust all 18 names',()=>{
+  const m=fixture({mode:'duel',humanDuel:true},2);
+  const [guest,fam]=m.players;
+  assert.deepEqual(m.players.map(p=>p.lives),[1,1]);
+  guest.soulOptions=['charity','cursed2','drunkard','miser','blessed'];
+  m.act(guest.id,{type:'duel-souls',choice:7});
+  const total=m.totals.get(guest.id);
+  total.drinks=2;
+  m.act(fam.id,{type:'choose-menu',choice:1});
+  m.act(guest.id,{type:'lock-in'});
+  m.rules=['double'];
+  m.cups[0].key='water';m.cups[0].abv=0;
+  m.act(guest.id,{type:'confirm-cups',cups:[1]});
+  m.act(fam.id,{type:'confirm-cups',cups:[2]});
+  m.continue();
+  assert.equal(total.drinks,2);
+  assert.equal(m.phase,'choose-menu');
+  total.drinks=48;
+  m.beginRound();
+  const round=m.round;
+  for(let remaining=15;remaining>0;remaining--){
+    assert.equal(m.phase,'souls');
+    assert.equal(m.round,round);
+    const options=m.view(guest.id).local.soulOptions;
+    assert.equal(options.length,Math.min(3,remaining));
+    assert.equal(new Set(options.map(s=>s.key)).size,options.length);
+    assert.ok(options.every(s=>!m.chosenSouls.has(s.key)&&!s.key.startsWith('cursed')));
+    const before=guest.hand.length;
+    m.act(guest.id,{type:'duel-souls',choice:1});
+    if(options[0].key==='blessed') assert.equal(guest.hand.length,before+1);
+  }
+  assert.equal(m.chosenSouls.size,18);
+  assert.ok(m.chosenSouls.has('hope')&&m.chosenSouls.has('charity'));
+  assert.equal(m.phase,'choose-menu');
+  m.beginRound();
+  assert.equal(m.phase,'choose-menu');
+});
+
+test('human duel: first knockout ends the game, simultaneous knockouts restore one life',()=>{
+  for(const out of [[true,false],[false,true],[true,true]]){
+    const m=fixture({mode:'duel',humanDuel:true},2);
+    m.act('0',{type:'duel-souls',choice:7});
+    m.act('1',{type:'choose-menu',choice:1});
+    m.act('0',{type:'lock-in'});
+    for(let i=0;i<2;i++)m.cups[i].abv=out[i]?200:0;
+    m.act('0',{type:'confirm-cups',cups:[1]});
+    m.act('1',{type:'confirm-cups',cups:[2]});
+    if(out.every(Boolean)){
+      assert.equal(m.phase,'result');
+      assert.deepEqual(m.players.map(p=>p.lives),[1,1]);
+    }else{
+      assert.equal(m.phase,'ended');
+      assert.equal(m.winner,out[0]?'1':'0');
+    }
+  }
+});
+
+test('duel designation reveals the guest hand only after lock-in, targets every copy and follows swaps',()=>{
+  for (const rule of ['limit','ban']) {
+    const m=fixture({mode:'duel',humanDuel:true},2);
+    const [guest,fam]=m.players;
+    guest.soulOptions=['cursed1','charity','drunkard','hope','faith'];
+    m.demonGlassProgress=3;
+    m.act('0',{type:'duel-souls',choice:7});
+    guest.intox=20;
+    guest.hand=[m.card('check'),m.card('cool'),m.card('check'),{...m.card('liver'),turns:2,level:0}];
+    m.rulePool=[rule,'water','spirit'];
+    const see=()=>m.view(fam.id).local;
+    assert.equal(m.view(fam.id).players[0].cards,4);
+    assert.equal(see().candidates,undefined);
+    m.act('1',{type:'choose-rule',choice:1});
+    assert.equal(see().candidates,undefined);
+    m.act('0',{type:'lock-in'});
+    assert.deepEqual(see().candidates.map(c=>c.id),['check','cool','check','liver']);
+    assert.deepEqual(see().cards,[]);
+    assert.deepEqual(m.view('0').local.candidates,[]);
+    assert.equal(see().duelMenus,undefined);
+    assert.throws(()=>m.act('0',{type:'designate-card',choice:1}));
+    for(const choice of [0,-1,4,5,1.5]) assert.throws(()=>m.act('1',{type:'designate-card',choice}));
+    for(const type of ['lock-in','refresh-options','choose-menu']) assert.throws(()=>m.act('1',{type,choice:1}));
+    m.act('1',{type:'designate-card',choice:3});
+    assert.throws(()=>m.act('1',{type:'designate-card',choice:2}));
+    assert.equal(see().duelMenus.length,2);
+    m.act('1',{type:'choose-menu',choice:1});
+    m.coins=500;
+    m.act('0',{type:'reroll'});
+    m.act('1',{type:'choose-menu',choice:2});
+    m.act('0',{type:'lock-in'});
+    assert.equal(see()[rule==='limit'?'limitedCard':'bannedCard'].id,'check');
+    const disabled=()=>m.view('0').local.cards.map(c=>!!c.disabled);
+    assert.deepEqual(disabled(),rule==='limit'?[false,true,false,true]:[true,false,true,true]);
+    m.randomCard=()=>m.card('check');
+    m.act('0',{type:'swap-card',card:guest.hand[1].uid});
+    assert.equal(see().candidates[1].id,'check');
+    assert.equal(disabled()[1],rule==='ban');
+    m.beginRound();
+    assert.equal(see().candidates,undefined);
+    assert.equal(m.limitedCard,null);
+    assert.equal(m.bannedCard,null);
+  }
+});
+
+test('duel designation allows continuing if the guest has no active card',()=>{
+  for (const passive of [false,true]){
+    const m=fixture({mode:'duel',humanDuel:true},2);
+    m.demonGlassProgress=3;
+    m.act('0',{type:'duel-souls',choice:7});
+    m.rulePool=['limit','water','spirit'];
+    m.players[0].hand=passive?[{...m.card('badDrunk'),level:0,turns:2}]:[];
+    m.act('1',{type:'choose-rule',choice:1});
+    m.act('0',{type:'lock-in'});
+    assert.equal(m.view('1').local.candidates.length,Number(passive));
+    m.act('1',{type:'designate-card',choice:0});
+    assert.equal(m.view('1').local.duelMenus.length,2);
+    assert.equal(m.limitedCard,null);
+  }
+});
+
+test('duel menu replenishment preserves the unselected deal and pays once after acceptance',()=>{
+  for(const rule of ['armageddon','sudden','water','spirit','asta','decree']){
+    const m=fixture({mode:'duel',humanDuel:true},2);
+    m.demonGlassProgress=3;
+    m.act('0',{type:'duel-souls',choice:7});
+    m.rng=()=>0;
+    m.rulePool=[rule,'double','triple'];
+    m.act('1',{type:'choose-rule',choice:1});
+    m.act('0',{type:'lock-in'});
+    m.coins=500;
+    for(const index of [0,1,1,0,0,1]){
+      const before=[...m.menus], balance=m.coins;
+      m.act('1',{type:'choose-menu',choice:index+1});
+      m.act('0',{type:'reroll'});
+      assert.equal(m.coins,balance-50);
+      assert.equal(m.duelCoins.femme,0);
+      assert.equal(m.menus[1-index],before[1-index]);
+      for(const old of before) assert.notDeepEqual(m.menus[index].offer,old.offer);
+      const offer=m.menus[index].offer;
+      if(rule==='armageddon') assert.ok(offer.every(d=>['water','spirit'].includes(d.key)));
+      if(rule==='sudden') assert.ok(offer.every(d=>d.abv>=5));
+      if(['water','spirit','asta'].includes(rule)) assert.ok(offer.some(d=>d.key===rule));
+      assert.equal(m.active,'1');
+      assert.deepEqual(m.view('0').offer,[]);
+      assert.equal(m.view('0').menuReward,undefined);
+      assert.throws(()=>m.act('0',{type:'reroll'}));
+    }
+    const final=m.menus[0];
+    m.act('1',{type:'choose-menu',choice:1});
+    m.act('0',{type:'lock-in'});
+    assert.equal(m.cups,final.cups);
+    assert.equal(m.coins,200+final.reward);
+    assert.equal(m.duelCoins.femme,final.reward);
+  }
+});
+
+test('duel spending: repeated private refresh, guest price and cursed swap',()=>{
+  for(const [key,factor] of [['water',1],['double',2],['triple',3]]) {
+    const m=fixture({mode:'duel',humanDuel:true},2);
+    const [guest,fam]=m.players;
+    guest.soulOptions=['charity','cursed1','hope','faith','order'];
+    m.demonGlassProgress=3;
+    m.act('0',{type:'duel-souls',choice:7});
+    m.duelCoins={guest:0,femme:450};
+    assert.throws(()=>m.act('0',{type:'refresh-options'}));
+    for(let i=0;i<3;i++){
+      assert.equal(m.view('1').rerollCost,100);
+      m.act('1',{type:'refresh-options'});
+      assert.equal(new Set(m.rulePool).size,3);
+      assert.equal(m.view('0').local.duelRules,undefined);
+    }
+    assert.equal(m.coinsFor(fam),150);
+    m.rulePool=[key,'ban','decree'];
+    m.act('1',{type:'choose-rule',choice:1});
+    m.act('0',{type:'lock-in'});
+    for(let i=0;i<3;i++){
+      assert.equal(m.view('1').rerollCost,50);
+      m.act('1',{type:'refresh-options'});
+      assert.equal(m.menus.length,2);
+    }
+    const menus=m.menus;
+    assert.throws(()=>m.act('1',{type:'refresh-options'}));
+    assert.equal(m.menus,menus);
+    assert.equal(m.coinsFor(fam),0);
+    m.act('1',{type:'choose-menu',choice:1});
+    assert.equal(m.view('0').rerollCost,50*factor);
+    assert.throws(()=>m.act('0',{type:'reroll'}));
+    assert.equal(m.menuIndex,0);
+    m.coins=50*factor;
+    m.act('0',{type:'reroll'});
+    assert.equal(m.phase,'choose-menu');
+    assert.equal(m.coins,0);
+    assert.equal(m.coinsFor(fam),0);
+    m.act('1',{type:'choose-menu',choice:2});
+    m.act('0',{type:'lock-in'});
+    assert.equal(m.coins,menus[1].reward);
+    assert.equal(m.coinsFor(fam),menus[1].reward);
+    assert.throws(()=>m.act('0',{type:'reroll'}));
+    assert.equal(m.view('0').local.cost,100*factor);
+    const card=guest.hand[0].uid;
+    m.coins=100*factor-1;
+    assert.throws(()=>m.act('0',{type:'swap-card',card}));
+    assert.equal(guest.hand[0].uid,card);
+    m.coins++;
+    assert.throws(()=>m.act('0',{type:'swap-card',card:-1}));
+    assert.equal(m.coins,100*factor);
+    m.act('0',{type:'swap-card',card});
+    assert.equal(m.coins,0);
+    assert.equal(m.coinsFor(fam),menus[1].reward);
+    assert.equal(m.canSwap(guest),false);
+  }
+});
+
+test('duel menu with a 1.5 multiplier stays integer-only on the wire',()=>{
+  const m=fixture({mode:'duel',humanDuel:true},2);
+  const ids=Object.keys(config.drinks);
+  const drinks=[2,2,5].map(i=>({key:ids[i-1],abv:config.drinks[ids[i-1]].abv}));
+  assert.deepEqual(m.deckBreakdown(drinks),{base:11,special:5,sameCount:2,reward:24});
+});
+
+test('Build 27430232 CalcDrinkDeckBonus, discard payout and wallet cap',()=>{
+  const m=fixture({mode:'duel',humanDuel:true},2);
+  const ids=Object.keys(config.drinks);
+  for(const [a,b,c,bonus] of [[1,2,3,3],[1,1,1,6],[5,6,7,36],[1,1,2,10],[1,2,2,16],[2,8,10,50],[3,3,3,0],[3,3,4,4],[5,5,2,25],[8,9,10,60]]) {
+    for(const [rules,mult] of [[[],1],[['double'],2],[['triple'],3]]) {
+      m.rules=rules;
+      const drinks=[a,b,c].map(i=>({key:ids[i-1],abv:config.drinks[ids[i-1]].abv*mult}));
+      assert.equal(m.deckBonus(drinks),bonus*mult);
+    }
+  }
+  m.rules=[];
+  m.act('0',{type:'duel-souls',choice:7});
+  m.act('1',{type:'choose-menu',choice:1});
+  m.act('0',{type:'lock-in'});
+  const guest=m.players[0];
+  m.draw(guest,Array.from({length:8-guest.hand.length},()=>m.card('check')));
+  const before=m.coins;
+  m.act(guest.id,{type:'discard-cards',cards:[guest.hand[0].uid]});
+  assert.equal(m.coins,before+20);
+  m.credit(999);
+  assert.equal(m.coins,999);
+});
+
+test('human duel: miser doubles income only, including the menu preview',()=>{
+  const m=fixture({mode:'duel',humanDuel:true},2);
+  m.rng=n=>n-1;
+  m.players[0].soulOptions=m.drawSoulOptions(5);
+  assert.equal(m.view('0').local.soulOptions[0].key,'miser');
+  m.demonGlassProgress=3;
+  m.act('0',{type:'duel-souls',choice:7});
+  m.rulePool=['decree','double','triple'];
+  m.act('1',{type:'choose-rule',choice:1});
+  m.coins=200;
+  m.act('0',{type:'change-rule'});
+  assert.equal(m.coins,0);
+  m.act('1',{type:'choose-rule',choice:3});
+  m.act('0',{type:'lock-in'});
+  assert.equal(m.view('0').discardReward,120);
+  assert.equal(m.deckBonus(Array(3).fill({key:Object.keys(config.drinks)[0],abv:3})),36);
+  const reward=m.view('1').local.duelRewards[0];
+  m.act('1',{type:'choose-menu',choice:1});
+  assert.equal(m.view('0').menuReward,reward);
+  m.act('0',{type:'lock-in'});
+  assert.equal(m.coins,reward);
+});
+
+test('human duel: full menu payouts and per-drinker ABV before status effects',()=>{
+  for (const [rule, mult, miser] of [['decree',1,false],['double',2,false],['triple',3,true]]) {
+    const m=fixture({mode:'duel',humanDuel:true},2);
+    const [guest,fam]=m.players;
+    guest.soulOptions=['charity','hope',miser?'miser':'faith','justice','order'];
+    m.act('0',{type:'duel-souls',choice:7});
+    m.rules=[rule];
+    m.prepareMenus();
+    m.act('1',{type:'choose-menu',choice:1});
+    const reward=m.view('0').menuReward;
+    m.act('0',{type:'lock-in'});
+    assert.deepEqual(m.duelCoins,{guest:reward,femme:reward});
+    m.fillCups(['hellquila','water','hellmouth']);
+    guest.turn.need=2;
+    const id=key=>m.cups.find(c=>c.key===key).id;
+    m.act('0',{type:'confirm-cups',cups:[id('water'),id('hellquila')]});
+    assert.deepEqual(m.duelCoins,{guest:reward,femme:reward});
+    m.act('1',{type:'confirm-cups',cups:[id('hellmouth')]});
+    const factor=mult*(miser?2:1);
+    assert.deepEqual(m.duelCoins,{guest:reward+5*factor,femme:reward+factor});
+    if(rule==='decree') assert.equal(fam.intox,0);
+  }
+});
+
+test('human duel: water pays zero, balances capped separately',()=>{
+  const m=fixture({mode:'duel',humanDuel:true},2);
+  m.act('0',{type:'duel-souls',choice:7});
+  m.act('1',{type:'choose-menu',choice:1});
+  m.act('0',{type:'lock-in'});
+  m.duelCoins={guest:7,femme:997};
+  m.fillCups(['water','spirit','hellquila']);
+  const id=key=>m.cups.find(c=>c.key===key).id;
+  m.act('0',{type:'confirm-cups',cups:[id('water')]});
+  m.act('1',{type:'confirm-cups',cups:[id('spirit')]});
+  assert.deepEqual(m.duelCoins,{guest:7,femme:999});
+});
+
+test('human duel: original victory reward and ten-point overkill boundary',()=>{
+  for(const [overflow,expected] of [[0,336],[9,354],[10,406],[11,413]]) {
+    const m=fixture({mode:'duel',humanDuel:true},2);
+    m.act('0',{type:'duel-souls',choice:7});
+    m.act('1',{type:'choose-menu',choice:1});
+    m.act('0',{type:'lock-in'});
+    m.players[1].intox=167;
+    m.cups[0].abv=0;
+    m.cups[1].abv=1+overflow;
+    m.act('0',{type:'confirm-cups',cups:[1]});
+    m.act('1',{type:'confirm-cups',cups:[2]});
+    assert.equal(m.winner,'0');
+    assert.equal(m.victoryIncome,expected);
+  }
 });

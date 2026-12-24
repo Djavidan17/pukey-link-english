@@ -100,7 +100,7 @@ static int submit(lua_State *L) {
     size_t n, m;
     const char *host = luaL_checklstring(L,1,&m);
     const char *data = luaL_checklstring(L,2,&n);
-    if (strcmp(host,"jiugui.youyishe.vip") || !m || m > 253 || strspn(host,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") != m ||
+    if (strcmp(host,"pukeylink.xyz") || !m || m > 253 || strspn(host,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") != m ||
         !n || n > sizeof job.body || InterlockedCompareExchange(&job.state,1,0) != 0) return 0;
     HMODULE module;
     // Retain the DLL while Windows owns a worker and cached connection handles.

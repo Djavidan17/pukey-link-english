@@ -272,7 +272,7 @@ namespace PhantomToast.Native
                 }
             }
             catch (ArgumentException) { } // Game already exited.
-            catch (IOException) { Alert("无法接收更新请求，请用 together.exe --check-update 手动检查。"); }
+            catch (IOException) { Alert("无法接收更新请求，请双击模组文件夹中的「检查更新.exe」。"); }
         }
 
         internal static bool Run(string[] args, string version, string home, string project)

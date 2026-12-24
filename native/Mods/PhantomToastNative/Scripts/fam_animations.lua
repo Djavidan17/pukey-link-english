@@ -59,7 +59,7 @@ local drinking = {
 }
 function fam.context(view, intox)
     local settings = view.settings or {}
-    local level = settings.mode == "party" and 5 or settings.stage or 1
+    local level = settings.mode ~= "duel" and 5 or settings.stage or 1
     local round = view.round or (view.last and view.last.round) or 0
     local tenth = level == 5 and round > 0 and round % 10 == 0
     local value = intox or 0

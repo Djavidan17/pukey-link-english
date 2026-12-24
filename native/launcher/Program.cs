@@ -18,10 +18,20 @@ using Microsoft.Win32;
 
 namespace PhantomToast.Native
 {
+    // Separate Windows entry point. Never fall through to game discovery or preparation.
+    internal static class StandaloneUpdater
+    {
+        [STAThread]
+        private static void Main()
+        {
+            UpdateLauncher.Run(new[] { "--check-update" }, Program.Release, Program.Home, Program.Project);
+        }
+    }
+
     internal static class Program
     {
-        private const string Project = "PUKEY_GODDESS_SHOT_TRICK";
-        internal const string Release = "1.3.2";
+        internal const string Project = "PUKEY_GODDESS_SHOT_TRICK";
+        internal const string Release = "2.0.0";
         private const string ExecutableName = Project + "-Win64-Shipping.exe";
         private const string Binary = Project + @"\Binaries\Win64";
         private const string Toc = Project + @"\Content\Paks\" + Project + "-Windows.utoc";
@@ -48,8 +58,18 @@ namespace PhantomToast.Native
             new GameBuild("27263398", "aae6cb98ba6a8cc109ca9708174995a997b34c9e2d7ad2c29d2068f2975ae1b7",
                 "00c693216ea657fa7c85bc3e63359ff469732ec37c39747533037f641e71d212", 0x793C598)
         };
+#if JIUGUI_PROJECT_ROOT
+        private static readonly string Package = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "native");
+        // Keep the runtime path short for .NET Framework and separate from release saves.
+        private static readonly string DevProfile = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhantomToastNative", "Development", Release);
+#else
         private static readonly string Package = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-        private static readonly string Home = Path.Combine(
+#if JIUGUI_DEVELOPMENT
+        private static readonly string DevProfile = Path.Combine(Package, ".sandbox", "dev-v20-" + Release);
+#endif
+#endif
+        internal static readonly string Home = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhantomToastNative", "Versions", Release);
 
         private sealed class ProfileVersionException : InvalidOperationException
@@ -62,7 +82,7 @@ namespace PhantomToast.Native
         {
 #if JIUGUI_DEVELOPMENT
             if (Value(args, "--profile") == null && !args.Contains("--check-update"))
-                args = args.Concat(new[] { "--profile", Path.Combine(Package, ".sandbox", "dev-v20-" + Release) }).ToArray();
+                args = args.Concat(new[] { "--profile", DevProfile }).ToArray();
 #endif
             if (UpdateLauncher.Run(args, Release, Home, Project)) return 0;
             var prepareOnly = args.Contains("--prepare-only");
@@ -178,7 +198,8 @@ namespace PhantomToast.Native
             foreach (var build in SupportedBuilds)
                 if (build.ExecutableHash == executableHash && build.ContentHash == contentHash) return build;
             throw new InvalidOperationException("所选安装的程序或资源版本不一致。当前支持 Steam Build " +
-                string.Join("、", SupportedBuilds.Select(build => build.Id)) + "。");
+                string.Join("、", SupportedBuilds.Select(build => build.Id)) + "。\r\n\r\n" +
+                "如果 Steam 刚更新了原版，请双击模组文件夹中的「检查更新.exe」，查看是否已有兼容新版。");
         }
 
         private static string Prepare(string source, string profile, GameBuild build)

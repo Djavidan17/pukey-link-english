@@ -371,12 +371,19 @@ local function startCommands(s,asset,first,source)
     return task
 end
 
-local function playVisit(s,path)
+local function playVisit(s,path,duel)
     local source=original.barAsset(path,s.valid)
     local asset=s.ctx.construct("/Script/ChobiScript.CBS_ScriptAsset",s.scripts)
-    local final=(s.state.visits or 0)>=2
+    local final=duel or (s.state.visits or 0)>=2
     local n,branch,done=0,false,false
     local function append(cmd)
+        if duel then
+            local kind=cmd:GetFullName():match("^(%S+)")
+            if kind=="BCS_ChobiCommand_RecordOneNight" or kind=="BCS_ChobiCommand_AchieveEnding"
+                or kind=="BCS_ChobiCommand_MarkTipAcquired" or kind=="BCS_ChobiCommand_ShowTutorial"
+                or kind=="BCS_ChobiCommand_SetPlayerInFamRoom" or kind=="BCS_ChobiCommand_SetPlayerLocation"
+                or kind=="BCS_ChobiCommand_SetPlayerRotation" or kind=="CBS_Command_If" then return end
+        end
         n=n+1
         asset.Commands[n]=cmd
     end
@@ -411,6 +418,65 @@ local function playVisit(s,path)
     assert(branch and (not final or done),"Missing Fam story branch")
     local name=asset:GetFullName():match("[^.]+$")
     return startCommands(s,asset,nil,source),name
+end
+
+-- The match world has no search pawn. Keep only the cinematic and its ending card.
+local function playDefeat(s)
+    local source=original.barAsset("/Game/Bacchus/EventScript/Event/EVENT_020/CS_EVENT_020_00.CS_EVENT_020_00",s.valid)
+    local ending=original.barAsset("/Game/Bacchus/EventScript/Battle/CS_Battle_GameOver.CS_Battle_GameOver",s.valid)
+    local asset=s.ctx.construct("/Script/ChobiScript.CBS_ScriptAsset",s.scripts)
+    local n,done=0,false
+    local function copy(_,value)
+        local part=value:get()
+        local kind=part:GetFullName():match("^(%S+)")
+        if kind=="BCS_ChobiCommand_AchieveEnding" then return end
+        n=n+1
+        asset.Commands[n]=part
+        if kind=="BCS_ChobiCommand_HideEnding" then done=true;return true end
+    end
+    source.Commands:ForEach(copy)
+    ending.Commands:ForEach(copy)
+    assert(done,"Missing GameOver card")
+    local name=asset:GetFullName():match("[^.]+$")
+    return startCommands(s,asset,nil,source),name
+end
+
+function M.duelEnding(ctx,p,role)
+    assert(role=="guest" or role=="femme","Missing duel winner role")
+    local s={ctx=ctx,p=p,valid=ctx.valid,scripts=assert(instance("CBS_ScriptSubsystem",ctx.valid))}
+    local world=p.controller:GetWorld()
+    s.worldId=world:GetAddress()
+    local main=original.barActor("BCS_MainGameSubsystem",world,ctx.valid)
+    s.scripts:AbortAll()
+    if main and main.SetDialogueVisible then main:SetDialogueVisible(true,0) end
+    p.surface:SetVisibility(1)
+    p.controller.bEnableClickEvents=true
+    p.controller.bEnableMouseOverEvents=true
+    gameInput(s)
+    local task,name
+    if role=="guest" then
+        task,name=playVisit(s,"/Game/Bacchus/EventScript/Event/EVENT_090/CS_EVENT_090_00.CS_EVENT_090_00",true)
+    else
+        task,name=playDefeat(s)
+    end
+    s.scriptId,s.scriptAsset,s.since=task:GetAddress(),name,os.clock()
+    return s
+end
+
+function M.duelPlaying(s)
+    if not s.valid(s.p.controller) or not s.valid(s.scripts) then return false end
+    local world=s.p.controller:GetWorld()
+    if not s.valid(world) or world:GetAddress()~=s.worldId then return false end
+    local elapsed=os.clock()-s.since
+    if elapsed<0.5 then return true end
+    -- The temporary source is weak. Nested comic scripts can outlive that reference.
+    if not s.scripts:IsAnyScriptRunning() then return false end
+    if elapsed>300 then
+        local task=live(s,s.scriptId,s.scriptAsset)
+        if task then task:Abort() end
+        error("Duel cinematic timed out")
+    end
+    return true
 end
 
 local function run(s,kind,path)

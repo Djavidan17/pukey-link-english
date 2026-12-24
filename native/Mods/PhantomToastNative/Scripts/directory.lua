@@ -14,7 +14,8 @@ local function parse(data,pool)
         if route then route=route:upper() end
         local hint=extra and extra:match("^\t([ -~]+)$")
         if extra and extra~="" and (not hint or #hint>1023 or route=="A") then return end
-        if not id or #id~=8 or (mode~="party" and mode~="fast") or (pool=="A")~=(route=="A") or
+        local duel=mode=="duel" and route=="S" and not quick and (count=="1" or playing and count=="2")
+        if not id or #id~=8 or (not duel and mode~="party" and mode~="fast" and mode~="drunk" and mode~="drunkfast") or (pool=="A")~=(route=="A") or
             #rows>=16 or utf8.len(name)>20 or name:find("[%c<>]") then return end
         rows[#rows+1]={id=id,name=name,mode=mode,count=tonumber(count),route=route,hint=hint,quick=quick,playing=playing}
     end
@@ -50,7 +51,7 @@ local function publishLatency(net,socket,steam,previous)
     if value and value~=previous and socket:publish("NET "..value) then return value end
     return previous
 end
-function directory.new(net,host)
+function directory.new(net,host,log)
     local d={net=net,host=host,pool="A",rows={},page=0,pages=1,nextRead=0,backoff=3,
         quickRetryAt=0,quickRetryMessage=nil}
     function d:request(op,value)
@@ -116,7 +117,7 @@ function directory.new(net,host)
                     self.candidates={}
                     for _,quick in ipairs({true,false}) do
                         for _,row in ipairs(rows) do
-                            if not row.playing and row.quick==quick then self.candidates[#self.candidates+1]=row end
+                            if not row.playing and row.mode~="duel" and row.quick==quick then self.candidates[#self.candidates+1]=row end
                         end
                     end
                     self:nextCandidate()
@@ -144,7 +145,7 @@ function directory.new(net,host)
         local steam=r.code~=nil
         local playing=not not (r.match or r.view or (r.quick and r.quick.playing))
         local wanted=not r.encrypted and (r.wantPublic==true or (r.wantPublic==nil and r.public))
-            and (not steam or count<4 or playing)
+            and (not steam or count<(r.gameMode=="duel" and 2 or 4) or playing)
         if wanted and playing and not steam then
             -- The authoritative server and the relay already know when admission closes.
             if r.posted then r.posted.playing=true end
@@ -158,21 +159,42 @@ function directory.new(net,host)
         local socket=r.socket
         if steam then
             if not r.listing and wanted and now>=(r.listRetry or 0) then
-                r.listing=cloud.open(r,"S")
+                -- NEW is limited per account, even across different Steam lobbies.
+                -- Allow one extra second for the integer clock and network delay.
+                if self.nextSteamNew and now<self.nextSteamNew then
+                    self.hostMessage=("公开登记等待中，%d 秒后重试。"):format(self.nextSteamNew-now)
+                    return
+                end
+                local listing,problem=cloud.open(r,"S")
+                r.listing=listing
                 r.listRetry=now+60
+                if not listing then
+                    self.hostMessage="登记连接失败，稍后重试。"
+                    if log then log("Steam directory open: "..tostring(problem)) end
+                    return
+                end
+                self.hostMessage="正在登记公开房…"
             end
             socket=r.listing
             if not socket then
                 if r.quick and wanted then self.hostMessage="快速房间登记失败，正在等待重试。" end
                 return
             end
-            local event,_,detail=socket:poll()
-            if event=="error" then
+            local event,_,detail,reason=socket:poll()
+            if event=="hosted" then
+                self.nextSteamNew=now+11
+                r.listLimited=nil
+            elseif event=="error" then
                 r.listing,r.posted,r.publicPass=nil,nil,nil
-                local limited=detail=="房间数量或建房频率已达上限，请稍后再试。"
-                r.listRetry=now+(limited and 300 or 60)
-                self.hostMessage=r.quick and (limited and "快速房间登记受限，5 分钟后自动重试。" or "快速房间登记失败，正在等待重试。")
-                    or "公开登记失败，可通过 Steam 邀请好友。";return
+                local limited=reason=="E429"
+                local delay=limited and (r.listLimited and 300 or 12) or 60
+                r.listLimited=limited
+                r.listRetry=now+delay
+                if log then log(("Steam directory %s %s: %s; retry=%ds"):format(
+                    r.gameMode,reason or "connection",tostring(detail),delay)) end
+                self.hostMessage=limited and (delay==12 and "登记受限，12 秒后重试。" or "登记受限，5 分钟后重试。")
+                    or (reason=="rejected" and "登记被拒，稍后重试。" or "登记连接中断，稍后重试。")
+                return
             end
         end
         if not socket or not socket.ready then return end
@@ -232,6 +254,9 @@ function directory.new(net,host)
         if not item then return end
         local parts={item.op,item.value or 0}
         if item.op~="OPEN" then parts[3]=item.op=="LIST" and item.value==self.page and self.tag or "-" end
+        -- Opt in only on the Steam list. Older clients reject unknown modes.
+        if item.op=="LIST" and item.pool=="S" then parts[3]="U"..parts[3] end
+        if item.op~="OPEN" then parts[3]="D"..parts[3] end
         if item.op=="LIST" then parts[3]=(item.pool=="S" and "PG" or "G")..parts[3] end
         if item.op~="OPEN" then parts[3]="Q"..parts[3] end
         parts[#parts+1]=item.pool

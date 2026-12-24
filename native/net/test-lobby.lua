@@ -54,6 +54,8 @@ response={204}
 d:tick(nil,true,33)
 assert(queue[6]:match("^LIST"))
 local a,b=("A"):rep(8),("B"):rep(8)
+d:complete({op="LIST",pool="A"},200,("b"):rep(24).."\t0\t1\n"..a.."\tdrunk\t3\tBlind\tA\n"..b.."\tdrunkfast\t2\tFast\tA",33,32)
+assert(d.rows[1].mode=="drunk" and d.rows[2].mode=="drunkfast")
 local page=("f"):rep(24).."\t0\t1\n"..a.."\tparty\t3\tFirst\tA\n"..b.."\tfast\t2\tSecond\tA"
 response={200,page,78}
 d:tick(nil,true,34)
@@ -80,25 +82,25 @@ assert(#d.rows==0 and not d.joinCode and d.nextRead>40)
 response=nil
 local casual=("c"):rep(24).."\t0\t1\n"..a.."\tparty\t3\tCoffee\tS\n"..b.."\tfast\t2\tTea\tC"
 local function sent(text) assert(queue[#queue]==text,queue[#queue]) end
-assert(d:request("QUICK")); d:tick(nil,true,41); sent("QUICK\t0\tQ-\tS")
+assert(d:request("QUICK")); d:tick(nil,true,41); sent("QUICK\t0\tQD-\tS")
 response={200,casual};d:tick(nil,true,42);sent("OPEN\t"..a.."\tS")
 response={404};d:tick(nil,true,43);sent("OPEN\t"..b.."\tS")
 local relay="C20-"..("B"):rep(40)
 response={200,relay};d:tick(nil,true,44);assert(d.joinCode==relay)
-d:switch();d:tick(nil,true,45);sent("LIST\t0\tQG-\tA")
+d:switch();d:tick(nil,true,45);sent("LIST\t0\tQGD-\tA")
 -- A click while an automatic LIST is in flight must not disappear.
-assert(d:request("QUICK"));response={200,page};d:tick(nil,true,46);sent("QUICK\t0\tQ-\tA")
+assert(d:request("QUICK"));response={200,page};d:tick(nil,true,46);sent("QUICK\t0\tQD-\tA")
 response={200,page};d:tick(nil,true,47);sent("OPEN\t"..a.."\tA")
 local authority="A20-"..("A"):rep(40)
 -- A late OPEN from the old pool cannot join a room or continue the fallback list.
 d:switch();assert(d:request("QUICK"));response={200,authority};d:tick(nil,true,48)
-sent("QUICK\t0\tQ-\tS");assert(not d.joinCode and not d.candidates)
+sent("QUICK\t0\tQD-\tS");assert(not d.joinCode and not d.candidates)
 response={200,casual};d:tick(nil,true,49);sent("OPEN\t"..a.."\tS")
 response={200,authority};d:tick(nil,true,50);assert(not d.joinCode and not d.candidates)
-d:switch();assert(d:request("QUICK"));d:tick(nil,true,51);sent("QUICK\t0\tQ-\tA")
+d:switch();assert(d:request("QUICK"));d:tick(nil,true,51);sent("QUICK\t0\tQD-\tA")
 response={200,page};d:tick(nil,true,52);sent("OPEN\t"..a.."\tA")
 response={200,authority};d:tick(nil,true,53);assert(d.joinCode==authority)
-d:switch();assert(d:request("QUICK"));d:tick(nil,true,54);sent("QUICK\t0\tQ-\tS")
+d:switch();assert(d:request("QUICK"));d:tick(nil,true,54);sent("QUICK\t0\tQD-\tS")
 response={200,casual};d:tick(nil,true,55);sent("OPEN\t"..a.."\tS")
 local steam="109775241000000001-"..("A"):rep(16)
 response={200,steam};d:tick(nil,true,56);assert(d.joinCode==steam)
@@ -127,14 +129,14 @@ quickDir.joinCode=nil;quickDir.joining=true
 quickDir:tick({mode="idle"},true,5);sent("OPEN\t"..b.."\tA")
 quickDir:cancel();response={404};quickDir:tick(nil,false,6);assert(not quickDir.createQuick)
 quickDir.retryQuick,quickDir.joining=true,true
-quickDir:tick({mode="idle"},true,7);sent("QUICK\t0\tQ-\tA")
+quickDir:tick({mode="idle"},true,7);sent("QUICK\t0\tQD-\tA")
 quickDir:cancel();response={200,empty};quickDir:tick(nil,false,8);assert(not quickDir.createQuick)
 local latency=directory.new(net,"example.invalid")
-latency:switch();latency:tick(nil,true,1);sent("LIST\t0\tQPG-\tS")
+latency:switch();latency:tick(nil,true,1);sent("LIST\t0\tQPGDU-\tS")
 response={200,casual:gsub("\tS\n","\tS\tnear\n").."\t41",26}
 latency:tick(nil,true,2)
 assert(latency.rows[1].ms==23 and latency.rows[2].ms==67)
-latency:tick(nil,true,18);sent("LIST\t0\tQPG"..("c"):rep(24).."\tS")
+latency:tick(nil,true,18);sent("LIST\t0\tQPGDU"..("c"):rep(24).."\tS")
 response={204,"",34};latency:tick(nil,true,19)
 assert(latency.rows[1].ms==23 and latency.rows[2].ms==75)
 latency:tick(nil,true,35);response={200,casual,19};latency:tick(nil,true,36)
@@ -148,7 +150,7 @@ cold:tick(nil,true,1)
 response={200,page,310,true};cold:tick(nil,true,2)
 assert(not cold.rows[1].ms and cold.nextRead==4)
 cold:tick(nil,true,3);assert(not cold.pending)
-cold:tick(nil,true,4);sent("LIST\t0\tQG"..("f"):rep(24).."\tA")
+cold:tick(nil,true,4);sent("LIST\t0\tQGD"..("f"):rep(24).."\tA")
 response={204,"",63,false};cold:tick(nil,true,5)
 assert(cold.rows[1].ms==63 and cold.nextRead==20)
 cold:switch();cold:tick(nil,true,6)
@@ -193,3 +195,42 @@ r.match,r.view=nil,nil
 games:publish(r,61)
 assert(queue[#queue]:match("^BEAT 1 ") and r.publicPass and not r.posted.playing)
 print("Running tables: visible, no OPEN or QUICK, Steam renewal and return to tavern passed")
+
+-- Exercise real cloud.lua authentication + registration with controlled server responses.
+do
+    local opens,logs=0,{}
+    local dir=directory.new(net,"example.invalid",function(msg) logs[#logs+1]=msg end)
+    local function steamRoom(mode)
+        return {seats={},gameMode=mode,code=r.code,public=true,roomName="123",portrait="fam",
+            config={directory="example.invalid"},device=("a"):rep(64),random=net.randomToken,
+            wire=function() return ("b"):rep(64) end,
+            relayOpen=function()
+                opens=opens+1
+                local reply=opens==2 or opens==3
+                local events={"T "..("a"):rep(64).." "..os.time(),
+                    reply and "E429" or "H S20-"..("c"):rep(40).." "..("d"):rep(32)}
+                local closed=false
+                return {send=function() return true end,close=function() closed=true end,
+                    poll=function() if closed then return false end;return table.remove(events,1) end}
+            end}
+    end
+    local party=steamRoom("party")
+    dir:publish(party,100)
+    assert(party.posted and opens==1)
+    party.listing:close()
+    local duel=steamRoom("duel")
+    dir:publish(duel,110)
+    assert(opens==1 and not duel.listing)
+    dir:publish(duel,111)
+    assert(opens==2 and duel.listRetry==123 and logs[1]:find("E429"))
+    dir:publish(duel,122)
+    assert(opens==2)
+    dir:publish(duel,123)
+    assert(opens==3 and duel.listRetry==423)
+    dir:publish(duel,423)
+    assert(opens==4 and duel.posted and not dir.hostMessage and not duel.listLimited)
+    duel.listing:disconnect()
+    dir:publish(duel,424)
+    assert(duel.listRetry==484 and logs[3]:find("connection"))
+    print("Steam directory: party to duel cooldown, E429 backoff, recovery and disconnect passed")
+end

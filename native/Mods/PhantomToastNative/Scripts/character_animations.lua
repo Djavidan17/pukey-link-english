@@ -1,4 +1,4 @@
--- Only local definitions can provide paths. Network packets carry a portrait ID.
+-- Only installed definitions belong here. Steam peer media stays on the room object.
 local characters = { list = {}, byId = {} }
 local slots = { "idle", "cheer", "drink", "strong", "drunk", "overkill", "eliminated" }
 characters.slots = slots

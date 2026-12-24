@@ -10,7 +10,7 @@ local function roster(size)
     return "[" .. table.concat(names, ",") .. "]"
 end
 
-local function playThrough(mode, size)
+local function playThrough(mode, size,hostGuest)
     local host = assert(rooms.create(dll))
     local clients = { host }
     local function relayClient(room)
@@ -26,17 +26,18 @@ local function playThrough(mode, size)
     end
     if size == 4 then host.persona = function() return specialNames[1] end end
     local config = { address = "127.0.0.1", bind = "127.0.0.1", port = 0, key = secret }
+    if mode=="duel" then config.transport="lan" end
     if relayPort then
         config.transport,config.directory=route or "steam","127.0.0.1"
         relayClient(host)
     end
-    assert(rooms.start(host, "host", config, mode, "b01"))
+    assert(rooms.start(host, "host", config, mode, "b01",nil,hostGuest and {roomType="private",hostGuest=true,name="双人测试"} or nil))
     if relayPort then
         local deadline=os.clock()+5
         repeat rooms.step(host); assert(host.mode~="idle" and os.clock()<deadline,host.status) until host.seat
         assert(host.relayCode and not host.code and config.transport==(route or "steam"))
     else config = { address = config.address, bind = config.bind, port = host.port, key = secret } end
-    assert(rooms.role(host) == (mode == "duel" and "fam" or "patron"))
+    assert(rooms.role(host) == (mode == "duel" and not hostGuest and "fam" or "patron"))
     for index = 2, size do
         local guest = assert(rooms.create(dll))
         if size == 4 then guest.persona = function() return specialNames[index] end end
@@ -60,8 +61,12 @@ local function playThrough(mode, size)
     end
 
     pump(function() return rooms.playerCount(host) == size and clients[size].gameMode == mode end)
-    assert(rooms.setPortrait(clients[size], "b12"))
-    pump(function() return host.portraits[clients[size].seat] == "b12" end)
+    if rooms.role(clients[size]) == "fam" then
+        assert(not rooms.setPortrait(clients[size], "b12"))
+    else
+        assert(rooms.setPortrait(clients[size], "b12"))
+        pump(function() return host.portraits[clients[size].seat] == "b12" end)
+    end
     assert(not rooms.setPortrait(clients[size], "b99"))
     assert(not rooms.setPortrait(clients[size], "a07"))
     assert(not rooms.setPortrait(clients[size], "b01"))
@@ -73,6 +78,7 @@ local function playThrough(mode, size)
         assert(rooms.playerCount(host) == size)
         clients[#clients] = nil
     end
+    local blind=mode=="drunk" or mode=="drunkfast"
     assert(rooms.beginMatch(host, rules, {}))
 
     local function synced()
@@ -98,10 +104,11 @@ local function playThrough(mode, size)
     pump(synced)
     if route=="server" then for _,c in ipairs(clients) do assert(c.authority and not c.match and c.view.selfId==c.seat and #c.playerId==32 and c.playerId:sub(1,8)==host.relayCode:sub(5,12)) end end
     for _, client in ipairs(clients) do
-        assert(client.view.settings.speed == (mode == "fast" and "fast" or "normal"))
+        assert(client.view.settings.speed == ((mode == "fast" or mode=="drunkfast") and "fast" or "normal"))
         for _, player in ipairs(client.view.players) do
-            if mode == "fast" then assert(player.lives == 1) end
-            assert(player.portrait == host.portraits[player.id], "Portrait roster out of sync")
+            if mode == "fast" or mode=="drunkfast" then assert(player.lives == 1) end
+            if mode=="duel" then assert(player.portrait==(player.role=="femme" and "fam" or "lust"))
+            else assert(player.portrait == host.portraits[player.id], "Portrait roster out of sync") end
             if size == 4 then
                 assert(player.name == clientAt(player.id).persona(), "Steam persona out of sync")
             end
@@ -109,20 +116,54 @@ local function playThrough(mode, size)
     end
     assert(not rooms.setPortrait(host, "a05"))
     if mode == "duel" then
-        assert(host.view.active == 2 and host.view.hostId == 1 and host.view.phase == "act")
+        local guest=hostGuest and host or clients[2]
+        local fam=hostGuest and clients[2] or host
+        assert(rooms.role(guest)=="patron" and rooms.role(fam)=="fam")
+        assert(guest.view.coins==0 and fam.view.coins==0)
+        assert(host.view.phase=="souls" and not fam.view["local"].soulOptions and #guest.view["local"].soulOptions==5)
+        assert(host.view.players[2].cap==168)
+        act(guest,"duel-souls",7)
+        assert(#host.view.activeSouls==3 and host.view.phase=="choose-menu")
+        assert(#fam.view["local"].duelMenus==2 and not guest.view["local"].duelMenus)
+        act(fam,"choose-menu",1)
+        assert(host.view.phase=="review-menu")
+        local bonus=assert(guest.view.menuBreakdown)
+        assert(math.type(bonus.sameCount)=="integer" and bonus.sameCount>=1 and bonus.sameCount<=3)
+        assert(bonus.reward==guest.view.menuReward)
+        assert(host.match:decode('{"menuBreakdown":{"base":11,"special":5,"sameCount":2,"reward":24}}'))
+        assert(guest.view.rerollCost==50)
+        act(guest,"lock-in")
+        assert(host.view.active == guest.seat and host.view.hostId == 1 and host.view.phase == "act")
         assert(#host.view.cups == 3 and #host.view.offer == 3)
         for _, drink in ipairs(host.view.offer) do assert(drink.id == nil and drink.name and drink.abv) end
         for _, cup in ipairs(host.view.cups) do assert(not cup.visible) end
-        assert(host.view.players[2].id == 1 and host.view.players[2].role == "femme")
-        assert(#host.view["local"].cards == 0 and #clients[2].view["local"].cards == 2)
+        assert(host.view.players[2].id == fam.seat and host.view.players[2].role == "femme")
+        assert(#fam.view["local"].cards == 0 and #guest.view["local"].cards >= 2)
         assert(not rooms.play(host, "select", 1))
-        assert(not rooms.play(clients[2], "lock-in"))
+        assert(not rooms.play(host, "lock-in"))
     end
 
     local combos,previousCombo=0,nil
     for roundStep = 1, 1800 do
         local view = host.view
-        if view.phase=="act" and mode~="duel" then
+        if mode=="duel" and view.phase=="act" then
+            assert(view.order[1]==(hostGuest and 1 or 2))
+            if view.players[1].selected==0 then assert(view.active==view.order[1]) end
+            assert(view.coinBalances and clients[2].view.coinBalances)
+            assert(view.coinBalances.guest==clients[2].view.coinBalances.guest and
+                view.coinBalances.femme==clients[2].view.coinBalances.femme)
+            assert(view.coins>=0 and view.coins<=999 and clients[2].view.coins>=0 and clients[2].view.coins<=999)
+        end
+        if blind then
+            for _,c in ipairs(clients) do
+                local v=c.view
+                assert(v.settings.mode=="drunk" and v.direction==1 and not v.dice)
+                assert(v.phase=="act" or v.phase=="result" or v.phase=="ended")
+                assert((#v.offer==#v.cups or v.phase=="ended") and #v.rules==0 and #v.activeSouls==0 and #v["local"].cards==0)
+                assert(not v["local"].soulOptions and not v["local"].canSwap)
+                for _,cup in ipairs(v.cups) do assert(not cup.visible) end
+            end
+        elseif view.phase=="act" and mode~="duel" then
             if view.kind=="penalty" then assert(#view.rules==0)
             elseif #view.rules==2 then
                 assert(size>2 and view.round>=6 and view.rules[1].key~=view.rules[2].key)
@@ -136,7 +177,17 @@ local function playThrough(mode, size)
             print(mode, size, "double Fam rounds",combos)
             assert(view.round > 0 and view.winner)
             assert(view.summary.winner.id == view.winner and view.summary.leaders.drinks.count > 0)
+            assert(view.summary.leaders.ruleTarget.count >= 0)
             for _, client in ipairs(clients) do
+                if mode=="duel" then
+                    local role
+                    for _,p in ipairs(client.view.players) do
+                        if p.id==client.view.winner then role=p.role end
+                    end
+                    assert(role=="guest" or role=="femme")
+                    assert(role==view.players[1].role and view.players[1].id==view.winner or
+                        role==view.players[2].role and view.players[2].id==view.winner)
+                end
                 local summary = assert(client.view.summary)
                 assert(summary.winner.id == view.winner and summary.winner.name == view.summary.winner.name)
                 for stat, leaders in pairs(view.summary.leaders) do
@@ -157,6 +208,15 @@ local function playThrough(mode, size)
             assert(rooms.playerCount(host) == size)
             for _, client in ipairs(clients) do rooms.leave(client) end
             return
+        elseif view.phase=="choose-menu" and not clientAt(view.active).view["local"].duelMenus then
+            local fam=clientAt(view.active)
+            local choice=0
+            for i,c in ipairs(fam.view["local"].candidates) do if c.target~="passive" then choice=i;break end end
+            act(fam,"designate-card",choice)
+        elseif view.phase=="choose-rule" or view.phase=="choose-menu" then
+            act(clientAt(view.active),view.phase,1)
+        elseif view.phase=="review-menu" or view.phase=="review-rule" then
+            act(clientAt(view.active),"lock-in")
         elseif view.phase == "dice" then
             for _, seat in ipairs(view.dice.candidates) do
                 if view.dice.results[tostring(seat)] == nil then
@@ -168,6 +228,10 @@ local function playThrough(mode, size)
                     break
                 end
             end
+        elseif view.phase == "souls" and mode=="duel" then
+            local client=clientAt(view.active)
+            assert(#client.view["local"].soulOptions<=3)
+            act(client,"duel-souls",1)
         elseif view.phase == "souls" then
             for seat = 1, size do
                 local client = clientAt(seat)
@@ -183,7 +247,9 @@ local function playThrough(mode, size)
             if personal.overflow then act(client, "discard-cards", (1 << personal.discardNeed) - 1)
             else
                 local mask, chosen = 0, 0
-                for _, cup in ipairs(view.cups) do
+                for k=1,#view.cups do
+                    -- Exercise the eighth bit on four-seat drunk bonus rounds.
+                    local cup=view.cups[blind and (#view.cups+1-k) or k]
                     if not cup.selectedBy and not cup.broken then
                         mask = mask | (1 << (cup.id - 1))
                         chosen = chosen + 1
@@ -211,6 +277,10 @@ local function playThrough(mode, size)
     error("No winner before the test limit for " .. mode)
 end
 
+if relayPort and os.getenv("JIUGUI_TEST_DRUNK")=="1" then
+    playThrough("drunkfast",4)
+    return
+end
 if relayPort then
     playThrough("party",2)
     playThrough("party",3)
@@ -219,10 +289,14 @@ if relayPort then
     return
 end
 playThrough("duel", 2)
+playThrough("duel",2,true)
 playThrough("party", 2)
 playThrough("party", 3)
 playThrough("party", 4)
 playThrough("fast", 4)
+playThrough("drunk", 2)
+playThrough("drunk", 3)
+playThrough("drunkfast", 4)
 
 local net = assert(package.loadlib(dll, "luaopen_phantomnet"))()
 local file = assert(io.open(rules, "rb"))

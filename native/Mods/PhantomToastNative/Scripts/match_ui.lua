@@ -65,7 +65,7 @@ end
 -- Menu flipbooks referenced by the original DA_Soul_* assets. Several souls
 -- share artwork, so the picker also labels each choice by name.
 local soulMenuStems = {
-    drunkard = "GHOST_A_Menu", blessed = "GHOST_A_Menu"
+    drunkard = "GHOST_A_Menu", blessed = "GHOST_A_Menu", miser = "GHOST_A_Menu"
 }
 for i, key in ipairs({ "lucifabsinthe", "belphemead", "asmoretto", "satavodka",
     "mammotreau", "leviavit", "beelzebourbon" }) do
@@ -179,10 +179,11 @@ local detailTitleInk = { ColorUseRule = 0, SpecifiedColor = { R = 0.02, G = 0.04
 local headingFont = "/Game/Bacchus/Gameplay/Font/Composite/Font_Heading"
 local boardArt = "/Game/Bacchus/Art/UI/Daialogue/Bacchus_GUI_09_BOARDlayout_02_psd/Bacchus_GUI_09_BOARDlayout_02_"
 local resultStats = {
-    { key = "drinks", title = "喝酒最多的", unit = "杯" },
-    { key = "tricks", title = "出酒诡最多的", unit = "张" },
-    { key = "degrees", title = "累计度数最高的", unit = "度" },
-    { key = "water", title = "最能喝水的", unit = "杯" }
+    { key = "drinks", title = "酒囊饭袋", unit = "杯", hint = "喝酒杯数最多的玩家，不计水。" },
+    { key = "tricks", title = "牌皇", unit = "张", hint = "成功使用酒诡张数最多的玩家。" },
+    { key = "degrees", title = "消毒湿巾", unit = "度", hint = "喝下的酒累计度数最高的玩家，不计水。" },
+    { key = "water", title = "坐小孩那桌", unit = "杯", hint = "喝水杯数最多的玩家。" },
+    { key = "ruleTarget", title = "梵选之子", unit = "次", hint = "被梵诡指定次数最多的玩家。同一轮每项生效的指定梵诡各计一次。" }
 }
 -- Fixed below Esc, aligned with the left frame in every camera mode.
 local ruleX, ruleY, ruleWidth, ruleStep = 50, 215, 520, 46
@@ -406,7 +407,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
         fit:SetStretchDirection(1) -- DownOnly
         fit:SetVisibility(3)
         fit:SetContent(text)
-        put(parent, fit, x, y, width, height, order)
+        return put(parent, fit, x, y, width, height, order)
     end
 
     local backdrop = widget("/Script/UMG.Border", owner)
@@ -446,14 +447,39 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
         local y = 425 + (index - 1) * 72
         local line = widget("/Script/UMG.Image", owner)
         line:SetVisibility(2)
-        put(resultPanel, category, 555, y + 10, 290, 52)
+        local heading = widget("/Script/UMG.HorizontalBox", owner)
+        heading:SetVisibility(4)
+        heading:AddChildToHorizontalBox(category)
+        local help = widget("/Script/UMG.SizeBox", owner)
+        help:SetWidthOverride(36)
+        help:SetHeightOverride(36)
+        local fallback = makeLabel(22)
+        setText(fallback, "?")
+        fallback:SetVisibility(3)
+        help:SetContent(fallback)
+        help:SetVisibility(0)
+        -- A custom tooltip keeps the larger type local to the result screen.
+        local tip = widget("/Script/UMG.Border", owner)
+        tip:SetBrushColor({ R = 0.94, G = 0.94, B = 0.94, A = 1 })
+        tip:SetPadding({ Left = 10, Top = 5, Right = 10, Bottom = 5 })
+        local hint = widget("/Script/UMG.TextBlock", owner)
+        local hintFont = hint.Font
+        hintFont.Size = 14
+        hint:SetFont(hintFont)
+        hint:SetColorAndOpacity({ ColorUseRule = 0, SpecifiedColor = { R = 0.01, G = 0.01, B = 0.01, A = 1 } })
+        tip:SetContent(hint)
+        help:SetToolTip(tip)
+        local slot = heading:AddChildToHorizontalBox(help)
+        slot:SetPadding({ Left = 9, Top = 0, Right = 6, Bottom = 0 })
+        slot:SetVerticalAlignment(2)
+        put(resultPanel, heading, 555, y + 10, 290, 52)
         local players = makeLabel(34)
         players:SetFont(category.Font)
         fitLabel(players, resultPanel, 845, y, 405, 62)
         fitLabel(count, resultPanel, 1250, y, 115, 62)
         put(resultPanel, line, 555, y + 64, 810, 6)
         setText(category, stat.title)
-        result.rows[index] = { players = players, count = count, line = line }
+        result.rows[index] = { category = category, help = help, hint = hint, players = players, count = count, line = line }
     end
     result.ok = control(735, 818, 450, 76, nil, resultPanel)
     local nativeButton, buttonArt = pcall(originalWidgets and originalWidgets.resultButton)
@@ -608,7 +634,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
     plank:SetBrushColor({ R = 0.038, G = 0.023, B = 0.027, A = 1 })
     plank:SetVisibility(3)
     offer.plank = put(offerRack, plank, 0, 0, 320, 13, 3)
-    for index = 1, 7 do
+    for index = 1, 8 do
         local art = widget("/Script/UMG.Image", owner)
         if originalWidgets then
             art:SetRenderTransformPivot({ X = 0.5, Y = 1 })
@@ -698,7 +724,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
         image:SetVisibility(2)
         screen.drunkBoard.separators[index] = { widget = image, slot = put(boardLayer, image, 0, 0, 1, 1, 1) }
     end
-    for index = 1, 7 do
+    for index = 1, 8 do
         local hit = widget("/Script/UMG.Button", owner)
         hit:SetBackgroundColor({ R = 0, G = 0, B = 0, A = 0 })
         hit:SetVisibility(2)
@@ -757,23 +783,155 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
     soulBacking:SetVisibility(3)
     local soulBackground = widget("/Script/UMG.Image", owner)
     soulBackground:SetVisibility(2)
-    put(soulLayer, soulBacking, 582, 698, 756, 198)
-    put(soulLayer, soulBackground, 582, 698, 756, 198)
-    local souls = { layer = soulLayer, background = soulBackground, choices = {}, icons = {},
+    local backingSlot=put(soulLayer, soulBacking, 582, 698, 756, 198)
+    local backgroundSlot=put(soulLayer, soulBackground, 582, 698, 756, 198)
+    local souls = { backingSlot=backingSlot,backgroundSlot=backgroundSlot,layer = soulLayer, background = soulBackground, choices = {}, icons = {},
         skip = control(828, 905, 264, 52, nil, soulLayer) }
-    for index = 1, 3 do
+    for index = 1, 5 do
         local x = 603 + (index - 1) * 239
         local option = control(x, 701, 236, 192, "soul", soulLayer)
         souls.choices[index] = option
         local icon = widget("/Script/UMG.Image", owner)
         icon:SetVisibility(2)
-        put(soulLayer, icon, x + 43, 704, 150, 150, 1)
+        local iconSlot=put(soulLayer, icon, x + 43, 704, 150, 150, 1)
         local caption = makeLabel(23)
         caption:SetColorAndOpacity({ ColorUseRule = 0, SpecifiedColor = { R = 1, G = 0.95, B = 0.83, A = 1 } })
-        fitLabel(caption, soulLayer, x + 6, 854, 224, 36, 2)
-        souls.icons[index] = { widget = icon, caption = caption }
+        local captionSlot=fitLabel(caption, soulLayer, x + 6, 854, 224, 36, 2)
+        local mark=widget("/Script/UMG.Image",owner)
+        mark:SetVisibility(2)
+        local markSlot=put(soulLayer,mark,480+(index-1)*239,706,52,50,3)
+        souls.icons[index] = { widget = icon, caption = caption,mark=mark,markSlot=markSlot,iconSlot=iconSlot,captionSlot=captionSlot }
     end
     screen.dice.souls = souls
+    screen.buildDuel=function()
+        local d={items={},buttons={}}
+        d.layer=widget("/Script/UMG.CanvasPanel",owner)
+        put(root,d.layer,0,0,1920,1080,10)
+        local function image(x,y,w,h,z,texture)
+            local item=widget("/Script/UMG.Image",owner)
+            if texture then item:SetBrushFromTexture(texture,false) end
+            item:SetVisibility(texture and 3 or 2)
+            local slot=put(d.layer,item,x,y,w,h,z)
+            return item,slot
+        end
+        local function text(size,x,y,w,h)
+            local label=makeLabel(size)
+            local slot=fitLabel(label,d.layer,x,y,w,h,4)
+            return label,slot
+        end
+        local function art(folder,name)
+            return locateAsset("/Game/Bacchus/Art/UI/Daialogue/"..folder.."_psd/"..folder.."_"..name,valid)
+        end
+        d.green=art("Bacchus_GUI_01_DaialogueBASE-01","DialogueBox_Obi")
+        d.pink=art("Bacchus_GUI_01_DaialogueBASE-02","Fam_Obi")
+        d.moneyTexture=art("Bacchus_GUI_08_Money","Money_obi")
+        d.money,d.moneySlot=image(74,40,320,76,1,d.moneyTexture)
+        d.balance,d.balanceSlot=text(35,94,45,210,64)
+        d.title,d.titleSlot=text(31,450,488,1020,88)
+        d.handCountBg=image(46,974,330,60,2,d.green)
+        d.handCount=text(23,56,977,310,54)
+        if d.green then d.handCount:SetColorAndOpacity({ColorUseRule=0,SpecifiedColor={R=.03,G=.01,B=.02,A=1}}) end
+        d.handInfo=text(23,280,815,1360,70)
+        d.handCards={}
+        function d.addHandCard()
+            local c={}
+            c.face,c.faceSlot=image(0,0,1,1,2)
+            c.name,c.nameSlot=text(22,0,0,1,1)
+            c.hit=control(0,0,1,1,"soul",d.layer)
+            c.hit.placement:SetZOrder(6)
+            d.handCards[#d.handCards+1]=c
+            return c
+        end
+        d.shade=widget("/Script/UMG.Border",owner)
+        d.shade:SetBrushColor({R=0,G=0,B=0,A=.61})
+        d.shade:SetVisibility(3)
+        put(d.layer,d.shade,0,0,1920,1080,-1)
+        for i=1,3 do
+            local item={art={}}
+            item.bg,item.bgSlot=image(0,0,1,1,0,matchUI.detailBackground(valid))
+            item.mark,item.markSlot=image(0,0,1,1,5,locateAsset("/Game/Bacchus/Art/UI/MainGame/BeforeStart/T_CardCheck",valid))
+            item.rail,item.railSlot=image(0,0,1,1,1)
+            item.kind,item.kindSlot=text(25,0,0,1,1)
+            item.name,item.nameSlot=text(30,0,0,1,1)
+            item.reward,item.rewardSlot=text(24,0,0,1,1)
+            item.detail,item.detailSlot=text(25,0,0,1,1)
+            item.detail:SetColorAndOpacity({ColorUseRule=0,SpecifiedColor={R=1,G=.13,B=.37,A=1}})
+            for k=1,3 do
+                local art={}
+                art.image,art.slot=image(0,0,1,1,2)
+                art.name,art.nameSlot=text(24,0,0,1,1)
+                art.degree,art.degreeSlot=text(32,0,0,1,1)
+                art.degree:SetColorAndOpacity({ColorUseRule=0,SpecifiedColor={R=1,G=.035,B=.23,A=1}})
+                if i==1 then
+                    art.number,art.digits=digitRow(widget,owner,36,64,3)
+                    local slot=put(d.layer,art.number,960+(k-2)*116,264,1,1,4)
+                    slot:SetAutoSize(true)
+                    slot:SetAlignment({X=.5,Y=0})
+                    art.number:SetVisibility(2)
+                end
+                item.art[k]=art
+            end
+            d.items[i]=item
+            d.buttons[i]=control(0,0,1,1,"soul",d.layer)
+            d.buttons[i].placement:SetZOrder(6)
+        end
+        d.accept=control(635,926,280,62,nil,d.layer)
+        d.change=control(984,926,340,62,nil,d.layer)
+        d.buttons[4],d.buttons[5]=d.accept,d.change
+        local page=widget("/Script/UMG.CanvasPanel",owner)
+        put(d.layer,page,0,0,1920,1080,7)
+        page:SetVisibility(2)
+        d.reviewPage=page
+        if originalWidgets and originalWidgets.duelHand and screen.duelHand then
+            local mirror=widget("/Script/UMG.CanvasPanel",owner)
+            put(page,mirror,0,0,1920,1080,-1)
+            mirror:SetRenderScale({X=-1,Y=1})
+            mirror:SetVisibility(3)
+            local ok,left=pcall(originalWidgets.duelHand,mirror)
+            if ok and valid(left) then d.leftHand=left;left:SetVisibility(3) end
+        end
+        local normal="Bacchus_GUI_06_HandUI_OK-Cancel-01_normal"
+        local focus="Bacchus_GUI_06_HandUI_OK-Cancel-02_Focus"
+        local function ribbon(right,x,y,w,h)
+            local suffix=right and "1W_Dup_1" or "2W_Dup_0"
+            local strip=widget("/Script/UMG.Image",owner)
+            put(page,strip,x,y,w,h,0)
+            local b=control(x,y,w,h,"soul",page)
+            b.angle=right and -4 or 4
+            strip:SetRenderTransformAngle(b.angle)
+            b.display:SetRenderTransformAngle(b.angle)
+            b.strip=strip
+            b.normal=art(normal,"Hand_normal_obi_"..suffix)
+            b.focus=art(focus,"Hand_focus_obi_"..suffix)
+            b.placement:SetZOrder(3)
+            return b
+        end
+        d.menuAccept=ribbon(true,1520,815,440,90)
+        -- Keep the refresh control fully inside the lower action row.
+        d.menuChange=ribbon(false,40,815,440,90)
+        d.buttons[6],d.buttons[7]=d.menuAccept,d.menuChange
+        local function caption(size,x,y,w,h)
+            local t=makeLabel(size)
+            fitLabel(t,page,x,y,w,h,2)
+            t:SetRenderTransformAngle(4)
+            return t
+        end
+        -- Follow the ribbon's 4-degree slope, with separate bounds for text, coin and price.
+        d.changeLabel=caption(34,92,826,140,54)
+        setText(d.changeLabel,"更改")
+        d.price=caption(34,300,839,120,54)
+        d.price:SetColorAndOpacity({ColorUseRule=0,SpecifiedColor={R=.018,G=.008,B=.016,A=1}})
+        local coin=art(normal,"Hand_money_coin")
+        d.rewardCoin,d.rewardCoinSlot=image(1165,791,78,78,3,coin)
+        d.rewardCoin:SetVisibility(2)
+        d.hasCoin=coin~=nil
+        local icon=widget("/Script/UMG.Image",owner)
+        if coin then icon:SetBrushFromTexture(coin,false) end
+        d.refreshCoinSlot=put(page,icon,237,833,54,54,2)
+        icon:SetVisibility(coin and 3 or 2)
+        screen.duelPanel=d
+        return d
+    end
     local vote = button(264, 60)
     vote.x, vote.y, vote.width, vote.height = 1550, 949, 264, 60
     vote.display = vote.widget
@@ -833,7 +991,7 @@ function matchUI.attach(canvas, owner, style, widget, button, valid, clicked, lo
     screen.cardFrame = widget("/Script/UMG.Image", owner)
     screen.cardFrame:SetVisibility(2)
     screen.cardFrameSlot = put(shell, screen.cardFrame, 0, 0, 1920, 1080, 2)
-    for index = 1, 7 do
+    for index = 1, 8 do
         local cup = control(0, 0, 108, 136, "glass")
         cup.placement:SetZOrder(2)
         cup.button:SetBackgroundColor({ R = 0, G = 0, B = 0, A = 0 })
@@ -1049,7 +1207,7 @@ end
 local function menuStats(native, view)
     local speed = view.settings.speed == "fast" and "快速模式" or "常规模式"
     local round = view.round and view.round > 0 and ("第 %d 轮"):format(view.round) or "开局准备"
-    setText(native.title, ("酒客模式　·　%s　·　%s"):format(speed, round))
+    setText(native.title, ("%s　·　%s　·　%s"):format(view.settings.mode == "duel" and "梵·醺儿模式" or view.settings.mode == "drunk" and "酒鬼模式" or "酒客模式", speed, round))
     local own
     for _, player in ipairs(view.players) do
         if player.id == view.selfId then own = player; break end
@@ -1289,7 +1447,9 @@ local function showRuleReveal(screen, view, now)
         end
         closeRuleHelp(screen)
     end
-    local active = view.phase == "act" and view.kind ~= "penalty" and #rules > 0 and not screen.dice.roll
+    -- Only the post-review snapshot carries the final rule after a possible reroll.
+    local duelCutIn = view.settings.mode=="duel" and view.phase=="choose-menu"
+    local active = (duelCutIn or view.phase == "act") and view.kind ~= "penalty" and #rules > 0 and not screen.dice.roll
     if not active or reveal.acceptedRound == view.round then
         if reveal.movie then pcall(reveal.movie, true); reveal.movie = nil end
         if reveal.frames then clearRuleAnimation(reveal) end
@@ -1312,7 +1472,7 @@ local function showRuleReveal(screen, view, now)
                 local play = screen.originalWidgets.rewardSound
                 if duration > 0 and play then
                     local single = { "Bottle", "Rule", "Card" }
-                    local level = view.settings and (view.settings.mode == "party" and 5 or view.settings.stage) or 1
+                    local level = view.settings and (view.settings.mode ~= "duel" and 5 or view.settings.stage) or 1
                     local sound = rules[2] and (level >= 4 and "Combo2" or "Combo1") or single[ruleCutInType[rules[1].key] or 2]
                     pcall(play, "FemmeTrick_" .. sound)
                 end
@@ -1336,6 +1496,13 @@ local function showRuleReveal(screen, view, now)
         return true
     end
 
+    if duelCutIn then
+        reveal.acceptedRound = view.round
+        reveal.panel:SetVisibility(2)
+        hide(reveal.accept)
+        screen.log("Duel rule animation complete · round " .. view.round .. " · " .. rules[1].key)
+        return false
+    end
     if reveal.presentedRound ~= view.round then
         reveal.presentedRound = view.round
         local motion = screen.originalWidgets and screen.originalWidgets.ruleMotion
@@ -1493,6 +1660,13 @@ function matchUI.updateMatchResult(screen, view, showingRewards)
         result.panel:SetVisibility(2)
         return
     end
+    if view.settings.mode == "duel" then
+        result.panel:SetVisibility(2)
+        for _,player in ipairs(view.players) do
+            if player.id == view.winner then return player.role end
+        end
+        return "unknown"
+    end
     if result.view ~= view then
         local function playerID(player)
             return player.name .. " #" .. tostring(player.id)
@@ -1500,12 +1674,28 @@ function matchUI.updateMatchResult(screen, view, showingRewards)
         local summary = view.summary
         local winner = summary and summary.winner or { id = view.winner, name = nameAt(view, view.winner) }
         setText(result.winner, "胜者：" .. playerID(winner))
-        for index, stat in ipairs(resultStats) do
-            local leader = summary and summary.leaders[stat.key]
-            local names = {}
-            for _, player in ipairs(leader and leader.players or {}) do names[#names + 1] = playerID(player) end
-            setText(result.rows[index].players, #names > 0 and table.concat(names, "、") or "—")
-            setText(result.rows[index].count, tostring(leader and leader.count or 0) .. " " .. stat.unit)
+        local row = 0
+        for _, stat in ipairs(resultStats) do
+            if (stat.key ~= "tricks" and stat.key ~= "ruleTarget") or view.settings.mode ~= "drunk" then
+                row = row + 1
+                local item = result.rows[row]
+                setText(item.category, stat.title)
+                setText(item.hint, stat.hint)
+                item.help:SetVisibility(0)
+                if item.divider then item.line:SetVisibility(3) end
+                local leader = summary and summary.leaders[stat.key]
+                local names = {}
+                for _, player in ipairs(leader and leader.players or {}) do names[#names + 1] = playerID(player) end
+                setText(result.rows[row].players, #names > 0 and table.concat(names, "、") or "—")
+                setText(item.count, leader and (tostring(leader.count) .. " " .. stat.unit) or "—")
+            end
+        end
+        for i = row + 1, #result.rows do
+            result.rows[i].help:SetVisibility(2)
+            result.rows[i].line:SetVisibility(2)
+            setText(result.rows[i].category, "")
+            setText(result.rows[i].players, "")
+            setText(result.rows[i].count, "")
         end
         show(result.ok, "OK", result.onClose)
         result.view = view
@@ -1897,7 +2087,7 @@ local function alignName(screen, column, player)
     local pos = heads and heads[column.position]
     local x, y = column.flatX, column.flatY
     if pos then x, y = pos.x, pos.y - 48 end
-    local available = player and not player.departed and not screen.meterCloseup
+    local available = player and not player.departed and not screen.meterCloseup and not screen.duelChoosing
     local visible = available and player.id ~= screen.viewer
     if heads then
         visible = visible and pos and x >= 0 and x <= 1920 and y >= (screen.cardView and 146 or 0) and y <= 1038
@@ -1994,13 +2184,20 @@ local function renderPlayers(screen, view, act, picking)
         local player = view.players[seat]
         hide(column.target)
         local own = player and player.id == view.selfId
-        local ownParty = own and view.settings.mode == "party"
+        local ownParty = own and view.settings.mode ~= "duel"
         if not player then
             column.art:SetVisibility(2)
             column.motion:SetVisibility(2)
         else
             setText(column.name, own and "你" or player.name)
             local image = screen.faces[player.id]
+            if image and image.animated and player.role == "guest" and view.settings.mode == "duel" then
+                local animated = soulTexture(screen, "asmoretto", os.clock())
+                if animated and animated ~= image.texture then
+                    image.texture = animated
+                    screen.redraw = true
+                end
+            end
             local custom = image and (not screen.originalScene or (player.id ~= view.selfId and not image.native))
             local face = custom and image.texture or screen.art[seat] and screen.art[seat][player.lives == 0 and 2 or 1]
             if face and column.face ~= face then column.art:SetBrushFromTexture(face, false); column.face = face end
@@ -2474,6 +2671,7 @@ local function discardHand(screen, cards, need, act)
     end
     discard.marked = marked
     local page = pageCount > 1 and ("　　%d / %d 页"):format(discard.page, pageCount) or ""
+    if screen.discardReward then page=page.."　硬币 +"..(need*screen.discardReward) end
     setText(discard.text, ("请选择要弃置的酒诡　%d / %d%s"):format(count, need, page))
     local ready = not screen.waiting and count == need
     showDuel(screen, ready, function() act("discard-cards", mask) end, "弃牌")
@@ -2659,7 +2857,7 @@ end
 
 function matchUI.showRoundRewards(screen, view, now)
     local sequence = screen.roundRewards
-    local eligible = (view.phase == "result" or view.phase == "ended") and view.resultRevealed ~= false
+    local eligible = view.settings.mode ~= "drunk" and (view.phase == "result" or view.phase == "ended") and view.resultRevealed ~= false
     local receipt = eligible and view["local"].rewards
     local key = receipt and (view.round .. ":" .. view.kind)
     if sequence.key ~= key then
@@ -2828,7 +3026,7 @@ local function animateResult(screen, view)
     for index, player in ipairs(view.players) do
         local column = screen.seats[index]
         local keyForSeat = sequence[player.id]
-        if keyForSeat and (player.id ~= view.selfId or view.settings.mode ~= "party") then
+        if keyForSeat and (player.id ~= view.selfId or view.settings.mode == "duel") then
             column.animation = { kind = keyForSeat, since = os.clock(),
                 after = view.winner == player.id and "win" or nil }
         end
@@ -2907,6 +3105,264 @@ local function otherDice(screen, view, dice)
     return candidates
 end
 
+-- The host sends candidate sets only to the deciding seat.
+-- Hand faces come only from the private view of the player controlling Fam.
+function matchUI.showGuestHand(screen,d,view,act,selecting)
+    local count
+    if view.settings.mode=="duel" then
+        for _,p in ipairs(view.players) do
+            if p.role=="guest" and p.id~=view.selfId then count=p.cards end
+        end
+    end
+    d.handCountBg:SetVisibility(count and d.green and 3 or 2)
+    d.handCount:SetVisibility(count and 3 or 2)
+    if count then setText(d.handCount,("酒客手牌　%d 张"):format(count)) end
+    local cards=count and view["local"].candidates or {}
+    local rows=math.ceil(#cards/7)
+    -- Match the waiting hand's 85px cards and 38px step. Keep the whole stack over its badge.
+    local step=math.min(38,267/math.max(1,#cards-1))
+    local selected=d.selected and cards[d.selected]
+    local buttons,hasActive={},false
+    for i,item in ipairs(cards) do
+        local c=d.handCards[i] or d.addHandCard()
+        local row,col=(i-1)//7,(i-1)%7
+        local n=math.min(7,#cards-row*7)
+        local pitch,gap=math.min(300,604/rows),227
+        local x=selecting and 960+(col-(n-1)/2)*gap or 211+(i-(#cards+1)/2)*step
+        local y=selecting and 495-rows*pitch/2+row*pitch or 876
+        local h=selecting and pitch-60 or 85
+        local w=h*218/298
+        if not selecting then
+            c.preview={x=x-w/2,y=y,width=w,height=h,item=item}
+        end
+        local key=cardTexture(item.id,item.level)
+        local texture=key and (screen.cardTextureCache[key] or locateAsset("/Game/Bacchus/Art/Prop/Card/"..key,screen.valid))
+        if texture then
+            screen.cardTextureCache[key]=texture
+            c.face:SetBrushFromTexture(texture,false)
+            move(c.faceSlot,x-w/2,y,w,h)
+            c.face:SetVisibility(3)
+        end
+        local passive=item.target=="passive"
+        local marked=selecting and selected and selected.id==item.id
+        local rank=passive and "被动" or item.level<0 and "未达门槛" or "Lv."..(item.level+1)
+        setText(c.name,(marked and "✓ " or "")..item.name..(selecting and ("  "..rank) or ""))
+        c.name:SetColorAndOpacity({ColorUseRule=0,SpecifiedColor=marked and {R=.05,G=1,B=.65,A=1} or {R=1,G=.94,B=.88,A=1}})
+        if selecting then
+            move(c.nameSlot,x-gap/2+3,y+h,gap-6,60)
+        elseif not texture then
+            move(c.nameSlot,x-w/2,y,math.min(w,step),h)
+        end
+        c.name:SetVisibility((selecting or not texture) and 3 or 2)
+        if selecting and not passive then
+            hasActive=true
+            moveControl(c.hit,x-gap/2+3,y,gap-6,pitch)
+            show(c.hit,"",not screen.waiting and function() d.selected=i;screen.redraw=true end or nil)
+            buttons[#buttons+1]=c.hit
+        end
+    end
+    if not selecting then return end
+    local limiting=view.rules[1].key=="limit"
+    local name=limiting and "限制" or "禁止"
+    move(d.titleSlot,310,85,1300,84)
+    setText(d.title,not count and ("等待梵·醺儿指定「"..name.."」牌种") or
+        (limiting and "限制　·　选择本轮唯一可用的酒诡" or "禁止　·　选择本轮禁用的酒诡"))
+    if count then
+        d.handInfo:SetVisibility(3)
+        setText(d.handInfo,not hasActive and "酒客没有主动牌，本轮无需指定。" or
+            selected and (selected.name.."　"..selected.description.."　"..(selected.details or "")) or
+            "点击一张主动牌，所有同名牌本轮受影响。")
+        moveControl(d.accept,790,910,340,66)
+        show(d.accept,hasActive and ("确认"..name) or "继续",not screen.waiting and
+            (selected or not hasActive) and function() act("designate-card",d.selected or 0) end or nil)
+        buttons[#buttons+1]=d.accept
+    end
+    return buttons
+end
+
+function matchUI.renderDuel(screen,view,act)
+    local phase=view.phase
+    local rule=phase=="choose-rule" or phase=="review-rule"
+    local menu=phase=="choose-menu" or phase=="review-menu"
+    local d=screen.duelPanel
+    if not d and view.settings.mode=="duel" then d=screen.buildDuel() end
+    if d then
+        for _,c in ipairs(d.handCards) do
+            c.preview=nil
+            c.faceSlot:SetZOrder(2)
+            c.face:SetVisibility(2);c.name:SetVisibility(2);hide(c.hit)
+        end
+        d.handInfo:SetVisibility(2)
+        move(d.titleSlot,450,488,1020,88)
+        moveControl(d.accept,635,926,280,62)
+        d.reviewPage:SetVisibility(2)
+        d.rewardCoin:SetVisibility(2)
+        move(d.moneySlot,74,40,320,76)
+        move(d.balanceSlot,94,45,210,64)
+    end
+    if not rule and not menu then
+        local balance=view.settings.mode=="duel" and (phase=="act" or phase=="result" or phase=="ended")
+        local souls=view.settings.mode=="duel" and phase=="souls"
+        if d then
+            d.layer:SetVisibility((balance or souls) and 4 or 2)
+            d.key=nil
+            if balance or souls then
+                matchUI.showGuestHand(screen,d,view,act,false)
+                d.shade:SetVisibility(2)
+                for _,button in ipairs(d.buttons) do hide(button) end
+                for _,item in ipairs(d.items) do
+                    for _,part in ipairs({item.bg,item.mark,item.rail,item.name,item.kind,item.detail,item.reward}) do part:SetVisibility(2) end
+                    for _,art in ipairs(item.art) do
+                        art.image:SetVisibility(2);art.name:SetVisibility(2);art.degree:SetVisibility(2)
+                        if art.number then art.number:SetVisibility(2) end
+                    end
+                end
+                setText(d.title,"")
+                d.money:SetVisibility(balance and d.moneyTexture and 3 or 2)
+                setText(d.balance,balance and tostring(view.coins or 0) or "")
+            end
+        end
+        return
+    end
+    d=d or screen.buildDuel()
+    d.layer:SetVisibility(4)
+    d.shade:SetVisibility(3)
+    local own=view.active==view.selfId
+    local review=phase=="review-rule" or phase=="review-menu"
+    local rack=own and phase=="review-menu"
+    local confirming=own and review
+    d.shade:SetVisibility(confirming and 2 or 3)
+    if confirming then
+        move(d.moneySlot,16,394,420,98)
+        move(d.balanceSlot,64,399,226,88)
+        d.rewardCoin:SetVisibility(rack and d.hasCoin and 3 or 2)
+    end
+    local key=tostring(view.round)..phase..tostring(view.version)
+    if d.key~=key then d.key,d.selected=key,nil end
+    for _,b in ipairs(d.buttons) do hide(b) end
+    local options=review and (rule and view.rules or {view.offer}) or
+        (rule and view["local"].duelRules or view["local"].duelMenus)
+    d.money:SetVisibility(d.moneyTexture and 3 or 2)
+    setText(d.balance,tostring(view.coins or 0))
+    local title=rule and "梵诡" or "酒单"
+    setText(d.title,own and "" or
+        (review and "等待酒客确认"..title or "等待梵·醺儿选择"..title))
+    for i,item in ipairs(d.items) do
+        local value=own and options and options[i]
+        local x=review and 475 or rule and 397 or 88+(i-1)*884
+        local y=review and 685 or rule and 104+(i-1)*268 or 268
+        local w,h=review and 970 or rule and 1126 or 860,review and 238 or rule and 264 or 510
+        for _,part in ipairs({item.name,item.kind,item.detail,item.reward}) do part:SetVisibility(value and 3 or 2) end
+        item.bg:SetVisibility(value and 3 or 2)
+        item.mark:SetVisibility(value and d.selected==i and 3 or 2)
+        local rail=(review or d.selected==i) and d.pink or d.green
+        item.rail:SetVisibility(value and rail and 3 or 2)
+        if value and rail then item.rail:SetBrushFromTexture(rail,false) end
+        item.name:SetColorAndOpacity({ColorUseRule=0,SpecifiedColor=rail and {R=.02,G=.006,B=.013,A=1} or {R=1,G=1,B=1,A=1}})
+        setText(item.kind,value and rule and "梵诡" or "")
+        setText(item.name,value and (rule and value.name or review and "双方各得" or "酒单 · 双方各得") or "")
+        local reward=value and menu and (review and view.menuReward or view["local"].duelRewards and view["local"].duelRewards[i])
+        setText(item.reward,reward and ((rack and d.hasCoin and "+ " or "硬币  +")..reward) or "")
+        item.detail:SetColorAndOpacity({ColorUseRule=0,SpecifiedColor=rack and
+            {R=1,G=.97,B=.94,A=1} or {R=1,G=.13,B=.37,A=1}})
+        local menuDetail=(value and menu and review and view.menuBreakdown) or nil
+        local detailText=value and rule and value.description or ""
+        if menuDetail then
+            detailText=("基础点数：%g    同类：×%g\n特殊酒：%g"):format(menuDetail.base,((menuDetail.sameCount or 1)+1)/2,menuDetail.special)
+        end
+        setText(item.detail,detailText)
+        if value then
+            move(item.bgSlot,x,y,w,h)
+            move(item.markSlot,x+w-124,y+(rule and 101 or 40),76,68)
+            move(item.kindSlot,x+110,y+(review and 12 or 35),w-220,48)
+            local barY=y+(review and (rule and 58 or 24) or rule and 86 or 46)
+            move(item.railSlot,x+w*.175,barY,w*.65,55)
+            move(item.nameSlot,x+w*.2,barY-2,w*.6,56)
+            move(item.detailSlot,x+54,review and (menu and 775 or 808) or y+144,menu and review and 600 or w-108,review and (menu and 104 or 72) or 72)
+            -- Reserve the bottom strip inside each candidate for its reward.
+            move(item.rewardSlot,menu and review and 1245 or x+80,menu and review and 802 or y+h-82,menu and review and 135 or w-160,56)
+            if not review then
+                local b=d.buttons[i]
+                moveControl(b,x,y,w,h)
+                show(b,"",not screen.waiting and function() d.selected=i;screen.redraw=true end or nil)
+            end
+        end
+        for j,art in ipairs(item.art) do
+            local drink=value and menu and value[j]
+            art.name:SetVisibility(drink and 3 or 2)
+            local textured=rack and drink and art.digits and drawDigits(screen,art.digits,drink.abv)
+            if art.number then art.number:SetVisibility(textured and 3 or 2) end
+            art.degree:SetVisibility(drink and not textured and 3 or 2)
+            local texture=drink and bottleTexture(drink.key,screen.valid)
+            art.image:SetVisibility(texture and 3 or 2)
+            setText(art.name,drink and drink.name or "")
+            setText(art.degree,drink and (drink.abv.."°") or "")
+            if drink then
+                if texture then art.image:SetBrushFromTexture(texture,false) end
+                if rack then
+                    local center=960+(j-2)*116
+                    move(art.slot,center-206,230,412,412)
+                    art.name:SetVisibility(2)
+                    move(art.degreeSlot,center-54,253,108,90)
+                    art.degree:SetRenderScale({X=1.8,Y=1.8})
+                    art.degree:SetColorAndOpacity({ColorUseRule=0,SpecifiedColor={R=1,G=.96,B=.79,A=1}})
+                    setText(art.degree,tostring(drink.abv))
+                else
+                    art.degree:SetRenderScale({X=1,Y=1})
+                    art.degree:SetColorAndOpacity({ColorUseRule=0,SpecifiedColor={R=1,G=.035,B=.23,A=1}})
+                    local left=x+58+(j-1)*248
+                    move(art.slot,left+24,y+120,200,200)
+                    -- Leave a clear gap below each bottle before the name and degree.
+                    move(art.nameSlot,left,y+320,248,49)
+                    move(art.degreeSlot,left,y+370,248,46)
+                end
+            end
+        end
+    end
+    if confirming then
+        d.reviewPage:SetVisibility(4)
+        if screen.duelHand then screen.duelHand:SetVisibility(3) end
+        local cost=view.rerollCost or 0
+        setText(d.changeLabel,"刷新")
+        setText(d.price,cost<0 and "" or tostring(cost))
+        d.changeLabel:SetVisibility(3)
+        d.price:SetVisibility(3)
+        local function paint(b,texture)
+            if texture then b.strip:SetBrushFromTexture(texture,false) end
+            b.strip:SetVisibility(texture and 3 or 2)
+        end
+        paint(d.menuChange,d.menuChange.focus or d.menuChange.normal)
+        paint(d.menuAccept,d.menuAccept.normal or d.menuAccept.focus)
+        show(d.menuAccept,rule and "接受" or "就是它了",not screen.waiting and function() act("lock-in",0) end or nil)
+        show(d.menuChange,"",not screen.waiting and cost>=0 and view.coins>=cost and function() act(rule and "change-rule" or "reroll") end or nil)
+    elseif own then
+        local price=view.rerollCost
+        if price then
+            show(d.change,"刷新预选项  "..price.." 枚",not screen.waiting and view.coins>=price and function()
+                act("refresh-options")
+            end or nil)
+        end
+        show(d.accept,"接受",not screen.waiting and d.selected and function()
+            act(phase,d.selected)
+        end or nil)
+    end
+    local selecting=phase=="choose-menu" and view["local"].candidates~=nil and not view["local"].duelMenus
+    if selecting then
+        for _,b in ipairs(d.buttons) do hide(b) end
+    end
+    return matchUI.showGuestHand(screen,d,view,act,selecting) or d.buttons
+end
+
+function matchUI.lustFace(screen)
+    if screen.lust and screen.valid(screen.lust.texture) then return screen.lust end
+    local stem="T_GHOST_A_01_SpecialTrick_070"
+    local texture=locateAsset(ghostArt.."Texture/"..stem.."/"..stem.."_0001",screen.valid) or soulTexture(screen,"asmoretto")
+    if texture then
+        screen.lust={texture=texture,aspect=1,bounds={x=.5,w=.34,h=.52,top=.2},animated=true}
+        return screen.lust
+    end
+end
+
 local function renderSoulChoices(screen, view, act)
     local souls, personal = screen.dice.souls, view["local"]
     local options = personal.soulOptions or {}
@@ -2914,8 +3370,33 @@ local function renderSoulChoices(screen, view, act)
     souls.layer:SetVisibility(active and 4 or 2)
     if active then souls.since = souls.since or os.clock()
     else souls.since, souls.frame = nil, nil end
+    local duel=view.settings.mode=="duel"
+    local slots=duel and #options>0 and #options or 3
+    local required=slots==5 and 3 or 1
+    local step=duel and active and #(view.activeSouls or {}) or -1
+    if souls.step~=step then
+        souls.mask,souls.count,souls.step=0,0,step
+    end
+    if souls.slots~=slots then
+        souls.slots,souls.wide=slots,slots==5
+        local w=39+239*slots
+        local x=math.floor((1920-w)/2)
+        move(souls.backingSlot,x,698,w,198)
+        move(souls.backgroundSlot,x,698,w,198)
+        for i,icon in ipairs(souls.icons) do
+            local left=x+21+(i-1)*239
+            moveControl(souls.choices[i],left,701,236,192)
+            move(icon.markSlot,left+116,706,52,50)
+            move(icon.iconSlot,left+43,704,150,150)
+            move(icon.captionSlot,left+6,854,224,36)
+        end
+    end
+    if not active then souls.mask,souls.count=0,0 end
+    souls.mask,souls.count=souls.mask or 0,souls.count or 0
     hide(souls.skip)
-    if active then show(souls.skip, "跳过", not screen.waiting and function() act("choose-soul", 0) end or nil) end
+    if active and duel then
+        show(souls.skip,"接受",not screen.waiting and souls.count==required and function() act("duel-souls",souls.mask) end or nil)
+    elseif active then show(souls.skip, "跳过", not screen.waiting and function() act("choose-soul", 0) end or nil) end
     for index, choice in ipairs(souls.choices) do
         hide(choice)
         local option = active and options[index]
@@ -2927,7 +3408,16 @@ local function renderSoulChoices(screen, view, act)
             icon.widget:SetVisibility(2)
             setText(icon.caption, option and option.name or "")
         end
-        if option then show(choice, "", not screen.waiting and function() act("choose-soul", index) end or nil) end
+        local bit=1 << (index-1)
+        local checked=duel and (souls.mask & bit)~=0
+        icon.mark:SetVisibility(checked and 3 or 2)
+        if option and duel then
+            show(choice,"",not screen.waiting and (checked or souls.count<required) and function()
+                souls.mask=souls.mask ~ bit
+                souls.count=souls.count+(checked and -1 or 1)
+                screen.redraw=true
+            end or nil)
+        elseif option then show(choice, "", not screen.waiting and function() act("choose-soul", index) end or nil) end
     end
     if active then animateSouls(screen, os.clock()) else showSoulInfo(screen, "soul") end
 end
@@ -2944,9 +3434,18 @@ local function renderDice(screen, view, act)
     panel.background:SetVisibility(active and panel.hasBackground and 3 or 2)
     hide(panel.primary)
     hide(panel.secondary)
+    renderSoulChoices(screen, view, act)
+    if choosingSoul and view.settings.mode=="duel" then
+        setText(panel.status,"")
+        panel.face:SetVisibility(2)
+        panel.faceDigits:SetVisibility(2)
+        panel.background:SetVisibility(2)
+        panel.backdrop:SetVisibility(2)
+        setText(panel.title,view["local"].soulOptions and (panel.souls.wide and ("开局选魂　%d / 3"):format(panel.souls.count) or ("喝满三杯，选一个魂　%d / 1"):format(panel.souls.count)) or "等待酒客选魂")
+        return
+    end
     local dice = active and view.dice
     local candidates = otherDice(screen, view, dice)
-    renderSoulChoices(screen, view, act)
     if not active then
         panel.face:SetVisibility(2)
         panel.faceDigits:SetVisibility(2)
@@ -3026,7 +3525,14 @@ function matchUI.canViewStatus(screen, view)
         not (screen.shuffle or screen.dice.roll or view["local"].overflow or screen.waiting or screen.cupConfirmation)
 end
 
+function matchUI.duelChoosing(view)
+    if view.settings.mode~="duel" then return false end
+    local phase=view.phase
+    return phase=="choose-rule" or phase=="choose-menu" or phase=="review-rule" or phase=="review-menu" or phase=="souls"
+end
+
 function matchUI.refresh(screen, view, act, leave, message)
+    screen.duelChoosing=matchUI.duelChoosing(view)
     screen.settlementWaiting, screen.settlementMessage = nil, nil
     screen.targets = {}
     if message and screen.dice.roll then screen.dice.roll, screen.dice.displayPoint = nil, nil end
@@ -3042,7 +3548,9 @@ function matchUI.refresh(screen, view, act, leave, message)
         screen.cardInfo.panel:SetVisibility(2)
     end
     local inspecting = screen.statusView
+    screen.discardReward=view.discardReward
     local discarding = canAct and personal.overflow
+    if view.settings.mode=="duel" and view.phase=="act" then screen.ruleReveal.acceptedRound=view.round end
     local accepted = view.kind == "penalty" or #view.rules == 0 or screen.ruleReveal.acceptedRound == view.round
     local ready = view.phase == "act" and accepted and
         not (screen.dice.roll or inspecting or discarding or screen.ruleReveal.help)
@@ -3126,9 +3634,10 @@ function matchUI.refresh(screen, view, act, leave, message)
             end
         elseif canAct and not screen.shuffle and not discarding and not card and not screen.cupConfirmation then
             if canChoose and personal.canSwap and not helping then
-                show(screen.cancel, "免费换牌", function()
+                local price=personal.cost
+                show(screen.cancel, price and ("换牌 "..price.." 枚") or "免费换牌", (not price or view.coins>=price) and function()
                     screen.swapping, screen.redraw = true, true
-                end)
+                end or nil)
             end
             local ready = canChoose and need > 0 and count == need
             showDuel(screen, ready, function() act("confirm-cups", cupMask) end)
@@ -3177,6 +3686,17 @@ function matchUI.refresh(screen, view, act, leave, message)
     local groups = inspecting and { { screen.status } } or ruleRevealing and { { screen.ruleReveal.accept } } or
         { helpControls, screen.choices, handControls, screen.targets, screen.cups,
             { screen.dice.primary, screen.dice.secondary, screen.dice.souls.skip }, screen.dice.souls.choices }
+    if ruleRevealing and view.phase=="choose-menu" then
+        local panel=screen.duelPanel
+        if panel then
+            panel.layer:SetVisibility(2)
+            for _,b in ipairs(panel.buttons) do hide(b) end
+        end
+        groups={}
+    else
+        local duelButtons=matchUI.renderDuel(screen,view,act)
+        if duelButtons then groups={duelButtons} end
+    end
     for _, group in ipairs(groups) do
         for _, item in ipairs(group) do
             if item.run and item.display:IsVisible() then controls[#controls + 1] = item end
@@ -3188,6 +3708,8 @@ end
 
 function matchUI.loadArt(screen)
     local textures = {}
+    local check=locateAsset("/Game/Bacchus/Art/UI/MainGame/BeforeStart/T_CardCheck",screen.valid)
+    if check then for _,icon in ipairs(screen.dice.souls.icons) do icon.mark:SetBrushFromTexture(check,false) end end
     local background = matchUI.detailBackground(screen.valid)
     local ribbon = locateAsset("/Game/Bacchus/Art/UI/MainGame/BeforeStart/T_MainGame_BeforeStart_V2_Obi", screen.valid)
     if background then
@@ -3206,6 +3728,17 @@ function matchUI.loadArt(screen)
     local ruleBar = not screen.ruleRail.native and
         locateAsset("/Game/Bacchus/Art/UI/Daialogue/DialogueBox_Obi_White", screen.valid)
     local help = locateAsset("/Game/Bacchus/Art/UI/Common/Texture/HELP_ICON", screen.valid)
+    if help then
+        for _, row in ipairs(screen.roundResult.rows) do
+            local icon = screen.widget("/Script/UMG.Image", screen.owner)
+            icon:SetBrushFromTexture(help, false)
+            -- The stock texture includes a transparent margin around its circle.
+            icon:SetRenderTransformPivot({ X = 0.5, Y = 0.5 })
+            icon:SetRenderScale({ X = 1.8, Y = 1.8 })
+            icon:SetVisibility(3)
+            row.help:SetContent(icon)
+        end
+    end
     for _, entry in ipairs(screen.ruleRail.entries) do
         if ruleBar then entry.bar:SetBrushFromTexture(ruleBar, false) end
         if help then
@@ -3232,7 +3765,8 @@ function matchUI.loadArt(screen)
     if divider then
         for _, row in ipairs(screen.roundResult.rows) do
             row.line:SetBrushFromTexture(divider, false)
-            row.line:SetVisibility(3)
+            row.divider = true
+            row.line:SetVisibility(row.help:IsVisible() and 3 or 2)
         end
     end
     local separator = locateAsset(boardArt .. "shikiri", screen.valid)
@@ -3347,6 +3881,34 @@ function matchUI.updatePortraitFocus(screen, now, apply)
     end
 end
 
+function matchUI.guestHandHover(screen)
+    local d=screen.duelPanel
+    if not d then return end
+    local focus
+    if screen.pointer and d.layer:IsVisible() and not screen.statusView and not screen.matchMenu.blocked
+        and not screen.ruleReveal.help and not screen.ruleReveal.panel:IsVisible() then
+        -- Test the resting positions in paint order, so lifting a card does not change the hit area.
+        for i=#d.handCards,1,-1 do
+            local c=d.handCards[i]
+            if c.preview and contains(c.preview,screen.pointer) then focus=c;break end
+        end
+    end
+    if d.focus~=focus or d.focusPreview~=(focus and focus.preview) then
+        if d.focus and d.focus.preview then
+            local p=d.focus.preview
+            move(d.focus.faceSlot,p.x,p.y,p.width,p.height)
+            d.focus.faceSlot:SetZOrder(2)
+        end
+        d.focus,d.focusPreview=focus,focus and focus.preview
+        if focus then
+            local p=focus.preview
+            move(focus.faceSlot,p.x-6,p.y-28,p.width+12,p.height+16)
+            focus.faceSlot:SetZOrder(5)
+        end
+    end
+    return focus and focus.preview.item
+end
+
 function matchUI.tick(screen)
     local result = screen.roundResult
     if result.panel:IsVisible() then
@@ -3370,7 +3932,7 @@ function matchUI.tick(screen)
             end
         end
     end
-    showSoulInfo(screen, "soul", hoveredSoul, 1362, 714)
+    showSoulInfo(screen, "soul", hoveredSoul, screen.dice.souls.wide and 700 or 1362, screen.dice.souls.wide and 412 or 714)
     animateRuleReveal(screen, now)
     glassShuffle.update(screen, now)
     matchUI.updateCupEffects(screen, now)
@@ -3445,10 +4007,14 @@ function matchUI.tick(screen)
     local limited = screen.ruleRail.limited
     local hoverLimit = limited.item and limited.display:IsVisible() and
         (limited.button:IsHovered() or matchUI.hit(limited, screen.pointer))
-    local infoCard = not screen.statusView and #screen.targets == 0 and ((hoverLimit and limited.item) or screen.targetCard or
+    local guestCard=matchUI.guestHandHover(screen)
+    local infoCard = not screen.statusView and #screen.targets == 0 and (guestCard or (hoverLimit and limited.item) or screen.targetCard or
         (hovered and hovered.item)) or nil
     if infoCard ~= screen.infoCard then
         screen.infoCard = infoCard
+        -- Leave the opponent's meter, the rule icon and the cup markers visible.
+        screen.cardInfo.slot:SetPosition({X=guestCard and -268 or screen.actionLayout=="swap" and -340 or 0,
+            Y=guestCard and -440 or -38})
         showCardInfo(screen, infoCard)
     end
     if not screen.animationFailed then

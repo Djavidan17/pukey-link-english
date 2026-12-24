@@ -870,10 +870,28 @@ local function removeTitleLayers(scene, widget)
     end
 end
 
+function original.reviewShelf(scene, visible, hand)
+    scene.menuLeftHand = scene.valid(hand) and hand:GetAddress() or nil
+    if scene.reviewRack == visible and (not visible or scene.valid(scene.rackActor)) then return end
+    scene.reviewRack = visible
+    if not visible then
+        if scene.valid(scene.rackActor) then scene.rackActor:SetActorHiddenInGame(true) end
+        return
+    end
+    for _, board in ipairs(FindAllOf("BP_DrinkBoard_C") or {}) do
+        if belongsToWorld(board, scene.world, scene.valid) then
+            scene.rackActor = board
+            board:SetActorHiddenInGame(false)
+            return
+        end
+    end
+end
+
 local function suppressSoloPrompts(scene)
     for _, className in ipairs(soloPrompts) do
         for _, prompt in ipairs(FindAllOf(className) or {}) do
             if belongsToWorld(prompt, scene.world, scene.valid) and prompt:GetAddress() ~= scene.matchConfirm and
+                prompt:GetAddress() ~= scene.menuLeftHand and
                 prompt:IsVisible() then
                 local address = prompt:GetAddress()
                 if not scene.prompts[address] then
@@ -886,7 +904,8 @@ local function suppressSoloPrompts(scene)
     end
     for _, className in ipairs(soloActors) do
         for _, actor in ipairs(FindAllOf(className) or {}) do
-            if belongsToWorld(actor, scene.world, scene.valid) and not actor.bHidden then
+            if belongsToWorld(actor, scene.world, scene.valid) and not actor.bHidden and
+                not (className == "BP_DrinkBoard_C" and scene.reviewRack) then
                 local address = actor:GetAddress()
                 if not scene.hiddenActors[address] then
                     scene.hiddenActors[address] = actor
@@ -1333,7 +1352,8 @@ function original.playFamEvent(scene, seat, event)
 end
 
 function original.ruleMotion(scene, view, event)
-    if not scene or scene.seatView ~= view or view.phase ~= "act" then return end
+    if not scene or scene.seatView ~= view or
+        not (view.phase == "act" or view.phase == "review-rule" or view.phase == "choose-menu") then return end
     for _, seat in ipairs(seatOrder) do
         local take = original.playFamEvent(scene, seat, event)
         if take and event == "Suggest" then
@@ -1347,7 +1367,7 @@ local function bindMembers(scene, view, famSeats)
     for _, player in ipairs(view.players or {}) do
         local seat = famSeats[player.id] or (scene.customSeats and scene.customSeats[player.id])
         if seat and player.id ~= view.selfId and not player.departed then
-            local profile = characters.byId[player.portrait]
+            local profile = characters.byId[player.portrait] or (scene.peerRoles and scene.peerRoles[player.id])
             if profile and profile.imported and not scene.allowImported then profile=nil end
             local seed=("%s/%s/%s"):format(player.id,view.round or 0,view.performanceVersion or 0)
             scene.members[seat] = { id = player.id, seat = seat, profile = profile, seed=seed, eliminated = player.lives == 0,
@@ -1942,9 +1962,9 @@ function original.open(title, matchRoot, view, valid, log, duelHand, construct)
     local scene = { world = world, valid = valid, actors = {}, layers = {}, prompts = {}, hiddenActors = {},
         log = log, matchConfirm = valid(duelHand) and duelHand:GetAddress() or nil,
         controller = controller, camera = camera, fam = fam,
-        party = view.settings.mode == "party",
+        party = view.settings.mode ~= "duel",
         newBoardFace = construct and function() return newBoardFace(controller, valid, construct) end,
-        wideTable = view.settings.mode == "party" and #view.players > 2, tableCount = #view.players,
+        wideTable = view.settings.mode ~= "duel" and #view.players > 2, tableCount = #view.players,
         sidePoses = {}, heard = {}, seatActions = {}, seatMovies = {}, sideIdle = {} }
     local ok, reason = pcall(function()
         scene.cameraModes = cameraModes(valid)

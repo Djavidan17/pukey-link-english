@@ -1,5 +1,5 @@
-// File selection and media decoding run off the game thread. Network data is
-// never a file name, path, picker input or media source.
+// File selection and media decoding run off the game thread. Network data
+// never supplies file names or paths. Peer media uses an isolated cache.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -357,8 +357,12 @@ int save(lua_State* L){
     }catch(...){return 0;}
     lua_pushboolean(L,1);return 1;
 }
+#include "peer_media.inl"
 }
 extern "C" void register_character_files(lua_State* L){
+    lua_pushcfunction(L,newPeer);lua_setfield(L,-2,"peerMedia");
+    lua_pushcfunction(L,pushPeer);lua_setfield(L,-2,"peerWrite");
+    lua_pushcfunction(L,pollPeer);lua_setfield(L,-2,"peerPoll");
     lua_pushcfunction(L,save);lua_setfield(L,-2,"characterSave");
     lua_pushcfunction(L,pick);lua_setfield(L,-2,"characterPick");
     lua_pushcfunction(L,poll);lua_setfield(L,-2,"characterPoll");

@@ -1,6 +1,6 @@
 -- Protocol 20. WSS only in production. A is authoritative, C is casual forwarding,
 -- S is a directory-only connection alongside Steam's peer transport.
-local cloud={host="jiugui.youyishe.vip"}
+local cloud={host="pukeylink.xyz"}
 local function hex(s)
     if not s then return "-" end
     return (s:gsub(".",function(b) return ("%02X"):format(b:byte()) end))
@@ -92,9 +92,9 @@ function cloud.open(r,route,code)
     end
     function sock:drop(peer) if route=="C" then write(string.pack(">c1I4","X",peer)) end end
     function sock:joinable(on) if route=="C" then return write(on and "U" or "L") end end
-    local function failed(message)
+    local function failed(message,reason)
         sock:close()
-        return "error",0,message
+        return "error",0,message,reason
     end
     local function retry(now)
         if route~="A" or not sock.resume or not r.seat then return failed("连接失败，请检查服务器或网络。") end
@@ -149,7 +149,7 @@ function cloud.open(r,route,code)
             elseif op=="E" then
                 if msg=="E404" and self.expires then return retry(now) end
                 return failed(({E429="房间数量或建房频率已达上限，请稍后再试。",E404="房间不存在、已满或已开局。",
-                    ECLOSED="房间已解散。"})[msg] or "服务器拒绝了连接。")
+                    ECLOSED="房间已解散。"})[msg] or "服务器拒绝了连接。",msg=="E429" and "E429" or "rejected")
             elseif not self.ready then
                 local roomCode,pid=msg:match("^H ([AC]20%-%x+) (%w+)$")
                 local resume

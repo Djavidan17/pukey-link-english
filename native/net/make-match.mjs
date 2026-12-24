@@ -134,11 +134,15 @@ function updateSkip(cue) {
 globalThis.phantomMatch = {
   start(mode, roster, cap, stage, bout) {
     const players = JSON.parse(roster);
-    const speed = mode === 'fast' ? 'fast' : 'normal';
-    const match = new Match({ mode, speed, cap, stage, bout, manualDeal: false });
-    const actionOrder = mode === 'duel' ? [...players].reverse() : players;
+    const speed = mode === 'fast' || mode === 'drunkfast' ? 'fast' : 'normal';
+    const guestEntry = players.find(player => player.guest === true) || players[1];
+    const femmeEntry = players.find(player => player.guest !== true) || players[0];
+    const match = new Match({ mode: mode === 'drunkfast' ? 'drunk' : mode, speed, cap, stage, bout,
+      humanDuel: mode === 'duel', coins: players[0]?.coins,
+      guestCoins: guestEntry?.coins, femmeCoins: femmeEntry?.coins, manualDeal: false });
+    const actionOrder = mode === 'duel' && !players[0].guest ? [...players].reverse() : players;
     for (const { id, name } of actionOrder) {
-      match.addPlayer(id, name || (mode === 'duel' && id === 1 ? '梵·醺儿' : '酒客 ' + id));
+      match.addPlayer(id, name || (mode === 'duel' && id === actionOrder[1].id ? '梵·醺儿' : '酒客 ' + id));
     }
     match.hostId = 1;
     match.act(1, { type: 'start' });
@@ -206,7 +210,7 @@ globalThis.phantomMatch = {
     const previousResult = nativeMatch.last;
     let cups, cards;
     if (type === 'confirm-cups') {
-      const maxGlasses = Math.max(...Object.values(config.glasses));
+      const maxGlasses = nativeMatch.cups.length;
       if (!Number.isInteger(subject) || subject <= 0 || subject >= 2 ** maxGlasses) {
         throw new Error('请选择有效的酒杯。');
       }
@@ -241,7 +245,7 @@ globalThis.phantomMatch = {
     if (view.shuffleId && nativeMatch.player(view.active).overflow) view.awaitingDiscard = true;
     const currentRound = view.round + ':' + view.kind;
     for (const player of view.players) {
-      player.portrait = portraits[player.id];
+      player.portrait = nativeMatch.humanDuel ? (player.role === 'femme' ? 'fam' : 'lust') : portraits[player.id];
       if (player.id !== seat && playedRound === currentRound) player.played = playedCards[player.id];
       const effects = meterStatuses(nativeMatch, nativeMatch.player(player.id), view);
       if (effects.length) player.meterStatuses = effects;
@@ -284,7 +288,7 @@ const files = new Map([
 ]);
 
 // A human reviews prose and settlement order. Regeneration alone cannot sign off.
-// This public client tree ships the shared wire library only. Server rules are checked in the full development tree.
+// Public builds check the client rules only.
 const prose = [guide, comparison].map(s => s.replace(/\bv?\d+\.\d+\.\d+\b/g, 'VERSION').replace(/\d{4}-\d\d-\d\d/g, 'DATE'));
 const review = createHash('sha256').update(JSON.stringify([source, rules, adapter, catalog, prose])).digest('hex') + '\n';
 if (mode === '--check') {

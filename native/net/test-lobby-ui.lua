@@ -24,6 +24,9 @@ local function widget()
     function w:SetBrushFromTexture(t) self.texture=t end
     function w:SetBrushColor(c) self.fill=c end
     function w:SetContent(c) c.Slot={SetVerticalAlignment=noop} end
+    function w:SetHeightOverride(h) self.height=h end
+    function w:SetWidthOverride(b) self.width=b end
+    function w:AddChild(c) self.child=c end
     function w:AddChildToCanvas(c)
         self[#self+1]=c
         c.Slot={SetPosition=function(_,p) c.x,c.y=p.X,p.Y end,SetSize=function(_,v) c.w,c.h=v.X,v.Y end,
@@ -102,7 +105,7 @@ for i,b in ipairs(top) do
         assert(b.widget.w==top[1].widget.w and b.widget.x+b.widget.w+22==top[i+1].widget.x)
     else assert(b.widget.w>top[1].widget.w and b.widget.w<top[1].widget.w*1.2) end
 end
-assert(lobby.columns[2].value=="延迟" and lobby.columns[3].value=="玩法")
+assert(lobby.columns[2].value=="房间模式" and lobby.columns[3].value=="延迟")
 assert(lobby.columns[2].x==701 and lobby.columns[1].x+lobby.columns[1].w<lobby.columns[2].x)
 assert(lobby.status.x+lobby.status.w<lobby.prev.widget.x and lobby.next.widget.x+lobby.next.widget.w<refresh.x)
 assert(quick.x+quick.w==lobby.exit.widget.x+lobby.exit.widget.w)
@@ -114,13 +117,21 @@ step()
 assert(lobby.still[1].v==1 and lobby.columns[1].v==3 and lobby.empty.value=="")
 for i,row in ipairs(lobby.rows) do
     fit(row.btn.widget)
-    assert(row.btn.widget.y+row.btn.widget.h<820 and row.labels[2].value=="约 48 ms")
-    assert(row.labels[3].value==(i%2==0 and "常规模式" or "快速模式"))
+    assert(row.btn.widget.y+row.btn.widget.h<820 and row.labels[3].value=="约 48 ms")
+    assert(row.labels[2].value==(i%2==0 and "酒客·常规" or "酒客·快速"))
     assert(row.labels[1].Font.Size==16 and row.labels[2].x==lobby.columns[2].x)
     for j=1,5 do assert(row.labels[j].x+row.labels[j].w<row.labels[j+1].x) end
     press(row.btn); step(); assert(list.op=="OPEN" and list.id=="id"..i)
 end
 list.op=nil
+for mode,title in pairs({drunk="酒鬼·常规",drunkfast="酒鬼·快速",duel="梵·醺儿模式"}) do
+    list.rows[1].mode=mode
+    step()
+    local labels=lobby.rows[1].labels
+    assert(labels[1].value==string.rep("酒",20) and labels[2].value==title)
+    assert(labels[3].value=="约 48 ms" and labels[4].value==(mode=="duel" and "2 / 2" or "2 / 4"))
+end
+list.rows[1].mode="fast"
 list.rows[1].playing=true
 list.rows[1].count=4
 lobby.rows[1].btn.button.hover=true
@@ -129,7 +140,7 @@ assert(not list.op and not lobby.rows[1].btn.button.enabled)
 assert(lobby.rows[1].labels[6].value=="游戏中" and lobby.rows[1].labels[4].value=="4 / 4")
 assert(lobby.rows[1].focus.v==1 and lobby.rows[1].arrow.v==1)
 list.rows[1].playing=false;list.rows[1].count=2
-list.rows[1].ms=nil;step();assert(lobby.rows[1].labels[2].value=="—")
+list.rows[1].ms=nil;step();assert(lobby.rows[1].labels[3].value=="—")
 assert(not list.op and lobby.rows[1].btn.button.enabled and lobby.rows[1].labels[6].value=="加入")
 press(lobby.next); step(); assert(list.op=="LIST" and list.id==1)
 lobby.rows[1].btn.button.hover=true; step()
@@ -165,9 +176,17 @@ assert(public.hint.value:find("公开房在裁度局展示"))
 assert(public.mode.label.value=="常规模式")
 press(public.mode);ui.tickCreate(ctx,public,list);assert(public.mode.label.value=="快速模式" and public.gameMode=="fast")
 press(public.mode);ui.tickCreate(ctx,public,list);assert(public.mode.label.value=="常规模式" and public.gameMode=="party")
+assert(public.modeScroll.h==598 and public.modeScroll.child.height==912 and public.duel.widget.y==628)
+press(public.drunk);ui.tickCreate(ctx,public,list)
+assert(public.gameMode=="drunk" and public.drunk.mark.v==3 and public.party.mark.v==1)
+press(public.mode);ui.tickCreate(ctx,public,list)
+assert(public.gameMode=="drunkfast" and public.ruleLabel.value=="酒鬼规则")
+press(public.duel);ui.tickCreate(ctx,public,list);assert(public.error and public.gameMode=="drunkfast")
+press(public.party);ui.tickCreate(ctx,public,list);assert(not public.error and public.gameMode=="fast")
+press(public.drunk);ui.tickCreate(ctx,public,list)
 public.input.value="服务器测试"
 press(public.accept)
-assert(ui.tickCreate(ctx,public,list)=="host" and public.roomType=="public")
+assert(ui.tickCreate(ctx,public,list)=="host" and public.roomType=="public" and public.gameMode=="drunkfast")
 ui.close(ctx,public)
 function list:switch() self.pool=self.pool=="S" and "A" or "S";self.rows={} end
 press(lobby.casual);step();step()
@@ -179,6 +198,19 @@ checkPlaque(p,"娱乐场 · 创建房间")
 ui.tickCreate(ctx,p,list)
 assert(p.roomType=="casual" and p.casualMark.v==3 and p.hint.value:find("参与快速匹配"))
 assert(p.hint.value:find("休闲房在娱乐场展示"))
+press(p.duel);ui.tickCreate(ctx,p,list)
+assert(p.gameMode=="duel" and p.roomType=="casual" and p.duel.mark.v==3 and p.mode.label.value=="梵·醺儿")
+press(p.mode);ui.tickCreate(ctx,p,list);assert(p.hostGuest and p.mode.label.value=="酒客")
+press(p.private);ui.tickCreate(ctx,p,list);assert(p.roomType=="private" and not p.error)
+press(p.casual);ui.tickCreate(ctx,p,list);assert(p.roomType=="casual" and not p.error and p.casual.label.value=="公开房")
+p.input.value="双人公开测试"
+press(p.accept);assert(ui.tickCreate(ctx,p,list)=="host" and p.gameMode=="duel" and p.hostGuest)
+list.rows={{id="A0A0A0A0",name=p.name,mode="duel",route="S",count=1}}
+step();assert(lobby.rows[1].labels[4].value=="1 / 2" and lobby.rows[1].btn.button.enabled)
+list.rows[1].playing=true;list.rows[1].count=2
+step();assert(lobby.rows[1].labels[4].value=="2 / 2" and not lobby.rows[1].btn.button.enabled)
+list.rows={}
+press(p.party);ui.tickCreate(ctx,p,list);press(p.casual);ui.tickCreate(ctx,p,list)
 fit(p.casual.widget);fit(p.private.widget)
 assert(p.casual.widget.x+p.casual.widget.w<p.private.widget.x and p.mode.widget.y+p.mode.widget.h<p.hint.y)
 press(p.private);ui.tickCreate(ctx,p,list)
@@ -362,6 +394,9 @@ assert(parts.MenuButtons.x==95 and parts.BackButton.dx<0 and parts.BackGuideGlyp
 assert(pause.name.value==r.roomName and pause.host.value:find(owner) and pause.info.value:find("1 / 4"))
 assert(not pause.info.value:find(r.code) and pause.begin.button.enabled==false)
 assert(not pause.privacy and pause.info.value:find("休闲房"))
+r.gameMode="drunkfast";stepRoom()
+assert(pause.tricks.widget.v==1 and pause.info.value:find("酒鬼·快速"))
+r.gameMode="party";stepRoom()
 for _,btn in ipairs(pause.actions) do assert(btn.label.Font.Size==28) end
 for i,btn in ipairs({pause.invite,pause.copy,pause.begin}) do
     local w=btn.widget
@@ -459,6 +494,15 @@ press(pic.cancel); stepRoom(); stepRoom(); assert(not chosen and pause.name.v==3
 press(pause.outfit); stepRoom(); stepRoom(); press(pic.next); stepRoom()
 press(pic.use); stepRoom(); stepRoom()
 assert(chosen=="a01" and pause.name.v==3 and #parts.Content==1)
+r.gameMode,r.hostGuest,r.seats,r.resuming,r.port="duel",false,{},{},1234
+stepRoom()
+assert(pause.outfit.label.value=="切换为酒客")
+press(pause.outfit);stepRoom();stepRoom()
+assert(not pause.index and r.hostGuest and pause.outfit.label.value=="切换为梵·醺儿")
+press(pause.outfit);stepRoom();stepRoom()
+assert(not r.hostGuest and pause.outfit.label.value=="切换为酒客")
+r.gameMode="party";stepRoom()
+assert(pause.outfit.label.value=="选择角色")
 currentMenu=nil; stepRoom(); assert(surface.v==4)
 r.mode,r.seat="join",2
 openMenu(5); stepRoom()

@@ -746,9 +746,20 @@ local function updateMatch(presentation, useOriginal)
     end
     if presentation.original then originalScene.tick(presentation.original, tick, room.view) end
     if screen.view ~= room.view or tick % 40 == 0 then
+        local remote={}
+        screen.peerCache=screen.peerCache or {}
         for _, player in ipairs(room.view.players) do
             local id=rooms.displayPortrait(room,player.portrait)
-            local face = portraits.load(portraitCache, root, id, screen.root, valid)
+            local role=id=="fam" and require("peer_portraits").profile(room,player.id,player.portrait)
+            local face
+            if role then
+                face=portraits.preview(screen.peerCache,role.root,role.clips.idle[1],screen.root,valid)
+                if face then remote[player.id]=role end
+            end
+            if not face then
+                face=room.view.settings.mode=="duel" and player.role=="guest" and matchUI.lustFace(screen)
+                    or portraits.load(portraitCache, root, id, screen.root, valid)
+            end
             if screen.faces[player.id] ~= face then
                 screen.faces[player.id] = face
                 screen.redraw = true
@@ -759,6 +770,11 @@ local function updateMatch(presentation, useOriginal)
             return originalScene.mountPortraits(scene, faces)
         end)
         if scene then
+            -- A completed transfer can change a seat between two match snapshots.
+            for _,player in ipairs(room.view.players) do
+                if (scene.peerRoles or {})[player.id]~=remote[player.id] then scene.seatView=nil end
+            end
+            scene.peerRoles=remote
             scene.customSeats = screen.customSeats
             scene.allowImported = rooms.casual(room)
             scene.characterSeed = tostring(room.relayCode or (room.code or room.inputCode or ""):match("^%d+") or "")
@@ -766,6 +782,7 @@ local function updateMatch(presentation, useOriginal)
         end
     end
     if screen.view ~= room.view then
+        local previousView = screen.view
         if useOriginal and screen.view and screen.view.phase ~= room.view.phase then originalScene.takeInput(presentation) end
         if screen.statusView and screen.view and
             (screen.view.round ~= room.view.round or screen.view.kind ~= room.view.kind) then
@@ -778,6 +795,18 @@ local function updateMatch(presentation, useOriginal)
         screen.error = nil
         screen.redraw = true
         log(("Match rev %d · %s · round %d"):format(room.view.version, room.view.phase, room.view.round))
+        if presentation.original and room.view.settings.mode == "duel" then
+            local motionKey
+            if room.view.phase == "review-rule" and (not previousView or previousView.phase ~= "review-rule") then
+                motionKey = "Suggest"
+            elseif room.view.phase == "choose-menu" and previousView and previousView.phase == "review-rule" then
+                motionKey = "Suggest.Yes"
+            end
+            if motionKey then
+                originalScene.ruleMotion(presentation.original, room.view, motionKey)
+                log("Duel Fam rule motion · " .. motionKey .. " · round " .. room.view.round)
+            end
+        end
     end
     if screen.serverError ~= room.matchError then
         screen.serverError = room.matchError
@@ -936,7 +965,11 @@ local function updateMatch(presentation, useOriginal)
         return
     end
     matchUI.setDrunkPresentation(screen)
-    if presentation.original then originalScene.setDrunkDialogue(presentation.original) end
+    if presentation.original then
+        local review = room.view.phase=="review-menu" and room.view.active==room.view.selfId
+        originalScene.reviewShelf(presentation.original,review,screen.duelPanel and screen.duelPanel.leftHand)
+        originalScene.setDrunkDialogue(presentation.original,nil,matchUI.duelChoosing(room.view) and 1 or 0)
+    end
     if screen.meterShotAt and presentation.original then
         screen.meterShotAt = nil
         originalScene.setMeterView(presentation.original, false)
@@ -971,7 +1004,28 @@ local function updateMatch(presentation, useOriginal)
         end, screen.error or screen.serverError)
     end
     local showingRewards = useOriginal and matchUI.showRoundRewards(screen, room.view, os.clock())
-    matchUI.updateMatchResult(screen, room.view, showingRewards)
+    local endingRole = matchUI.updateMatchResult(screen, room.view, showingRewards)
+    if endingRole then
+        if not useOriginal then rooms.returnToLobby(room); return end
+        local ending = { role=endingRole }
+        nativeSession.duelEnding = ending
+        local ok, state = pcall(function()
+            if presentation.capturesMouse then
+                nativeInput.captureClicks(false)
+                presentation.capturesMouse = false
+            end
+            originalScene.close(presentation.original)
+            presentation.original = nil
+            return waiting.duelEnding(ctx, presentation, endingRole)
+        end)
+        if ok then
+            ending.state = state
+            log("Duel cinematic started: " .. endingRole)
+        else
+            log("Duel cinematic unavailable: " .. tostring(state))
+        end
+        return
+    end
     matchUI.tick(screen)
     if room.view == screen.view and room.view and screen.shuffled and not screen.shuffle and
         rooms.cupsReady(room, screen.shuffled) then
@@ -1245,12 +1299,30 @@ local function update()
         if count>0 then log("Local characters loaded: "..count) end
         portraitChoice=portraits.readChoice(root)
         local cfg=rooms.readConfig(root)
-        directory=require("directory").new(nativeInput,cfg and cfg.transport~="lan" and cfg.directory or nil)
+        directory=require("directory").new(nativeInput,cfg and cfg.transport~="lan" and cfg.directory or nil,log)
     end
     if not directory then return end
     local browsing=current and current.lobby and not current.createDialog and not current.codeDialog
         and (not room or room.mode=="idle")
     directory:tick(room,browsing,os.time())
+    -- Keep polling the network while the local player finishes the story.
+    -- A remote FINISH must not tear down an in-progress cinematic.
+    local ending = nativeSession and nativeSession.duelEnding
+    if ending then
+        if ending.state then
+            local ok, playing = pcall(waiting.duelPlaying, ending.state)
+            if ok and playing then return end
+            if not ok then log("Duel cinematic interrupted: " .. tostring(playing)) end
+            ending.state = nil
+            log("Duel cinematic finished: " .. ending.role)
+        end
+        if room and room.view and room.view.phase=="ended" and not ending.returned then
+            ending.returned = true
+            rooms.returnToLobby(room)
+        end
+        if not room or not room.view or room.view.phase~="ended" then closeNativeMatch() end
+        return
+    end
     if room and room.quick and room.redirect and not room.view then
         local code=room.redirect
         rooms.leave(room)
@@ -1266,7 +1338,7 @@ local function update()
             beginMatch()
             if not room.view then room.quick.failed=roomFailure or "开局失败，请退出房间后重试。" end
         end
-        if testStartSeats and room.mode=="host" and rooms.playerCount(room)==testStartSeats then
+        if testStartSeats and room.mode=="host" and rooms.playerCount(room)==testStartSeats and (room.gameMode~="duel" or room.duelReady) then
             testStartSeats=nil
             beginMatch()
         end

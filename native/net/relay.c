@@ -97,6 +97,43 @@ static DWORD WINAPI writer(LPVOID arg) {
     return 0;
 }
 
+// One bounded retry on the WinHTTP worker. Never accept server-selected work factors.
+#include <bcrypt.h>
+#include <stdio.h>
+static bool proof_header(Relay *r, HINTERNET request, WCHAR *header) {
+    WCHAR nonce[33];
+    DWORD len=sizeof nonce;
+    if (!WinHttpQueryHeaders(request,WINHTTP_QUERY_CUSTOM,L"X-JG-Challenge",nonce,&len,NULL) ||
+        len!=32*sizeof(WCHAR)) return false;
+    char input[48];
+    for (int i=0;i<32;i++) {
+        if (!((nonce[i]>=L'0' && nonce[i]<=L'9') || (nonce[i]>=L'a' && nonce[i]<=L'f'))) return false;
+        input[i]=(char)nonce[i];
+    }
+    input[32]=':';
+    BCRYPT_ALG_HANDLE alg=NULL;
+    if (BCryptOpenAlgorithmProvider(&alg,BCRYPT_SHA256_ALGORITHM,NULL,0)<0) return false;
+    ULONGLONG until=GetTickCount64()+2200;
+    bool ok=false;
+    for (unsigned i=0;i<1048576;i++) {
+        if (!(i%256) && (stopped(r) || GetTickCount64()>=until)) break;
+        int n=sprintf_s(input+33,sizeof input-33,"%u",i);
+        BYTE hash[32];
+        BCRYPT_HASH_HANDLE h=NULL;
+        if (n<1 || BCryptCreateHash(alg,&h,NULL,0,NULL,0,0)<0) break;
+        NTSTATUS status=BCryptHashData(h,(PUCHAR)input,33+n,0);
+        if (status>=0) status=BCryptFinishHash(h,hash,sizeof hash,0);
+        BCryptDestroyHash(h);
+        if (status<0) break;
+        if (!hash[0] && !hash[1]) {
+            ok=swprintf_s(header,80,L"X-JG-Proof: %hs\r\n",input)>0;
+            break;
+        }
+    }
+    BCryptCloseAlgorithmProvider(alg,0);
+    return ok;
+}
+
 static DWORD WINAPI reader(LPVOID arg) {
     Relay *r = arg;
     HINTERNET session = NULL, connection = NULL, request = NULL;
@@ -110,12 +147,20 @@ static DWORD WINAPI reader(LPVOID arg) {
         !WinHttpSetTimeouts(session,3000,4000,4000,22000)) goto done;
     connection = WinHttpConnect(session,r->host,r->port,0);
     if (!connection || stopped(r)) goto done;
+    WCHAR proof[80]={0};
+retry_upgrade:
     request = WinHttpOpenRequest(connection,L"GET",L"/relay/v20",NULL,NULL,NULL,r->local ? 0 : WINHTTP_FLAG_SECURE);
     if (!request || !WinHttpSetOption(request,WINHTTP_OPTION_DISABLE_FEATURE,&disable,sizeof disable) ||
         !WinHttpSetOption(request,WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET,NULL,0) ||
-        !WinHttpSendRequest(request,NULL,0,NULL,0,0,0) || !WinHttpReceiveResponse(request,NULL) ||
+        !WinHttpSendRequest(request,proof[0]?proof:NULL,proof[0]?(DWORD)-1:0,NULL,0,0,0) || !WinHttpReceiveResponse(request,NULL) ||
         !WinHttpQueryHeaders(request,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,NULL,&status,&size,NULL) ||
-        status != 101 || stopped(r)) goto done;
+        stopped(r)) goto done;
+    if (status==401 && !proof[0] && proof_header(r,request,proof)) {
+        WinHttpCloseHandle(request); request=NULL;
+        size=sizeof(status);
+        goto retry_upgrade;
+    }
+    if (status!=101) goto done;
     r->ws = WinHttpWebSocketCompleteUpgrade(request,0);
     if (!r->ws) goto done;
     WinHttpCloseHandle(request); request = NULL;
@@ -193,7 +238,7 @@ static int relay_open(lua_State *L) {
     // Unencrypted WebSocket is restricted to explicit local loopback tests.
     bool local=!strcmp(host,"127.0.0.1") && !lua_isnoneornil(L,2);
     lua_Integer port=local ? luaL_checkinteger(L,2) : INTERNET_DEFAULT_HTTPS_PORT;
-    if ((!local && strcmp(host,"jiugui.youyishe.vip")) || port < 1 || port > 65535 || !n || n>253 ||
+    if ((!local && strcmp(host,"pukeylink.xyz")) || port < 1 || port > 65535 || !n || n>253 ||
         strspn(host,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")!=n) return 0;
     HMODULE module;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,

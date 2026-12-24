@@ -61,6 +61,14 @@ namespace PhantomToast.Native
                 }
                 return;
             }
+            var bin = AppDomain.CurrentDomain.BaseDirectory;
+            var launcher = System.Reflection.Assembly.ReflectionOnlyLoadFrom(Path.Combine(bin, "together.exe"));
+            var updater = System.Reflection.Assembly.ReflectionOnlyLoadFrom(Path.Combine(bin, "检查更新.exe"));
+            Expect(launcher.EntryPoint.DeclaringType.FullName == typeof(Program).FullName);
+            Expect(updater.EntryPoint.DeclaringType.FullName == typeof(StandaloneUpdater).FullName);
+            Expect(updater.EntryPoint.GetParameters().Length == 0);
+            Expect(updater.GetName().Version == launcher.GetName().Version);
+            Console.WriteLine("Separate launcher and updater entry points and matching versions passed.");
             var root = Path.Combine(Path.GetFullPath(args[0]),"qa-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             string json = @"{""tag_name"":""v1.0.11"",""prerelease"":false,""draft"":false,""body"":""更新内容"",

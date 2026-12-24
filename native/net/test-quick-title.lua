@@ -80,7 +80,7 @@ local function frame()
     assert(not waiting and not travel,"entered 3D before match")
 end
 action="quick";frame();frame()
-assert(request=="QUICK\t0\tQ-\tA")
+assert(request=="QUICK\t0\tQD-\tA")
 status,body=200,("f"):rep(24).."\t0\t1"
 frame();frame()
 assert(lastQ.count==1 and r.mode=="host")

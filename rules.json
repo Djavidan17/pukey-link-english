@@ -101,7 +101,7 @@
     "fog": { "name": "脑雾", "description": "使用酒诡需要的醉酒值额外提高20。", "stages": [2, 3, 4], "cost": 200 },
     "armageddon": { "name": "末日决战", "description": "桌上只出现水和地狱生命之水。", "stages": [3, 4], "cost": 200 },
     "limit": { "name": "限制", "description": "本轮只允许使用一种随机酒诡。", "stages": [3, 4], "cost": 200 },
-    "ban": { "name": "禁止", "description": "随机指定一种酒诡，本轮所有酒客都不能使用该种酒诡。", "stages": [], "cost": 0 },
+    "ban": { "name": "禁止", "description": "随机指定一种酒诡，本轮所有酒客都不能使用该种酒诡。", "stages": [], "cost": 100 },
     "decree": { "name": "恶魔谕令", "description": "规则指定席位的酒会反向改变醉酒值。", "stages": [3, 4], "cost": 200 },
     "last": { "name": "终杯宣告", "description": "规则指定席位本轮只会因超醉而醉倒，否则退回上限下6点。", "stages": [3, 4], "cost": 300 },
     "hangover": { "name": "宿醉", "description": "每名有手牌的酒客随机一张手牌变为「烂醉 Lv.1」。持有时每杯醉酒值 +1，两回合后消失。", "stages": [4], "cost": 200 },

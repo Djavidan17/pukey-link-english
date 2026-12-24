@@ -1,4 +1,4 @@
-local dll, scriptDir, rules = ...
+local dll, scriptDir, rules, option = ...
 package.path = scriptDir .. "/?.lua;" .. package.path
 local rooms = require("rooms")
 local transport = require("steam_rooms")
@@ -120,12 +120,17 @@ assert(first.status:find("口令", 1, true) and rooms.playerCount(host) == 1)
 -- Wait until the lobby leave and rejoin are observed between attempts.
 now = now + 1
 step()
-for index = 2, 4 do
+local count=option=="media2" and 2 or 4
+for index = 2, count do
     local code = index == 2 and rooms.invitationCode(invitation) or host.code
     assert(rooms.start(occupants[index], "join", config, nil, "a01", code))
     pump(function() return occupants[index].seat == index end)
 end
-assert(rooms.playerCount(host) == 4)
+assert(rooms.playerCount(host) == count)
+if option=="media" or option=="media2" then
+    if count==2 then occupants={host,first} end
+    return assert(loadfile("native/net/test-peer-portraits.lua"))()(rooms,occupants,step,rules)
+end
 checkActions(first, "leave outfit")
 assert(not rooms.invite(first) and not rooms.invite(host))
 now = now + 3 * 60 * 60
@@ -209,7 +214,7 @@ local function restart(id, previous)
     pump(function() return client.view and client.resume and synced() end)
     local view = client.view
     assert(client.seat == id and view.selfId == id and view.version == previous.version)
-    assert(not host.holds[id] and not view.players[id].departed and view.players[id].portrait == "a01")
+    assert(not host.holds[id] and not view.players[id].departed and view.players[id].portrait == previous.players[id].portrait)
     assert(view.players[id].name == previous.players[id].name and view.players[id].lives == previous.players[id].lives)
     assert(view.players[id].intox == previous.players[id].intox and view.players[id].soulKey == previous.players[id].soulKey)
     assert(#view["local"].cards == #previous["local"].cards)
@@ -393,3 +398,201 @@ assert(rooms.quickReady(host) and rooms.beginMatch(host,rules))
 pump(function()return first.view and second.view and third.view end)
 for _,r in ipairs(occupants) do assert(r.quick and #r.view.players==4);rooms.leave(r) end
 print("Steam stand-ins: Quick roster, votes and four-seat start passed.")
+
+os.time = function() return now end
+-- Simulated Steam plus the real listing publisher and list parser.
+do
+    local published
+    local net={directoryPoll=function() end,randomToken=host.random}
+    local dir=require("directory").new(net,"example.invalid")
+    dir:switch()
+    local function publish()
+        dir:publish(host,now)
+        return published
+    end
+    local private={roomType="private",name="隐私"}
+    assert(not rooms.start(host,"host",{transport="server"},"duel","fam",nil,{roomType="public"}))
+    assert(not rooms.start(host,"host",{transport="relay"},"duel","fam",nil,private))
+    assert(rooms.start(host,"host",config,"duel","fam",nil,private))
+    pump(function() return host.code end)
+    assert(not publish() and not host.public and not host.listing)
+    rooms.leave(host)
+    for _,hostGuest in ipairs({false,true}) do
+        host,first=create(51),create(52)
+        occupants={host,first}
+        assert(rooms.start(host,"host",config,"duel","fam",nil,{roomType="casual",name="双人房",hostGuest=hostGuest}))
+        pump(function() return host.code end)
+        assert(host.public and host.wantPublic and not host.quick)
+        host.listing={ready=true,poll=function() end,close=function() end,
+            publish=function(_,cmd) published=cmd;return true end}
+        local publicCode=assert(publish():match("^PUT 1 (.+)$"))
+        assert(publicCode~=host.code and lobbies[transport.parseCode(host.code)].capacity==2)
+        local function listed(count,route)
+            return ("a"):rep(24).."\t0\t1\n12345678\tduel\t"..count.."\t双人房\t"..route
+        end
+        local item={op="LIST",pool="S"}
+        dir:complete(item,200,listed(1,"S"),now)
+        assert(dir.rows[1].mode=="duel" and dir.rows[1].count==1 and not dir.rows[1].playing)
+        assert(dir:request("OPEN",dir.rows[1].id))
+        dir:complete(dir.wanted,200,publicCode,now)
+        assert(rooms.start(first,"join",config,nil,"a01",assert(dir.joinCode)))
+        dir:cancel()
+        pump(function()return host.duelReady and first.seat==2 end)
+        assert(first.gameMode=="duel" and first.hostGuest==hostGuest and rooms.role(host)~=rooms.role(first))
+        assert(publish()=="DROP" and not host.publicPass)
+        host.duelCoins={guest=99,femme=47}
+        assert(rooms.swapRole(first))
+        pump(function() return host.duelReady and first.hostGuest~=hostGuest end)
+        assert(host.hostGuest==first.hostGuest and host.duelCoins.guest==47 and host.duelCoins.femme==99)
+        assert(rooms.beginMatch(host,rules,{}))
+        pump(function()return first.view and first.view.phase=="souls" end)
+        assert(not rooms.swapRole(first) and not rooms.swapRole(host))
+        assert((host.view["local"].soulOptions~=nil)==(not hostGuest))
+        assert(publish()=="PLAY 2")
+        dir:complete(item,200,listed(2,"S!"),now)
+        assert(dir.rows[1].playing and not dir:request("OPEN",dir.rows[1].id))
+        rooms.leave(first);rooms.leave(host)
+    end
+    print("Steam duel: private isolation, directory join, host roles, full delisting and playing lock passed.")
+end
+
+-- Exercise the real DLL codec for both remote perspectives, including lost delta recovery.
+for _, hostGuest in ipairs({false, true}) do
+    host, first = create(1), create(2)
+    occupants = {host, first}
+    assert(rooms.start(host, "host", config, "duel", "fam", nil, {roomType="private", hostGuest=hostGuest}))
+    pump(function() return host.code end)
+    lobby = assert(transport.parseCode(host.code))
+    assert(rooms.start(first, "join", config, nil, "a01", host.code))
+    pump(function() return first.seat == 2 and host.duelReady end)
+    assert(rooms.swapRole(first) and rooms.swapRole(host))
+    assert(not host.duelReady and not rooms.beginMatch(host,rules,{}))
+    pump(function() return host.duelReady and first.hostGuest~=hostGuest end)
+    assert(rooms.swapRole(host))
+    pump(function() return host.duelReady and first.hostGuest==hostGuest end)
+    -- Carry a prior game's wallets so both roles can exercise paid actions from round one.
+    host.duelCoins = {guest=850, femme=400}
+    assert(rooms.beginMatch(host, rules, {}))
+    pump(synced)
+    local guest, fam = hostGuest and 1 or 2, hostGuest and 2 or 1
+    assert(#occupants[guest].view["local"].soulOptions == 5 and not occupants[fam].view["local"].soulOptions)
+    assert(first.view.coinBalances.guest == 850 and first.view.coinBalances.femme == 400)
+    action(guest, "duel-souls", 7)
+    assert(host.view.phase == "choose-menu")
+    restart(2, crash(2))
+    assert(#occupants[fam].view["local"].duelMenus == 2 and not occupants[guest].view["local"].duelMenus)
+    local recovered, refreshed, changed, soulResume = false, {}, false, false
+    assert(host.view.players[1].lives==1 and host.view.players[2].lives==1)
+    for i = 1, 1800 do
+        local v = host.view
+        assert(first.view.coinBalances.guest == v.coinBalances.guest and first.view.coinBalances.femme == v.coinBalances.femme)
+        if v.phase == "ended" then
+            assert(recovered and first.view.summary.winner.id == v.winner)
+            print("Steam duel hostGuest", hostGuest, "rounds", v.round, "synced winner", v.winner, "soul reconnect", soulResume)
+            break
+        elseif v.phase == "souls" then
+            local options=occupants[guest].view["local"].soulOptions
+            assert(v.active==guest and #options>=1 and #options<=3 and not occupants[fam].view["local"].soulOptions)
+            if not soulResume then
+                restart(2,crash(2))
+                for i,o in ipairs(options) do assert(occupants[guest].view["local"].soulOptions[i].key==o.key) end
+                soulResume=true
+            end
+            action(guest,"duel-souls",1)
+            assert(#host.view.activeSouls==#v.activeSouls+1)
+        elseif v.phase=="choose-menu" and not occupants[fam].view["local"].duelMenus then
+            local cards=occupants[fam].view["local"].candidates
+            assert(#cards==#occupants[guest].view["local"].cards and #occupants[guest].view["local"].candidates==0)
+            local choice=0
+            restart(2,crash(2))
+            for i,c in ipairs(cards) do
+                assert(c.id==occupants[guest].view["local"].cards[i].id and c.id==occupants[fam].view["local"].candidates[i].id)
+                if c.target~="passive" then choice=i end
+            end
+            action(fam,"designate-card",choice)
+            assert(occupants[fam].view["local"].duelMenus)
+            print("Steam designation and reconnect",hostGuest,v.rules[1].key,#cards)
+        elseif v.phase == "choose-menu" or v.phase == "choose-rule" then
+            if not refreshed[v.phase] then
+                local price = v.phase == "choose-rule" and 100 or 50
+                for i=1,2 do
+                    local before=occupants[fam].view.coins
+                    assert(host.view.rerollCost==price)
+                    action(fam, "refresh-options")
+                    assert(occupants[fam].view.coins==before-price and host.view.phase==v.phase)
+                end
+                refreshed[v.phase]=true
+            end
+            local isRule=v.phase=="choose-rule"
+            local function keys()
+                local p=occupants[fam].view["local"]
+                if isRule then
+                    local a=p.duelRules
+                    return {a[1].key,a[2].key,a[3].key}
+                end
+                local function signature(a) return a[1].key..":"..a[2].key..":"..a[3].key end
+                return {signature(p.duelMenus[1]),signature(p.duelMenus[2])}
+            end
+            if isRule and not changed or not isRule and v.round==1 then
+                for i=1,isRule and 1 or 2 do
+                    local before=keys()
+                    action(fam,v.phase,i)
+                    local price,balance=host.view.rerollCost,occupants[guest].view.coins
+                    local famBalance=occupants[fam].view.coins
+                    action(guest,isRule and "change-rule" or "reroll")
+                    assert(host.view.phase==v.phase and host.view.active==fam)
+                    assert(occupants[guest].view.coins==balance-price and occupants[fam].view.coins==famBalance)
+                    local after=keys()
+                    assert(not occupants[guest].view["local"].duelRules and not occupants[guest].view["local"].duelMenus)
+                    restart(2,crash(2))
+                    local restored=keys()
+                    for j,old in ipairs(before) do
+                        assert(after[i]~=old and (j==i or after[j]==old) and restored[j]==after[j])
+                    end
+                end
+                if isRule then changed=true end
+            end
+            local choice=1
+            if isRule then
+                for i,key in ipairs(keys()) do if key=="limit" or key=="ban" then choice=i;break end end
+            end
+            action(fam,v.phase,choice)
+        elseif v.phase == "review-menu" or v.phase == "review-rule" then
+            if v.phase == "review-menu" then assert(first.view.menuBreakdown.reward == v.menuReward) end
+            action(guest, "lock-in")
+            if v.phase == "review-menu" then
+                for _, seat in ipairs({guest, fam}) do
+                    local wallet = seat == guest and "guest" or "femme"
+                    assert(occupants[seat].view.coins == math.min(999, v.coinBalances[wallet] + v.menuReward))
+                end
+            end
+        elseif v.phase == "act" then
+            local p = occupants[v.active].view["local"]
+            if p.overflow then
+                action(v.active, "discard-cards", (1 << p.discardNeed) - 1)
+            else
+                local mask, need = 0, p.need - p.selected
+                for _, cup in ipairs(v.cups) do
+                    if need > 0 and not cup.selectedBy and not cup.broken then
+                        mask, need = mask | (1 << (cup.id - 1)), need - 1
+                    end
+                end
+                if not recovered then first.wireView, first.resume = nil, nil end
+                action(v.active, "confirm-cups", mask)
+                if not recovered then
+                    assert(first.resume, "missing RESUME after losing the delta base")
+                    recovered = true
+                end
+            end
+        elseif v.phase == "result" then
+            if v.performanceVersion and not v.resultRevealed then
+                for _, r in ipairs(occupants) do assert(rooms.play(r, "performance-ready", v.performanceVersion)) end
+                pump(function() return host.view.resultRevealed and synced() end)
+            else action(1, "continue") end
+        else error(v.phase) end
+    end
+    assert(host.view.phase == "ended" and changed and refreshed["choose-rule"])
+    rooms.leave(first)
+    rooms.leave(host)
+end
+os.time = realTime

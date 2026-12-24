@@ -61,6 +61,7 @@ function methods:SetBrushTintColor(value) self.tint = value end
 function methods:SetBackgroundColor() end
 function methods:SetColorAndOpacity(color) self.color = color end
 function methods:SetText(text) self.text = text end
+function methods:SetToolTip(widget) self.tooltip = widget end
 function methods:SetToolTipText(text) self.tooltip = text end
 function methods:SetVisibility(value) self.visibility = value end
 function methods:IsVisible() return self.visibility ~= 1 and self.visibility ~= 2 end
@@ -593,6 +594,13 @@ do
     refresh(v)
     assert(not screen.cancel.run and not screen.cards[1].run)
     hand.canSwap = true
+    hand.cost,v.coins=60,59
+    refresh(v)
+    assert(not screen.cancel.run and screen.cancel.label.text=="换牌 60 枚")
+    v.coins=60
+    refresh(v)
+    assert(screen.cancel.run)
+    hand.cost,v.coins=nil,nil
     refresh(v)
     assert(screen.cancel.run and screen.cancel.label.text == "免费换牌")
     screen.cancel.run()
@@ -644,6 +652,124 @@ end
 local duel = makeView(2, 1)
 duel.settings.mode = "duel"
 module.loadArt(screen)
+do
+    local own=duel["local"]
+    duel.phase,duel.active,duel.coins="souls",1,150
+    own.soulOptions={}
+    for i=1,5 do own.soulOptions[i]={key="drunkard",name="醉鬼之魂"} end
+    refresh(duel)
+    local souls=screen.dice.souls
+    assert(not souls.skip.run and souls.choices[5].run)
+    for _,i in ipairs({1,3,5}) do souls.choices[i].run();refresh(duel) end
+    assert(not souls.choices[2].run and souls.icons[5].mark:IsVisible())
+    souls.skip.run();assert(action[1]=="duel-souls" and action[2]==21)
+    souls.choices[3].run();refresh(duel);assert(not souls.skip.run and souls.choices[2].run)
+    for n=3,1,-1 do
+        duel.activeSouls={}
+        for i=1,6-n do duel.activeSouls[i]={key="test"..i} end
+        own.soulOptions={table.unpack(own.soulOptions,1,n)}
+        refresh(duel)
+        assert(souls.count==0 and not souls.choices[n+1].run)
+        souls.choices[n].run();refresh(duel)
+        assert(souls.count==1 and souls.icons[n].mark:IsVisible())
+        souls.skip.run();assert(action[1]=="duel-souls" and action[2]==1 << (n-1))
+    end
+    own.soulOptions=nil
+    duel.phase,duel.rerollCost="choose-rule",100
+    local rule={key="double",name="双倍",description="酒度翻倍",cost=100}
+    own.duelRules={rule,rule,rule}
+    refresh(duel)
+    local d=screen.duelPanel
+    assert(not d.accept.run and d.change.run and d.accept.x+d.accept.width<d.change.x)
+    d.change.run();assert(action[1]=="refresh-options")
+    d.buttons[3].run();refresh(duel);d.accept.run();assert(action[1]=="choose-rule" and action[2]==3)
+    duel.phase,duel.rules,own.duelRules="review-rule",{rule},nil
+    refresh(duel);assert(d.reviewPage:IsVisible() and d.price.text=="100" and d.changeLabel.text=="刷新")
+    d.menuChange.run();assert(action[1]=="change-rule")
+    assert(d.moneySlot.position.X>=0 and d.moneySlot.position.X+d.moneySlot.size.X<475)
+    local coin=d.refreshCoinSlot
+    assert(coin.position.X>232 and coin.position.X+coin.size.X<300)
+    assert(coin.position.Y+coin.size.Y/2==d.menuChange.y+d.menuChange.height/2)
+    duel.rerollCost,duel.coins=100,0;refresh(duel);assert(not d.menuChange.run and d.menuAccept.run)
+    d.menuAccept.run();assert(action[1]=="lock-in")
+    local drink={key="water",name="水",abv=-3}
+    local list={drink,drink,drink}
+    duel.phase,own.duelMenus,duel.rerollCost="choose-menu",{list,list},50
+    refresh(duel);assert(d.buttons[2].run and not d.buttons[3].run and screen.ruleReveal.acceptedRound==duel.round and not screen.ruleReveal.accept.run)
+    assert(not d.change.run)
+    duel.coins=50;refresh(duel);d.change.run();assert(action[1]=="refresh-options")
+    d.buttons[2].run();refresh(duel)
+    for i=1,2 do
+        local it=d.items[i]
+        local price,bg=it.rewardSlot,it.bgSlot
+        assert(price.position.Y+price.size.Y<=bg.position.Y+bg.size.Y-24)
+        for _,art in ipairs(it.art) do
+            assert(it.railSlot.position.Y+it.railSlot.size.Y<art.slot.position.Y)
+            assert(art.slot.position.Y+art.slot.size.Y<=art.nameSlot.position.Y)
+            assert(art.degreeSlot.position.Y+art.degreeSlot.size.Y<price.position.Y)
+        end
+    end
+    d.accept.run();assert(action[1]=="choose-menu" and action[2]==2)
+    duel.phase,duel.offer,own.duelMenus="review-menu",list,nil
+    duel.menuBreakdown={base=11,special=5,sameCount=2,reward=24}
+    duel.menuReward=24
+    refresh(duel)
+    assert(d.items[1].detail.text:find("×1.5",1,true) and d.items[1].reward.text:find("+24",1,true))
+    assert(d.reviewPage:IsVisible() and not d.change.run and not d.accept.run)
+    assert(d.menuChange.x+d.menuChange.width < d.menuAccept.x and d.price.text=="50")
+    local amount,badge=d.items[1].rewardSlot,d.rewardCoinSlot
+    assert(badge.position.Y+badge.size.Y/2==amount.position.Y+amount.size.Y/2)
+    assert(badge.position.X+badge.size.X<=amount.position.X)
+    duel.offer={drink,{key="hellquila",name="酒",abv=5},{key="asta",name="酒",abv=56}}
+    refresh(duel)
+    local rack=d.items[1].art
+    assert(rack[1].number:IsVisible() or rack[1].degree:IsVisible())
+    assert(rack[2].number:IsVisible() and not rack[2].degree:IsVisible())
+    assert(rack[3].digits[2].key=="N2_6_Number_blackborder")
+    d.menuChange.run();assert(action[1]=="reroll")
+    d.menuAccept.run();assert(action[1]=="lock-in")
+    duel.active=2;refresh(duel);assert(#screen.controls==0 and not d.reviewPage:IsVisible() and not rack[2].number:IsVisible())
+    duel.phase="act";refresh(duel);assert(not d.shade:IsVisible() and not d.accept.run and not screen.ruleReveal.panel:IsVisible())
+end
+do
+    local v=makeView(2,2)
+    v.settings.mode="duel"
+    v.players[1].role,v.players[1].cards,v.players[2].role="guest",9,"femme"
+    v.phase,v.active,v.version,v.coins="choose-menu",2,1,100
+    v.rules={{key="limit",name="限制",description="限制"}}
+    screen.ruleReveal.acceptedRound=v.round
+    local own=v["local"]
+    own.candidates={}
+    for i=1,9 do own.candidates[i]={id="check",name="查验",level=1,target="glass",required=13,description="查看酒杯"} end
+    own.candidates[1]={id="liver",name="恶魔之肝",target="passive",level=0}
+    refresh(v)
+    local d=screen.duelPanel
+    assert(d.handCount.text=="酒客手牌　9 张" and not d.change.run and not d.accept.run)
+    assert(not d.handCards[1].hit.run and d.handCards[9].hit.run)
+    d.handCards[9].hit.run();refresh(v)
+    assert(d.handCards[2].name.text:find("✓") and d.accept.run)
+    d.accept.run();assert(action[1]=="designate-card" and action[2]==9)
+    v.phase,v.version,v.active="act",2,1
+    refresh(v);assert(not d.handCards[9].hit.run)
+    for i,c in ipairs(d.handCards) do
+        local p=c.preview
+        assert(p.y==876 and p.height==85 and p.x>=46 and p.x+p.width<=377)
+        screen.pointer={x=p.x+2,y=p.y+60}
+        module.tick(screen)
+        assert(screen.infoCard==own.candidates[i] and c.faceSlot.zOrder==5 and c.faceSlot.position.Y<p.y)
+        assert(960+screen.cardInfo.slot.position.X+528<1250 and 1080+screen.cardInfo.slot.position.Y<650)
+        module.tick(screen);assert(screen.infoCard==own.candidates[i])
+    end
+    screen.pointer=nil;module.tick(screen)
+    assert(not screen.infoCard and not screen.cardInfo.panel:IsVisible() and d.handCards[9].faceSlot.position.Y==876)
+    v.rules,own.candidates={},nil
+    refresh(v);assert(not d.handCards[9].name:IsVisible() and d.handCount:IsVisible())
+    v.phase,v.version,v.active,v.players[1].cards="choose-menu",3,2,0
+    v.rules={{key="ban",name="禁止",description="禁止"}}
+    own.candidates={}
+    refresh(v);d.accept.run();assert(action[1]=="designate-card" and action[2]==0)
+    v.selfId=1;refresh(v);assert(not d.handCount:IsVisible() and not d.accept.run and #screen.controls==0)
+end
 refresh(view)
 local self, left, far, right = screen.seats[3], screen.seats[4], screen.seats[1], screen.seats[2]
 assert(screen.cups[1].placement.zOrder > far.artSlot.zOrder and
@@ -1252,8 +1378,8 @@ do
     local faces = { front = create(), back = create() }
     local board = screen.drunkBoard
     local list = rewardView.offer
-    for _, count in ipairs({ 3, 5, 7 }) do
-        local menuArea = { x = 50, y = 100, width = ({[3]=547,[5]=1084,[7]=1388})[count], height = 662 }
+    for _, count in ipairs({ 3, 4, 5, 6, 7, 8 }) do
+        local menuArea = { x = 50, y = 100, width = ({[3]=547,[4]=547,[5]=1084,[6]=1084,[7]=1388,[8]=1388})[count], height = 662 }
         local world = { faces = faces, hit = bounds, lanes = meterFrame.lanes, menu = menuArea }
         rewardView.offer = {}
         for i = 1, count do rewardView.offer[i] = {key = i % 2 == 1 and "water" or "beelzebourbon"} end
@@ -1305,13 +1431,15 @@ assert(not module.showRoundRewards(screen, rewardView, 5) and #screen.roundRewar
 local pressed, returned
 local resultScreen = module.attach(create(), create(), { NavText = {} }, create, createButton,
     function(value) return value ~= nil end, function(item) return pressed == item end, function() end)
+module.loadArt(resultScreen)
 local result = resultScreen.roundResult
 rewardView.phase, rewardView.winner, rewardView.resultRevealed = "ended", 2, false
 local first = { id = 1, name = "酒客 1" }
 local second = { id = 2, name = "酒客 2" }
 rewardView.summary = { winner = second, leaders = {
     drinks = { count = 2, players = { first, second } }, tricks = { count = 0, players = {} },
-    degrees = { count = 11, players = { second } }, water = { count = 1, players = { first } }
+    degrees = { count = 11, players = { second } }, water = { count = 1, players = { first } },
+    ruleTarget = { count = 3, players = { first, second } }
 } }
 module.refresh(resultScreen, rewardView, function() end, function() returned = true end)
 pressed = result.ok
@@ -1336,6 +1464,27 @@ assert(result.rows[2].players.text == "—" and result.rows[2].count.text == "0 
 assert(result.rows[3].count.text == "11 度" and result.rows[4].count.text == "1 杯")
 module.tick(resultScreen)
 assert(returned, "The terminal OK button must use the multiplayer return action")
+for i,title in ipairs({"酒囊饭袋","牌皇","消毒湿巾","坐小孩那桌","梵选之子"}) do
+    local row=result.rows[i]
+    assert(row.category.text==title and row.help.content.texture==helpIcon and row.help.widthOverride==36 and row.help.visibility==0 and row.help.tooltip.content==row.hint)
+    assert(row.hint.Font.Size==14 and row.hint.text:find("玩家"))
+end
+assert(result.rows[5].count.text=="3 次" and result.rows[5].players.text==result.rows[1].players.text)
+do
+    local duel=setmetatable({settings={mode="duel"},players={{id=2,role="guest"},{id=1,role="femme"}}},{__index=rewardView})
+    for _,id in ipairs({1,2}) do
+        duel.winner=id
+        assert(not module.updateMatchResult(resultScreen,duel,true))
+        assert(module.updateMatchResult(resultScreen,duel,false)==(id==1 and "femme" or "guest"))
+        assert(not result.panel:IsVisible())
+    end
+    local drunk=setmetatable({settings={mode="drunk"}},{__index=rewardView})
+    module.updateMatchResult(resultScreen,drunk,false)
+    assert(result.rows[2].category.text=="消毒湿巾" and result.rows[3].hint.text:find("喝水"))
+    assert(not result.rows[4].help:IsVisible() and not result.rows[5].help:IsVisible())
+    module.updateMatchResult(resultScreen,rewardView,false)
+    assert(result.rows[5].help:IsVisible())
+end
 rewardView.phase = "result"
 module.updateMatchResult(resultScreen, rewardView, false)
 assert(not result.panel:IsVisible())
@@ -1595,7 +1744,7 @@ local flipbook = {
     GetSpriteAtFrame = function(_, key) return { BakedSourceTexture = key == 1 and sourceTexture or {} } end
 }
 function StaticFindObject(path)
-    if path:find("PF_FAM_TRICK_TYPE-BOTTLE-CARD", 1, true) then return flipbook end
+    if path:find("PF_FAM_TRICK_TYPE-BOTTLE", 1, true) then return flipbook end
 end
 local displayed
 local originalButtonStyle = {}
@@ -1639,8 +1788,51 @@ assert(not overlay.ruleReveal.panel:IsVisible() and overlay.cups[1].run)
 announcement.round = announcement.round + 1
 announce()
 assert(overlay.ruleReveal.frames[10] == frame and not frame:IsVisible())
-os.clock = time
-
+do
+    local v=makeView(2,1)
+    v.settings.mode="duel"
+    v.phase,v.active,v.coins,v.rerollCost="review-rule",v.selfId,100,100
+    v.rules={{key="water",name="酒后水",description="本轮出现一杯水。",cost=100}}
+    local sent={}
+    local function draw()
+        module.refresh(overlay,v,function(kind) sent[#sent+1]=kind end,function() end)
+    end
+    for _,kind in ipairs({"lock-in","change-rule"}) do
+        v.round=v.round+10
+        v.phase,v.active="review-rule",v.selfId
+        draw()
+        local panel=overlay.duelPanel
+        assert(not overlay.ruleReveal.panel:IsVisible() and panel.reviewPage:IsVisible())
+        local n=#sent
+        local button=kind=="lock-in" and panel.menuAccept or panel.menuChange
+        button.run()
+        assert(sent[n+1]==kind)
+        if kind=="change-rule" then
+            v.phase,v.active,v.rules="choose-rule",2,{}
+            draw()
+            assert(not panel.reviewPage:IsVisible() and not overlay.ruleReveal.panel:IsVisible())
+            v.phase,v.active="review-rule",v.selfId
+            v.rules={{key="spirit",name="地狱生命之水",description="本轮出现一杯地狱生命之水。",cost=100}}
+            draw()
+            assert(panel.reviewPage:IsVisible() and panel.menuAccept.run)
+            panel.menuAccept.run()
+            assert(sent[n+2]=="lock-in")
+        end
+        v.phase,v.active="choose-menu",2
+        draw()
+        assert(overlay.ruleReveal.frames and #overlay.controls==0 and not panel.layer:IsVisible())
+        playbackNow=playbackNow+1
+        module.tick(overlay)
+        assert(overlay.ruleReveal.frame:IsVisible())
+        playbackNow=playbackNow+1
+        module.tick(overlay)
+        draw()
+        draw()
+        assert(overlay.ruleReveal.acceptedRound==v.round and not overlay.ruleReveal.panel:IsVisible())
+        assert(panel.layer:IsVisible() and not overlay.ruleReveal.accept.run and #sent==n+(kind=="change-rule" and 2 or 1))
+    end
+end
+-- Keep the same frame clock for the zero-duration restriction previews.
 local allowedTexture = {}
 function StaticFindObject(path)
     if path:find("T_CARD_I_01_Madnessbell_060_LEVEL2", 1, true) then return allowedTexture end
@@ -1683,5 +1875,6 @@ assert(not overlay.cardInfo.panel:IsVisible())
 announcement.kind = "penalty"
 announce()
 assert(not limited.display:IsVisible())
+os.clock = time
 
 print("Mirrored portrait perspective, seat transitions, score plaques, rule details, and card discards verified.")
